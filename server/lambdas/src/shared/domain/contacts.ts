@@ -25,15 +25,15 @@ export function cleanPoints(points: ContactPoint[], lower = false): ContactPoint
 const uniqKey = (email: string) => ({ PK: `UNIQ#EMAIL#${email.toLowerCase()}`, SK: 'META' });
 const uniqPut = (email: string, contactId: string): TxItem => ({
   Put: {
-    TableName: tables.core, Item: { ...uniqKey(email), contactId, entityType: 'Unique', schemaVersion: 1 },
-    ConditionExpression: 'attribute_not_exists(PK) OR contactId = :p', ExpressionAttributeValues: { ':p': contactId },
+    TableName: tables.contacts, Item: { ...uniqKey(email), linkedContactId: contactId, entityType: 'Unique', schemaVersion: 1 },
+    ConditionExpression: 'attribute_not_exists(PK) OR linkedContactId = :p', ExpressionAttributeValues: { ':p': contactId },
   },
 });
-const uniqDelete = (email: string): TxItem => ({ Delete: { TableName: tables.core, Key: uniqKey(email) } });
+const uniqDelete = (email: string): TxItem => ({ Delete: { TableName: tables.contacts, Key: uniqKey(email) } });
 
 export async function findContactIdByEmail(email: string): Promise<string | null> {
-  const res = await doc.send(new GetCommand({ TableName: tables.core, Key: uniqKey(email) }));
-  return (res.Item?.contactId as string | undefined) ?? null;
+  const res = await doc.send(new GetCommand({ TableName: tables.contacts, Key: uniqKey(email) }));
+  return (res.Item?.linkedContactId as string | undefined) ?? null;
 }
 
 export async function createContact(input: CreateContactInput, actorId: string): Promise<Contact> {
@@ -122,6 +122,6 @@ export async function getOrCreateOrg(name: string, actorId: string, ownerId = ac
 }
 
 export async function listAllContactsIdsByRel(orgId: string) {
-  const res = await doc.send(new QueryCommand({ TableName: tables.core, IndexName: 'GSI3', KeyConditionExpression: 'GSI3PK = :p AND begins_with(GSI3SK, :c)', ExpressionAttributeValues: { ':p': `REL#ORG#${orgId}`, ':c': 'CONTACT#' } }));
+  const res = await doc.send(new QueryCommand({ TableName: tables.relationships, IndexName: 'GSI3', KeyConditionExpression: 'GSI3PK = :p AND begins_with(GSI3SK, :c)', ExpressionAttributeValues: { ':p': `REL#ORG#${orgId}`, ':c': 'CONTACT#' } }));
   return (res.Items ?? []).map((i) => String(i.GSI3SK).split('#')[1] as string);
 }

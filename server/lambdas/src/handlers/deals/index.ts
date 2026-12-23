@@ -25,7 +25,7 @@ async function stageTotals(partition: string): Promise<Totals> {
   let start: Record<string, unknown> | undefined;
   do {
     const res = await doc.send(new QueryCommand({
-      TableName: tables.core, IndexName: 'GSI4', KeyConditionExpression: 'GSI4PK = :p', ExpressionAttributeValues: { ':p': partition },
+      TableName: tables.deals, IndexName: 'GSI4', KeyConditionExpression: 'GSI4PK = :p', ExpressionAttributeValues: { ':p': partition },
       ProjectionExpression: '#v', ExpressionAttributeNames: { '#v': 'value' }, ExclusiveStartKey: start,
     }));
     for (const i of res.Items ?? []) {
@@ -218,7 +218,7 @@ router.delete('/pipelines/{id}', withAuth('pipelines:manage', NoBody, async (req
   const { stages, ...pipeline } = await getPipeline(req.params.id!);
   for (const s of stages) if ((await countDealsInStage(pipeline.id, s.id)) > 0) throw conflict(`Stage "${s.name}" still holds deals. Move them first`);
   for (const status of ['won', 'lost']) {
-    const res = await doc.send(new QueryCommand({ TableName: tables.core, IndexName: 'GSI4', KeyConditionExpression: 'GSI4PK = :p', ExpressionAttributeValues: { ':p': `DEAL#CLOSED#${pipeline.id}#${status}` }, Select: 'COUNT', Limit: 1 }));
+    const res = await doc.send(new QueryCommand({ TableName: tables.deals, IndexName: 'GSI4', KeyConditionExpression: 'GSI4PK = :p', ExpressionAttributeValues: { ':p': `DEAL#CLOSED#${pipeline.id}#${status}` }, Select: 'COUNT', Limit: 1 }));
     if ((res.Count ?? 0) > 0) throw conflict(`This pipeline still has ${status} deals`);
   }
   await transact([pipelineRepo.buildSoftDelete(pipeline), ...stages.map(stageDelete)]);

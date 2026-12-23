@@ -23,14 +23,12 @@ export const Lead = z.object({
   archivedAt: IsoTimestamp.nullable(),
   convertedDealId: Id.nullable(),
   convertedAt: IsoTimestamp.nullable(),
-  sequenceIds: z.array(Id),                                    
-  bccToken: z.string(),            
 }).merge(Audit);
 
 const serverOwned = {
   id: true, createdAt: true, updatedAt: true, createdBy: true, deletedAt: true, nextActivityId: true,
   nextActivityAt: true, totalActivities: true, doneActivities: true, undoneActivities: true, lastActivityAt: true,
-  isArchived: true, archivedAt: true, convertedDealId: true, convertedAt: true, bccToken: true, sequenceIds: true,
+  isArchived: true, archivedAt: true, convertedDealId: true, convertedAt: true,
 } as const;
 
 export const CreateLeadInput = Lead.omit(serverOwned).partial({

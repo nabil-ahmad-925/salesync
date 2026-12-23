@@ -3,6 +3,7 @@ import { Id, IsoTimestamp, Audit } from './primitives';
 
 export const User = z.object({
   id: Id.or(z.string().min(1)),                           
+  tenantId: z.string().min(1),
   email: z.string().email(),
   name: z.string().min(1),
   roleId: Id,

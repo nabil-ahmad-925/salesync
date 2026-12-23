@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { createRouter, withAuth, NoBody, type Req } from '../../shared/http/router';
 import { orgRepo, contactRepo, leadRepo, dealRepo, searchPk } from '../../shared/db/repos';
-import { doc, tables } from '../../shared/db/client';
+import { doc, tables, tableForEntityKey } from '../../shared/db/client';
 import { listChildIds, relDelete, relPut } from '../../shared/db/relations';
 import { eventItem, transact, bump, diffChanges, type TxItem } from '../../shared/db/tx';
 import { newId, nowIso, normalize } from '../../shared/db/util';
@@ -85,7 +85,7 @@ router.post('/contacts/merge', withAuth('contacts:write', MergeInput, async (req
   const { item, next } = contactRepo.buildUpdate(target, patch);
   const items: TxItem[] = [item, contactRepo.buildSoftDelete(source)];
   for (const e of source.emails) {
-    items.push({ Put: { TableName: tables.core, Item: { PK: `UNIQ#EMAIL#${e.value.toLowerCase()}`, SK: 'META', contactId: target.id, entityType: 'Unique', schemaVersion: 1 } } });
+    items.push({ Put: { TableName: tables.contacts, Item: { PK: `UNIQ#EMAIL#${e.value.toLowerCase()}`, SK: 'META', linkedContactId: target.id, entityType: 'Unique', schemaVersion: 1 } } });
   }
   if (source.organizationId) {
     items.push(relDelete(`CONTACT#${source.id}`, { type: 'ORG', id: source.organizationId }));
@@ -103,13 +103,13 @@ router.post('/contacts/merge', withAuth('contacts:write', MergeInput, async (req
                                                                                                                          
 async function repointChildren(sourceId: string, targetId: string) {
   const rows = await doc.send(new QueryCommand({
-    TableName: tables.core, IndexName: 'GSI3', KeyConditionExpression: 'GSI3PK = :p', ExpressionAttributeValues: { ':p': `REL#CONTACT#${sourceId}` },
+    TableName: tables.relationships, IndexName: 'GSI3', KeyConditionExpression: 'GSI3PK = :p', ExpressionAttributeValues: { ':p': `REL#CONTACT#${sourceId}` },
   }));
   for (const row of rows.Items ?? []) {
     const childPk = String(row.GSI3SK);
     const key = { PK: childPk, SK: 'META' };
     const prefix = childPk.split('#')[0];
-    const got = await doc.send(new GetCommand({ TableName: tables.core, Key: key }));
+    const got = await doc.send(new GetCommand({ TableName: tableForEntityKey(childPk), Key: key }));
     if (!got.Item) continue;
     const swap = (ids: string[]) => [...new Set(ids.map((i) => (i === sourceId ? targetId : i)))];
     const sets: Record<string, unknown> = {};
@@ -118,7 +118,7 @@ async function repointChildren(sourceId: string, targetId: string) {
     else if (got.Item.links) sets.links = { ...(got.Item.links as object), contactIds: swap(((got.Item.links as { contactIds: string[] }).contactIds) ?? []) };
     const names: Record<string, string> = {}; const values: Record<string, unknown> = {};
     const expr = Object.entries(sets).map(([k, v], i) => { names[`#k${i}`] = k; values[`:v${i}`] = v; return `#k${i} = :v${i}`; });
-    if (expr.length) await doc.send(new UpdateCommand({ TableName: tables.core, Key: key, UpdateExpression: `SET ${expr.join(', ')}`, ExpressionAttributeNames: names, ExpressionAttributeValues: values }));
+    if (expr.length) await doc.send(new UpdateCommand({ TableName: tableForEntityKey(childPk), Key: key, UpdateExpression: `SET ${expr.join(', ')}`, ExpressionAttributeNames: names, ExpressionAttributeValues: values }));
     await transact([relDelete(childPk, { type: 'CONTACT', id: sourceId }), relPut(childPk, { type: 'CONTACT', id: targetId })]);
   }
 }
@@ -181,14 +181,14 @@ router.delete('/organizations/{id}', withAuth('organizations:read', NoBody, asyn
                                                                                           
 router.post('/imports', withAuth('contacts:write', CreateImportInput, async (req, body) => {
   const id = newId();
-  const s3Key = `imports/${id}.csv`;
+  const s3Key = `imports/${req.ctx.tenantId}/${id}.csv`;
   const now = nowIso();
   const job: ImportJob = { id, fileName: body.fileName, s3Key, status: 'pending', total: 0, created: 0, skipped: 0, errors: [], createdBy: req.ctx.userId, createdAt: now, updatedAt: now };
-  await doc.send(new PutCommand({ TableName: tables.core, Item: { PK: `IMPORT#${id}`, SK: 'META', entityType: 'Import', schemaVersion: 1, defaultChannelId: body.defaultChannelId, ...job } }));
+  await doc.send(new PutCommand({ TableName: tables.imports, Item: { PK: `IMPORT#${id}`, SK: 'META', entityType: 'Import', schemaVersion: 1, defaultChannelId: body.defaultChannelId, ...job } }));
   return { id, uploadUrl: await presignUpload(s3Key, 'text/csv'), s3Key };
 }, { status: 201 }));
 router.get('/imports/{id}', withAuth('contacts:write', NoBody, async (req) => {
-  const res = await doc.send(new GetCommand({ TableName: tables.core, Key: { PK: `IMPORT#${req.params.id}`, SK: 'META' } }));
+  const res = await doc.send(new GetCommand({ TableName: tables.imports, Key: { PK: `IMPORT#${req.params.id}`, SK: 'META' } }));
   if (!res.Item) throw notFound('import');
   return ImportJob.parse(res.Item);
 }));
@@ -201,8 +201,8 @@ router.get('/search', withAuth('contacts:read', NoBody, async (req) => {
   const go = <T>(entity: string, repo: { query: (o: never) => Promise<{ items: T[] }> }) => repo.query({ index: 'GSI5', pk: searchPk(entity, n), skBegins: n, limit: 8 } as never).then((r) => r.items);
   const [contacts, organizations, leads, deals] = await Promise.all([go('CONTACT', contactRepo as never), go('ORG', orgRepo as never), go('LEAD', leadRepo as never), go('DEAL', dealRepo as never)]);
   if (q.includes('@')) {
-    const hit = await doc.send(new GetCommand({ TableName: tables.core, Key: { PK: `UNIQ#EMAIL#${q.toLowerCase()}`, SK: 'META' } }));
-    const p = hit.Item ? await contactRepo.get(String(hit.Item.contactId)) : null;
+    const hit = await doc.send(new GetCommand({ TableName: tables.contacts, Key: { PK: `UNIQ#EMAIL#${q.toLowerCase()}`, SK: 'META' } }));
+    const p = hit.Item ? await contactRepo.get(String(hit.Item.linkedContactId)) : null;
     if (p && !(contacts as Contact[]).some((x) => x.id === p.id)) (contacts as Contact[]).unshift(p);
   }
   return { contacts, organizations, leads, deals };

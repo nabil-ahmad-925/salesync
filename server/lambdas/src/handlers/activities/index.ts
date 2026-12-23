@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { createRouter, withAuth, NoBody } from '../../shared/http/router';
 import { activityRepo, dealRepo, leadRepo, orgRepo, contactRepo } from '../../shared/db/repos';
-import { doc, tables } from '../../shared/db/client';
+import { doc, tables, tableForEntityKey } from '../../shared/db/client';
 import { bump, diffChanges, eventItem, transact, type TxItem } from '../../shared/db/tx';
 import { listChildIds, relPuts, syncRelations, type Parent } from '../../shared/db/relations';
 import { newId, nowIso } from '../../shared/db/util';
@@ -34,7 +34,7 @@ async function recompute(parents: Parent[]): Promise<void> {
     const values: Record<string, unknown> = { ':n': next ? nextAt(next) : null, ':l': last };
     let expr = 'SET #n = :n, #l = :l';
     if (p.type === 'LEAD') { names['#i'] = 'nextActivityId'; values[':i'] = next?.id ?? null; expr += ', #i = :i'; }
-    await doc.send(new UpdateCommand({ TableName: tables.core, Key: { PK: pkOf(p), SK: 'META' }, UpdateExpression: expr, ConditionExpression: 'attribute_exists(PK)', ExpressionAttributeNames: names, ExpressionAttributeValues: values })).catch(() => undefined);
+    await doc.send(new UpdateCommand({ TableName: tableForEntityKey(pkOf(p)), Key: { PK: pkOf(p), SK: 'META' }, UpdateExpression: expr, ConditionExpression: 'attribute_exists(PK)', ExpressionAttributeNames: names, ExpressionAttributeValues: values })).catch(() => undefined);
   }
 }
 

@@ -5,6 +5,7 @@ import { TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { doc, tables } from '../../shared/db/client';
 import { CrmEvent } from '../../shared/types/event';
 import { metricsFor, statKeys } from '../../shared/domain/stats';
+import { runWithTenant } from '../../shared/db/tenant-context';
 
 const WEEK = 7 * 86_400;
 
@@ -43,7 +44,7 @@ export const handler = async (event: DynamoDBStreamEvent): Promise<{ batchItemFa
     if (rec.eventName !== 'INSERT' || !rec.dynamodb?.NewImage) continue;
     try {
       const raw = unmarshall(rec.dynamodb.NewImage as never);
-      await applyEvent(CrmEvent.parse(raw));
+      await runWithTenant(String(raw.tenantId), () => applyEvent(CrmEvent.parse(raw)));
     } catch (err) {
       console.error('aggregator failed', rec.eventID, err);
       if (rec.dynamodb.SequenceNumber) failures.push({ itemIdentifier: rec.dynamodb.SequenceNumber });

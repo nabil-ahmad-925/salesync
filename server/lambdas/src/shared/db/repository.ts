@@ -1,16 +1,19 @@
 import { z } from 'zod';
 import { GetCommand, PutCommand, QueryCommand, UpdateCommand, BatchGetCommand } from '@aws-sdk/lib-dynamodb';
-import { doc, tables } from './client';
+import { doc } from './client';
 import { conflict, notFound } from '../http/errors';
 import { decodeCursor, encodeCursor, nowIso } from './util';
 import type { TxItem } from './tx';
+import { currentTenantId } from './tenant-context';
 
 export interface IndexKeys {
   PK: string; SK: string;
   GSI1PK?: string; GSI1SK?: string;
   GSI2PK?: string; GSI2SK?: string;
+  GSI3PK?: string; GSI3SK?: string;
   GSI4PK?: string; GSI4SK?: string;
   GSI5PK?: string; GSI5SK?: string;
+  GSI6PK?: string; GSI6SK?: string;
 }
 export type StoredItem<T> = T & IndexKeys & { entityType: string; schemaVersion: 1 };
 export type IndexName = 'GSI1' | 'GSI2' | 'GSI3' | 'GSI4' | 'GSI5';
@@ -31,13 +34,14 @@ export interface QueryOpts<T> {
 }
 
 function exclusiveKey(index: IndexName | undefined, raw: Record<string, unknown>): Record<string, unknown> {
-  const key: Record<string, unknown> = { PK: raw.PK, SK: raw.SK };
+  const key: Record<string, unknown> = { PK: raw.PK, SK: raw.SK, tenantId: raw.tenantId };
   if (index) { key[`${index}PK`] = raw[`${index}PK`]; key[`${index}SK`] = raw[`${index}SK`]; }
+  else { key.GSI6PK = raw.GSI6PK; key.GSI6SK = raw.GSI6SK; }
   return key;
 }
 
                                                                                                              
-export async function pagedQuery<T>(opts: QueryOpts<T>, parse: (raw: Record<string, unknown>) => T, table: string = tables.core): Promise<Page<T>> {
+export async function pagedQuery<T>(opts: QueryOpts<T>, parse: (raw: Record<string, unknown>) => T, table: string): Promise<Page<T>> {
   const limit = opts.limit ?? 50;
   const pkAttr = opts.index ? `${opts.index}PK` : 'PK';
   const skAttr = opts.index ? `${opts.index}SK` : 'SK';
@@ -74,11 +78,13 @@ export interface RepoConfig<S extends z.ZodTypeAny> {
   schema: S;
   metaKey: (id: string) => { PK: string; SK: string };
   keys: (entity: z.infer<S>) => IndexKeys;
+  table: () => string;
 }
 
 export function createRepository<S extends z.ZodType<{ id: string }>>(cfg: RepoConfig<S>) {
   type T = z.infer<S>;
-  const parse = (raw: Record<string, unknown>): T => cfg.schema.parse(raw);
+  const table = cfg.table;
+  const parse = (raw: Record<string, unknown>): T => Object.assign(cfg.schema.parse(raw), { tenantId: raw.tenantId }) as T;
   const isDeleted = (e: unknown): boolean => !!(e as { deletedAt?: string | null }).deletedAt;
 
   const repo = {
@@ -87,7 +93,7 @@ export function createRepository<S extends z.ZodType<{ id: string }>>(cfg: RepoC
     metaKey: cfg.metaKey,
 
     async get(id: string, opts: { includeDeleted?: boolean } = {}): Promise<T | null> {
-      const res = await doc.send(new GetCommand({ TableName: tables.core, Key: cfg.metaKey(id) }));
+      const res = await doc.send(new GetCommand({ TableName: table(), Key: cfg.metaKey(id) }));
       if (!res.Item) return null;
       const e = parse(res.Item);
       return !opts.includeDeleted && isDeleted(e) ? null : e;
@@ -102,9 +108,9 @@ export function createRepository<S extends z.ZodType<{ id: string }>>(cfg: RepoC
       const out: T[] = [];
       for (let i = 0; i < unique.length; i += 100) {
         const res = await doc.send(new BatchGetCommand({
-          RequestItems: { [tables.core]: { Keys: unique.slice(i, i + 100).map((id) => cfg.metaKey(id)) } },
+          RequestItems: { [table()]: { Keys: unique.slice(i, i + 100).map((id) => cfg.metaKey(id)) } },
         }));
-        for (const raw of res.Responses?.[tables.core] ?? []) { const e = parse(raw); if (!isDeleted(e)) out.push(e); }
+        for (const raw of res.Responses?.[table()] ?? []) { const e = parse(raw); if (!isDeleted(e)) out.push(e); }
       }
       return out;
     },
@@ -112,12 +118,12 @@ export function createRepository<S extends z.ZodType<{ id: string }>>(cfg: RepoC
     buildPut(entity: T, condition = 'attribute_not_exists(PK)'): TxItem {
       const valid = cfg.schema.parse(entity);
       const item: StoredItem<T> = { ...valid, ...cfg.keys(valid), entityType: cfg.entityType, schemaVersion: 1 };
-      return { Put: { TableName: tables.core, Item: item, ConditionExpression: condition } };
+      return { Put: { TableName: table(), Item: item, ConditionExpression: condition } };
     },
     async create(entity: T): Promise<T> {
       const valid = cfg.schema.parse(entity);
       const item: StoredItem<T> = { ...valid, ...cfg.keys(valid), entityType: cfg.entityType, schemaVersion: 1 };
-      await doc.send(new PutCommand({ TableName: tables.core, Item: item, ConditionExpression: 'attribute_not_exists(PK)' }));
+      await doc.send(new PutCommand({ TableName: table(), Item: item, ConditionExpression: 'attribute_not_exists(PK)' }));
       return valid;
     },
 
@@ -152,7 +158,7 @@ export function createRepository<S extends z.ZodType<{ id: string }>>(cfg: RepoC
       if (opts.condition) { condition += ` AND ${opts.condition.expr}`; Object.assign(values, opts.condition.values); }
       const item: TxItem = {
         Update: {
-          TableName: tables.core, Key: cfg.metaKey(existing.id),
+          TableName: table(), Key: cfg.metaKey(existing.id),
           UpdateExpression: `SET ${sets.join(', ')}${removes.length ? ` REMOVE ${removes.join(', ')}` : ''}`,
           ConditionExpression: condition, ExpressionAttributeNames: names, ExpressionAttributeValues: values,
         },
@@ -175,10 +181,10 @@ export function createRepository<S extends z.ZodType<{ id: string }>>(cfg: RepoC
     buildSoftDelete(existing: T): TxItem {
       const now = nowIso();
       const names: Record<string, string> = { '#d': 'deletedAt', '#u': 'updatedAt' };
-      const removes = GSI_ATTRS.map((a, i) => { names[`#g${i}`] = a; return `#g${i}`; });
+      const removes = [...GSI_ATTRS, 'GSI6PK', 'GSI6SK'].map((a, i) => { names[`#g${i}`] = a; return `#g${i}`; });
       return {
         Update: {
-          TableName: tables.core, Key: cfg.metaKey(existing.id),
+          TableName: table(), Key: cfg.metaKey(existing.id),
           UpdateExpression: `SET #d = :now, #u = :now REMOVE ${removes.join(', ')}`,
           ConditionExpression: 'attribute_exists(PK)', ExpressionAttributeNames: names, ExpressionAttributeValues: { ':now': now },
         },
@@ -187,7 +193,9 @@ export function createRepository<S extends z.ZodType<{ id: string }>>(cfg: RepoC
 
                                                       
     query(opts: QueryOpts<T>): Promise<Page<T>> {
-      return pagedQuery({ ...opts, filter: (i) => !isDeleted(i) && (opts.filter ? opts.filter(i) : true) }, parse);
+      const tenantId = currentTenantId();
+      return pagedQuery({ ...opts, filter: (i) => !isDeleted(i) &&
+        (!tenantId || (i as T & { tenantId?: string }).tenantId === tenantId) && (opts.filter ? opts.filter(i) : true) }, parse, table());
     },
                                                                                          
     async all(pk: string, opts: Partial<QueryOpts<T>> = {}): Promise<T[]> {

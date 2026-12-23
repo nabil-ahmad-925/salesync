@@ -108,7 +108,7 @@ router.post('/projects/{id}/move', withAuth('projects:write', MoveProjectInput, 
 }));
 
 router.get('/projects/{id}/comments', withAuth('projects:read', NoBody, async (req) =>
-  pagedQuery({ pk: `PROJECT#${req.params.id}`, skBegins: 'COMMENT#', limit: pageLimit(req.query), cursor: req.query.cursor }, (r) => ProjectComment.parse(r))));
+  pagedQuery({ pk: `PROJECT#${req.params.id}`, skBegins: 'COMMENT#', limit: pageLimit(req.query), cursor: req.query.cursor }, (r) => ProjectComment.parse(r), tables.projects)));
 router.post('/projects/{id}/comments', withAuth('projects:write', CreateProjectCommentInput, async (req, body) => {
   await projectRepo.require(req.params.id!, 'project');
   return projectCommentRepo.create({ id: newId(), projectId: req.params.id!, authorId: req.ctx.userId, content: body.content, createdAt: nowIso() });

@@ -47,7 +47,18 @@ export class LambdaStack extends cdk.Stack {
 
     const environment: Record<string, string> = {
       NODE_OPTIONS: '--enable-source-maps',
-      CORE_TABLE: tables.core.tableName, EVENTS_TABLE: tables.events.tableName, STATS_TABLE: tables.stats.tableName,
+      ORGANIZATIONS_TABLE: tables.organizations.tableName, CONTACT_TABLE: tables.contacts.tableName,
+      LEADS_TABLE: tables.leads.tableName, DEALS_TABLE: tables.deals.tableName, USERS_TABLE: tables.users.tableName,
+      ACTIVITIES_TABLE: tables.activities.tableName, NOTES_TABLE: tables.notes.tableName, FILES_TABLE: tables.files.tableName,
+      SETTINGS_TABLE: tables.settings.tableName, RELATIONSHIPS_TABLE: tables.relationships.tableName,
+      EVENTS_TABLE: tables.events.tableName, STATS_TABLE: tables.stats.tableName,
+      PIPELINES_TABLE: tables.pipelines.tableName, PRODUCTS_TABLE: tables.products.tableName,
+      SCHEDULING_LINKS_TABLE: tables.schedulingLinks.tableName, EMAIL_ACCOUNTS_TABLE: tables.emailAccounts.tableName,
+      CALENDAR_ACCOUNTS_TABLE: tables.calendarAccounts.tableName, EMAIL_THREADS_TABLE: tables.emailThreads.tableName,
+      EMAIL_MESSAGES_TABLE: tables.emailMessages.tableName,
+      EMAIL_DRAFTS_TABLE: tables.emailDrafts.tableName, EMAIL_TEMPLATES_TABLE: tables.emailTemplates.tableName,
+      PROJECTS_TABLE: tables.projects.tableName, CANVASES_TABLE: tables.canvases.tableName, IMPORTS_TABLE: tables.imports.tableName,
+      PROJECT_TASKS_TABLE: tables.projectTasks.tableName,
       FILES_BUCKET: filesBucket.bucketName, USER_POOL_ID: userPool.userPoolId, USER_POOL_CLIENT_ID: userPoolClient.userPoolClientId,
       CREDENTIALS_KEY_ID: credentialsKey.keyId, GOOGLE_OAUTH_SECRET_ARN: oauthSecrets.google.secretArn, MICROSOFT_OAUTH_SECRET_ARN: oauthSecrets.microsoft.secretArn,
       SEND_QUEUE_URL: this.sendQueue.queueUrl,
@@ -63,15 +74,14 @@ export class LambdaStack extends cdk.Stack {
 
                                                                     
     this.authorizerFunction = make('Authorizer', 'authorizer/index.ts', { memory: 256, timeout: 10 });
-    tables.core.grantReadData(this.authorizerFunction);
+    tables.settings.grantReadData(this.authorizerFunction);
 
     const modules = {} as Record<ModuleName, nodejs.NodejsFunction>;
     for (const name of MODULE_NAMES) {
       const fn = make(`Module-${name}`, `${name}/index.ts`);
       modules[name] = fn;
       const needs: readonly string[] = MODULES[name].needs;
-      tables.core.grantReadWriteData(fn);
-      tables.events.grantReadWriteData(fn);                                                       
+      for (const table of Object.values(tables)) table.grantReadWriteData(fn);
       if (needs.includes('stats')) tables.stats.grantReadData(fn);
       if (needs.includes('files')) filesBucket.grantReadWrite(fn);
       if (needs.includes('kms')) credentialsKey.grantEncryptDecrypt(fn);
@@ -96,7 +106,7 @@ export class LambdaStack extends cdk.Stack {
     for (const name of BACKGROUND) {
       const fn = make(`Job-${name}`, entries[name].entry, { timeout: entries[name].timeout, memory: entries[name].memory });
       background[name] = fn;
-      tables.core.grantReadWriteData(fn); tables.events.grantReadWriteData(fn);
+      for (const table of Object.values(tables)) table.grantReadWriteData(fn);
       if (name !== 'aggregator') { filesBucket.grantReadWrite(fn); credentialsKey.grantEncryptDecrypt(fn); oauthSecrets.google.grantRead(fn); oauthSecrets.microsoft.grantRead(fn); }
     }
     tables.stats.grantReadWriteData(background.aggregator);

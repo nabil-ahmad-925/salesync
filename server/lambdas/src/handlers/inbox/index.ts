@@ -18,7 +18,7 @@ const PERM = 'inbox:own' as const;
 
                                            
 async function accessibleAccounts(req: Req) {
-  return (await emailAccountRepo.all('ACCT#EMAIL')).filter((a) => a.ownerId === req.ctx.userId || a.isShared);
+  return (await emailAccountRepo.all('TYPE#EMAIL_ACCOUNT', { index: 'GSI2' })).filter((a) => a.ownerId === req.ctx.userId || a.isShared);
 }
 const canSee = (req: Req, t: Pick<EmailThread, 'ownerId' | 'accountId' | 'links'>, shared: Set<string>) => {
   if (t.ownerId === req.ctx.userId || shared.has(t.accountId)) return true;
@@ -40,7 +40,7 @@ router.get('/inbox/threads', withAuth(PERM, NoBody, async (req) => {
   const accountId = req.query.accountId ?? accounts[0]?.id;
   if (!accountId || !accounts.some((a) => a.id === accountId)) return { items: [] };
   if (folder === 'sent') {
-    const res = await doc.send(new QueryCommand({ TableName: tables.core, IndexName: 'GSI4', KeyConditionExpression: 'GSI4PK = :p', ExpressionAttributeValues: { ':p': `SENT#${accountId}` }, ScanIndexForward: false, Limit: limit }));
+    const res = await doc.send(new QueryCommand({ TableName: tables.emailMessages, IndexName: 'GSI4', KeyConditionExpression: 'GSI4PK = :p', ExpressionAttributeValues: { ':p': `SENT#${accountId}` }, ScanIndexForward: false, Limit: limit }));
     return { items: (res.Items ?? []).map((i) => EmailMessage.parse(i)) };
   }
   if (folder !== 'inbox' && folder !== 'archive') throw badRequest('folder must be inbox, archive or sent (drafts and outbox are under /inbox/drafts)');
@@ -50,7 +50,7 @@ router.get('/inbox/threads', withAuth(PERM, NoBody, async (req) => {
 router.get('/inbox/threads/{id}', withAuth(PERM, NoBody, async (req) => {
   const thread = await threadRepo.require(req.params.id!, 'thread');
   if (!canSee(req, thread, await sharedIds(req))) throw forbidden('This thread is private to its mailbox');
-  const res = await doc.send(new QueryCommand({ TableName: tables.core, KeyConditionExpression: 'PK = :p AND begins_with(SK, :m)', ExpressionAttributeValues: { ':p': `THREAD#${thread.id}`, ':m': 'MSG#' } }));
+  const res = await doc.send(new QueryCommand({ TableName: tables.emailMessages, KeyConditionExpression: 'PK = :p AND begins_with(SK, :m)', ExpressionAttributeValues: { ':p': `THREAD#${thread.id}`, ':m': 'MSG#' } }));
   const messages = await Promise.all((res.Items ?? []).map(async (i) => ({ ...EmailMessage.parse(i), bodyHtml: await getObjectText(String(i.bodyS3Key)).catch(() => '') })));
   if (thread.isUnread && (thread.ownerId === req.ctx.userId)) await threadRepo.update(thread.id, { isUnread: false });
   return { thread, messages };
@@ -115,7 +115,7 @@ router.post('/inbox/drafts/{id}/send', withAuth(PERM, NoBody, async (req) => {
 }));
 
                                           
-router.get('/email-templates', withAuth(PERM, NoBody, async (req) => ({ items: (await templateRepo.all('CONFIG#TEMPLATE')).filter((t) => t.isShared || t.ownerId === req.ctx.userId).sort((a, b) => a.name.localeCompare(b.name)) })));
+router.get('/email-templates', withAuth(PERM, NoBody, async (req) => ({ items: (await templateRepo.all('TYPE#TEMPLATE', { index: 'GSI2' })).filter((t) => t.isShared || t.ownerId === req.ctx.userId).sort((a, b) => a.name.localeCompare(b.name)) })));
 router.post('/email-templates', withAuth(PERM, CreateTemplateInput, async (req, b) => {
   const now = nowIso();
   return templateRepo.create(EmailTemplate.parse({ ...b, id: newId(), ownerId: req.ctx.userId, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null }));

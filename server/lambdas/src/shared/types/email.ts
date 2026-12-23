@@ -12,7 +12,6 @@ export const EmailMessage = z.object({
   id: Id, threadId: Id, providerMessageId: z.string(), direction: z.enum(['inbound', 'outbound']),
   from: Addr, to: z.array(Addr), cc: z.array(Addr), bcc: z.array(Addr), subject: z.string(), snippet: z.string(),
   sentAt: IsoTimestamp, bodyS3Key: z.string(), attachmentFileIds: z.array(Id),
-  openCount: z.number().int().nonnegative(), clickCount: z.number().int().nonnegative(),                     
 });
 export const EmailDraft = z.object({
   id: Id, accountId: Id, authorId: Id, to: z.array(z.string().email()), cc: z.array(z.string().email()),

@@ -8,20 +8,23 @@ import { getObjectText } from '../../shared/services';
 import { mapHeaders, parseCsv } from '../../shared/csv';
 import { createContact, getOrCreateOrg } from '../../shared/domain/contacts';
 import { CreateContactInput } from '../../shared/types/contact';
+import { runWithTenant } from '../../shared/db/tenant-context';
 
                                                                                                                      
 export const handler = async (event: S3Event): Promise<void> => {
   for (const rec of event.Records) {
     const key = decodeURIComponent(rec.s3.object.key.replace(/\+/g, ' '));
-    const id = /^imports\/([0-9A-Z]{26})\.csv$/.exec(key)?.[1];
-    if (!id) continue;
+    const match = /^imports\/([^/]+)\/([0-9A-Z]{26})\.csv$/.exec(key);
+    if (!match) continue;
+    const [, tenantId, id] = match;
+    await runWithTenant(tenantId!, async () => {
     const jobKey = { PK: `IMPORT#${id}`, SK: 'META' };
-    const job = (await doc.send(new GetCommand({ TableName: tables.core, Key: jobKey }))).Item;
-    if (!job) continue;
+    const job = (await doc.send(new GetCommand({ TableName: tables.imports, Key: jobKey }))).Item;
+    if (!job) return;
     const save = (patch: Record<string, unknown>) => {
       const names: Record<string, string> = {}; const values: Record<string, unknown> = {};
       const sets = Object.entries({ ...patch, updatedAt: nowIso() }).map(([k, v], i) => { names[`#k${i}`] = k; values[`:v${i}`] = v; return `#k${i} = :v${i}`; });
-      return doc.send(new UpdateCommand({ TableName: tables.core, Key: jobKey, UpdateExpression: `SET ${sets.join(', ')}`, ExpressionAttributeNames: names, ExpressionAttributeValues: values }));
+      return doc.send(new UpdateCommand({ TableName: tables.imports, Key: jobKey, UpdateExpression: `SET ${sets.join(', ')}`, ExpressionAttributeNames: names, ExpressionAttributeValues: values }));
     };
     await save({ status: 'running' });
     const errors: { row: number; message: string }[] = [];
@@ -62,5 +65,6 @@ export const handler = async (event: S3Event): Promise<void> => {
     } catch (err) {
       await save({ status: 'failed', total, created, skipped, errors: [...errors, { row: 0, message: String((err as Error).message).slice(0, 200) }] });
     }
+    });
   }
 };

@@ -67,7 +67,7 @@ router.delete('/notes/{id}', withAuth('notes:read', NoBody, async (req) => {
   return { ok: true };
 }));
 router.get('/notes/{id}/comments', withAuth('notes:read', NoBody, async (req) =>
-  pagedQuery({ pk: `NOTE#${req.params.id}`, skBegins: 'COMMENT#', limit: pageLimit(req.query), cursor: req.query.cursor }, (r) => NoteComment.parse(r))));
+  pagedQuery({ pk: `NOTE#${req.params.id}`, skBegins: 'COMMENT#', limit: pageLimit(req.query), cursor: req.query.cursor }, (r) => NoteComment.parse(r), tables.notes)));
 router.post('/notes/{id}/comments', withAuth('notes:write', CreateCommentInput, async (req, body) => {
   await noteRepo.require(req.params.id!, 'note');
   return noteCommentRepo.create({ id: newId(), noteId: req.params.id!, authorId: req.ctx.userId, content: body.content, createdAt: nowIso() });

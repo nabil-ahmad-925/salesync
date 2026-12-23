@@ -29,8 +29,6 @@ export const Deal = z.object({
   sourceChannelId: Id.nullable(),
   sourceChannelRef: z.string().nullable(),
   products: z.array(DealProduct),
-  sequenceIds: z.array(Id),            
-  bccToken: z.string(),            
   totalActivities: count,
   doneActivities: count,
   undoneActivities: count,
@@ -42,7 +40,7 @@ export const Deal = z.object({
 
 const serverOwned = {
   id: true, createdAt: true, updatedAt: true, createdBy: true, deletedAt: true, stageChangedAt: true, status: true,
-  wonAt: true, lostAt: true, lostReason: true, originLeadId: true, products: true, sequenceIds: true, bccToken: true,
+  wonAt: true, lostAt: true, lostReason: true, originLeadId: true, products: true,
   totalActivities: true, doneActivities: true, undoneActivities: true, lastActivityAt: true, nextActivityAt: true,
   emailMessagesCount: true, version: true,
 } as const;

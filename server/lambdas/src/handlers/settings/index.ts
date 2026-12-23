@@ -11,7 +11,7 @@ const router = createRouter();
 const audit = (req: Req) => { const now = nowIso(); return { id: newId(), createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null }; };
 
 interface ConfigRepo<E> {
-  all(pk: string): Promise<E[]>;
+  all(pk: string, opts?: { index?: 'GSI2' }): Promise<E[]>;
   require(id: string, what?: string): Promise<E>;
   create(e: E): Promise<E>;
   update(id: string, patch: Record<string, unknown>): Promise<E>;
@@ -20,9 +20,9 @@ interface ConfigRepo<E> {
                                                                                          
 function crud<E extends { id: string }, C extends z.ZodObject<z.ZodRawShape>>(
   path: string, repo: ConfigRepo<E>, pk: string, createSchema: C,
-  build: (req: Req, body: z.infer<C>) => E | Promise<E>, sort: (a: E, b: E) => number,
+  build: (req: Req, body: z.infer<C>) => E | Promise<E>, sort: (a: E, b: E) => number, index?: 'GSI2',
 ) {
-  router.get(`/${path}`, withAuth('settings:read', NoBody, async () => ({ items: (await repo.all(pk)).sort(sort) })));
+  router.get(`/${path}`, withAuth('settings:read', NoBody, async () => ({ items: (await repo.all(pk, index ? { index } : undefined)).sort(sort) })));
   router.post(`/${path}`, withAuth('settings:manage', createSchema, async (req, body) => repo.create(await build(req, body as z.infer<C>)), { status: 201 }));
   router.patch(`/${path}/{id}`, withAuth('settings:manage', createSchema.partial(), async (req, body) => {
     await repo.require(req.params.id!);
@@ -51,8 +51,8 @@ crud('field-options', fieldOptionRepo, 'CONFIG#FIELDOPT', CreateFieldOptionInput
   return FieldOption.parse({ ...audit(req), fieldKey: b.fieldKey, label: b.label, color: b.color ?? '#64748b', order: b.order ?? same.length, isActive: b.isActive ?? true });
 }, byOrder);
 
-crud('products', productRepo, 'CONFIG#PRODUCT', CreateProductInput, (req, b: z.infer<typeof CreateProductInput>) =>
-  Product.parse({ ...audit(req), name: b.name, code: b.code ?? '', unit: b.unit ?? '', price: b.price, taxPercent: b.taxPercent ?? 0, isActive: b.isActive ?? true }), byName);
+crud('products', productRepo, 'TYPE#PRODUCT', CreateProductInput, (req, b: z.infer<typeof CreateProductInput>) =>
+  Product.parse({ ...audit(req), name: b.name, code: b.code ?? '', unit: b.unit ?? '', price: b.price, taxPercent: b.taxPercent ?? 0, isActive: b.isActive ?? true }), byName, 'GSI2');
 
                                                                                         
                                                                               

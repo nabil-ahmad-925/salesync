@@ -12,12 +12,12 @@ const relSk = (p: Parent) => `REL#${p.type}#${p.id}`;
 export function relPut(childPk: string, parent: Parent): TxItem {
   return {
     Put: {
-      TableName: tables.core,
+      TableName: tables.relationships,
       Item: { PK: childPk, SK: relSk(parent), GSI3PK: relSk(parent), GSI3SK: childPk, entityType: 'Relation', schemaVersion: 1 },
     },
   };
 }
-export const relDelete = (childPk: string, parent: Parent): TxItem => ({ Delete: { TableName: tables.core, Key: { PK: childPk, SK: relSk(parent) } } });
+export const relDelete = (childPk: string, parent: Parent): TxItem => ({ Delete: { TableName: tables.relationships, Key: { PK: childPk, SK: relSk(parent) } } });
 export const relPuts = (childPk: string, parents: Parent[]): TxItem[] => dedupe(parents).map((p) => relPut(childPk, p));
 
 function dedupe(parents: Parent[]): Parent[] {
@@ -27,7 +27,7 @@ function dedupe(parents: Parent[]): Parent[] {
 
 export async function currentParents(childPk: string): Promise<Parent[]> {
   const res = await doc.send(new QueryCommand({
-    TableName: tables.core, KeyConditionExpression: 'PK = :pk AND begins_with(SK, :r)',
+    TableName: tables.relationships, KeyConditionExpression: 'PK = :pk AND begins_with(SK, :r)',
     ExpressionAttributeValues: { ':pk': childPk, ':r': 'REL#' },
   }));
   return (res.Items ?? []).map((i) => {
@@ -53,6 +53,7 @@ export async function listChildIds(parent: Parent, childPrefix: string, opts: { 
   const page = await pagedQuery(
     { index: 'GSI3', pk: relSk(parent), skBegins: childPrefix, limit: opts.limit ?? 100, cursor: opts.cursor, forward: opts.forward },
     (raw) => String(raw.GSI3SK).split('#')[1] as string,
+    tables.relationships,
   );
   return page;
 }

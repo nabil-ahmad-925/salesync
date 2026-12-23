@@ -1,5 +1,5 @@
 import { GetCommand } from '@aws-sdk/lib-dynamodb';
-import { doc, tables } from '../db/client';
+import { doc, tables, tableForEntityKey } from '../db/client';
 import { orgRepo, contactRepo, threadRepo } from '../db/repos';
 import { listChildIds, relPuts, type Parent } from '../db/relations';
 import { bump, eventItem, transact, type TxItem } from '../db/tx';
@@ -11,7 +11,7 @@ import type { EmailAccount } from '../types/accounts';
 import type { EmailThread } from '../types/email';
 import type { RemoteMessage } from '../integrations/types';
 
-const get = async (PK: string) => (await doc.send(new GetCommand({ TableName: tables.core, Key: { PK, SK: 'META' } }))).Item;
+const get = async (PK: string) => (await doc.send(new GetCommand({ TableName: tableForEntityKey(PK), Key: { PK, SK: 'META' } }))).Item;
 
                                                                                                                   
 export async function resolveLinks(emails: string[], ownAddress: string): Promise<RecordLinks> {
@@ -48,7 +48,7 @@ export async function ingestMessages(account: EmailAccount, messages: RemoteMess
     const bodyKey = `mail/${account.id}/${msgId}.html`;
     await putObject(bodyKey, m.bodyHtml);
     const items: TxItem[] = [
-      { Put: { TableName: tables.core, Item: { PK: `MMAP#${account.id}#${m.providerMessageId}`, SK: 'META', messageId: msgId, entityType: 'MessageMap', schemaVersion: 1 }, ConditionExpression: 'attribute_not_exists(PK)' } },
+      { Put: { TableName: tables.emailMessages, Item: { PK: `MMAP#${account.id}#${m.providerMessageId}`, SK: 'META', messageId: msgId, entityType: 'MessageMap', schemaVersion: 1 }, ConditionExpression: 'attribute_not_exists(PK)' } },
     ];
     let links: RecordLinks; let newlyLinkedDeals: string[] = []; let threadId: string; let messageCount: number;
     if (!thread) {
@@ -59,7 +59,7 @@ export async function ingestMessages(account: EmailAccount, messages: RemoteMess
         participants: dedupeParticipants(participants), folder: 'inbox', isUnread: m.direction === 'inbound' && m.isUnread, messageCount, lastMessageAt: m.sentAt, links,
         ownerId: account.ownerId, createdAt: now, updatedAt: now, createdBy: account.ownerId, deletedAt: null,
       };
-      items.push(threadRepo.buildPut(t), { Put: { TableName: tables.core, Item: { PK: mapKey, SK: 'META', threadId, entityType: 'ThreadMap', schemaVersion: 1 }, ConditionExpression: 'attribute_not_exists(PK)' } }, ...relPuts(`THREAD#${threadId}`, linkParents(links)));
+      items.push(threadRepo.buildPut(t), { Put: { TableName: tables.emailMessages, Item: { PK: mapKey, SK: 'META', threadId, entityType: 'ThreadMap', schemaVersion: 1 }, ConditionExpression: 'attribute_not_exists(PK)' } }, ...relPuts(`THREAD#${threadId}`, linkParents(links)));
     } else {
       threadId = thread.id; messageCount = thread.messageCount + 1;
       links = { contactIds: union(thread.links.contactIds, found.contactIds), organizationIds: union(thread.links.organizationIds, found.organizationIds), leadIds: thread.links.leadIds, dealIds: union(thread.links.dealIds, found.dealIds) };
@@ -75,10 +75,10 @@ export async function ingestMessages(account: EmailAccount, messages: RemoteMess
     }
     items.push({
       Put: {
-        TableName: tables.core,
+        TableName: tables.emailMessages,
         Item: {
           PK: `THREAD#${threadId}`, SK: `MSG#${m.sentAt}#${msgId}`, id: msgId, threadId, providerMessageId: m.providerMessageId, direction: m.direction, from: m.from, to: m.to, cc: m.cc, bcc: m.bcc,
-          subject: m.subject, snippet: m.snippet, sentAt: m.sentAt, bodyS3Key: bodyKey, attachmentFileIds: [], openCount: 0, clickCount: 0,
+          subject: m.subject, snippet: m.snippet, sentAt: m.sentAt, bodyS3Key: bodyKey, attachmentFileIds: [],
           ...(m.direction === 'outbound' ? { GSI4PK: `SENT#${account.id}`, GSI4SK: `${m.sentAt}#${msgId}` } : {}), entityType: 'EmailMessage', schemaVersion: 1,
         },
       },

@@ -15,7 +15,7 @@ export async function createLead(input: CreateLeadInput, actorId: string, defaul
     expectedCloseDate: input.expectedCloseDate ?? null, contactId: input.contactId ?? null, organizationId: input.organizationId ?? null,
     sourceOrigin: input.sourceOrigin ?? 'manual', sourceChannelId: input.sourceChannelId ?? null, sourceChannelRef: input.sourceChannelRef ?? null,
     nextActivityId: null, nextActivityAt: null, totalActivities: 0, doneActivities: 0, undoneActivities: 0, lastActivityAt: null,
-    isArchived: false, archivedAt: null, convertedDealId: null, convertedAt: null, sequenceIds: [], bccToken: newId().toLowerCase(),
+    isArchived: false, archivedAt: null, convertedDealId: null, convertedAt: null,
     createdAt: now, updatedAt: now, createdBy: actorId, deletedAt: null, ...defaults,
   };
   const parents: Parent[] = [

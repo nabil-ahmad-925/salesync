@@ -38,14 +38,14 @@ router.post('/integrations/{provider}/callback', withAuth([...anyOwn], OAuthCall
   const now = nowIso();
   const out: { email?: unknown; calendar?: unknown } = {};
   if (wantMail) {
-    const existing = (await emailAccountRepo.all('ACCT#EMAIL')).find((a) => a.address === tok.email && a.provider === p);
+    const existing = (await emailAccountRepo.all('TYPE#EMAIL_ACCOUNT', { index: 'GSI2' })).find((a) => a.address === tok.email && a.provider === p);
     const base = { credentialsEnc, scopes: scopesFor(p, ['mail']), status: 'connected' as const, statusMessage: null };
     const acct: EmailAccount = existing ? await emailAccountRepo.update(existing.id, { ...base, ...(existing.ownerId === req.ctx.userId ? { isShared: body.isShared } : {}) })
       : await emailAccountRepo.create({ id: newId(), ownerId: req.ctx.userId, provider: p, address: tok.email, isShared: body.isShared, ...base, syncCursor: null, lastSyncAt: null, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null });
     out.email = PublicEmailAccount.parse(acct);
   }
   if (wantCal) {
-    const existing = (await calendarAccountRepo.all('ACCT#CAL')).find((a) => a.address === tok.email && a.provider === p);
+    const existing = (await calendarAccountRepo.all('TYPE#CALENDAR_ACCOUNT', { index: 'GSI2' })).find((a) => a.address === tok.email && a.provider === p);
     const base = { credentialsEnc, status: 'connected' as const, statusMessage: null };
     const acct: CalendarAccount = existing ? await calendarAccountRepo.update(existing.id, base)
       : await calendarAccountRepo.create({ id: newId(), ownerId: req.ctx.userId, provider: p, address: tok.email, isShared: body.isShared, ...base, calendarId: 'primary', syncToken: null, lastSyncAt: null, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null });
@@ -62,7 +62,7 @@ router.post('/integrations/imap', withAuth([...anyOwn], ImapConnectInput, async 
                                                                                
 router.get('/integrations/accounts', withAuth([...anyOwn], NoBody, async (req) => {
   const visible = <T extends { ownerId: string; isShared: boolean }>(a: T) => a.ownerId === req.ctx.userId || a.isShared;
-  const [mail, cal] = await Promise.all([emailAccountRepo.all('ACCT#EMAIL'), calendarAccountRepo.all('ACCT#CAL')]);
+  const [mail, cal] = await Promise.all([emailAccountRepo.all('TYPE#EMAIL_ACCOUNT', { index: 'GSI2' }), calendarAccountRepo.all('TYPE#CALENDAR_ACCOUNT', { index: 'GSI2' })]);
   return { emailAccounts: mail.filter(visible).map((a) => PublicEmailAccount.parse(a)), calendarAccounts: cal.filter(visible).map((a) => PublicCalendarAccount.parse(a)) };
 }));
 router.delete('/integrations/accounts/{id}', withAuth([...anyOwn], NoBody, async (req) => {
@@ -86,7 +86,7 @@ router.get('/calendar/events', withAuth('calendar:own', NoBody, async (req) => {
 router.get('/scheduling-links', withAuth('calendar:own', NoBody, async (req) => schedulingRepo.query({ index: 'GSI1', pk: `OWNER#${req.ctx.userId}#SCHED`, limit: 100 })));
 router.post('/scheduling-links', withAuth('calendar:own', CreateSchedulingLinkInput, async (req, b) => {
   const now = nowIso();
-  if ((await schedulingRepo.all('SCHED')).some((s) => s.slug === b.slug)) throw badRequest('That slug is taken');
+  if ((await schedulingRepo.all('TYPE#SCHEDULING_LINK', { index: 'GSI2' })).some((s) => s.slug === b.slug)) throw badRequest('That slug is taken');
   return schedulingRepo.create(SchedulingLink.parse({ bufferMinutes: 0, minNoticeHours: 4, maxDaysAhead: 30, isActive: true, ...b, id: newId(), ownerId: req.ctx.userId, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null }));
 }, { status: 201 }));
 router.patch('/scheduling-links/{id}', withAuth('calendar:own', CreateSchedulingLinkInput.partial(), async (req, b) => {

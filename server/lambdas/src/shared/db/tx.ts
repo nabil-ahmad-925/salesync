@@ -1,6 +1,6 @@
 import { TransactWriteCommand, type TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb';
 import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
-import { doc, tables } from './client';
+import { doc, tables, tableForEntityKey } from './client';
 import { conflict, HttpError } from '../http/errors';
 import { newId, nowIso } from './util';
 import type { CrmEvent } from '../types/event';
@@ -35,7 +35,7 @@ export function bump(pk: string, deltas: Record<string, number>, sk = 'META'): T
   });
   return {
     Update: {
-      TableName: tables.core, Key: { PK: pk, SK: sk },
+      TableName: tableForEntityKey(pk), Key: { PK: pk, SK: sk },
       UpdateExpression: `ADD ${parts.join(', ')}`,
       ConditionExpression: 'attribute_exists(PK)',
       ExpressionAttributeNames: names, ExpressionAttributeValues: values,

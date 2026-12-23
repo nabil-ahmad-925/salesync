@@ -13,6 +13,7 @@ import { Pipeline, type Stage } from '../src/shared/types/pipeline';
 import { stagePut } from '../src/shared/domain/deals';
 import { transact } from '../src/shared/db/tx';
 import { newId, nowIso } from '../src/shared/db/util';
+import { runWithTenant } from '../src/shared/db/tenant-context';
 
 const SYSTEM = '0'.repeat(26);                                         
 const audit = () => { const now = nowIso(); return { id: newId(), createdAt: now, updatedAt: now, createdBy: SYSTEM, deletedAt: null }; };
@@ -30,6 +31,8 @@ async function seedRoles() {
 }
 
 async function seedAdmin(adminRoleId: string) {
+  const tenantId = process.env.SALESYNC_TENANT_ID;
+  if (!tenantId) throw new Error('SALESYNC_TENANT_ID is required');
   const email = (process.env.ADMIN_EMAIL ?? 'husnain@irislabs.net').toLowerCase();
   const poolId = process.env.USER_POOL_ID;
   if (!poolId) throw new Error('USER_POOL_ID is required');
@@ -47,7 +50,7 @@ async function seedAdmin(adminRoleId: string) {
   if (!sub) throw new Error('Could not read the Cognito sub');
   if (await userRepo.get(sub)) return;
   const now = nowIso();
-  await userRepo.create({ id: sub, email, name: process.env.ADMIN_NAME ?? 'Husnain', roleId: adminRoleId, isActive: true, avatarUrl: null, timezone: 'Asia/Karachi', lastLoginAt: null, createdAt: now, updatedAt: now, createdBy: sub, deletedAt: null });
+  await userRepo.create({ id: sub, tenantId, email, name: process.env.ADMIN_NAME ?? 'Husnain', roleId: adminRoleId, isActive: true, avatarUrl: null, timezone: 'Asia/Karachi', lastLoginAt: null, createdAt: now, updatedAt: now, createdBy: sub, deletedAt: null });
 }
 
 async function seedChannels() {
@@ -84,13 +87,16 @@ async function seedOptions() {
 }
 
 async function main() {
-  const roles = await seedRoles();
-  await seedAdmin(roles.admin!);
-  const ch = await seedChannels();
-  await seedPipeline('LinkedIn', ch.linkedin!, ['Qualified', 'Demo Scheduled', 'Demo Completed', 'Proposal Made', 'Negotiations', 'Contract Signed']);
-                                                                                                            
-  await seedPipeline('Upwork', ch.upwork!, ['Proposal Sent', 'Client Replied', 'Interview', 'Offer', 'Contract Signed']);
-  await seedOptions();
-  console.log('seed done');
+  const tenantId = process.env.SALESYNC_TENANT_ID;
+  if (!tenantId) throw new Error('SALESYNC_TENANT_ID is required');
+  await runWithTenant(tenantId, async () => {
+    const roles = await seedRoles();
+    await seedAdmin(roles.admin!);
+    const ch = await seedChannels();
+    await seedPipeline('LinkedIn', ch.linkedin!, ['Qualified', 'Demo Scheduled', 'Demo Completed', 'Proposal Made', 'Negotiations', 'Contract Signed']);
+    await seedPipeline('Upwork', ch.upwork!, ['Proposal Sent', 'Client Replied', 'Interview', 'Offer', 'Contract Signed']);
+    await seedOptions();
+    console.log('seed done');
+  });
 }
 main().catch((e) => { console.error(e); process.exit(1); });

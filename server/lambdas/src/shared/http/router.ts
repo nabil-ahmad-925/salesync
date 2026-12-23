@@ -5,6 +5,7 @@ import type { Permission } from '../types/permissions';
 import { HttpError, forbidden } from './errors';
 import { respond } from './respond';
 import { getRolePermissions } from './permissions';
+import { runWithTenant } from '../db/tenant-context';
 
 export type ApiEvent = APIGatewayProxyEventV2WithLambdaAuthorizer<AuthContext>;
 export interface Req {
@@ -33,6 +34,7 @@ export function withAuth<B, R>(
 ): RouteFn {
   return async (event, params) => {
     const ctx = event.requestContext.authorizer.lambda;
+    return runWithTenant(ctx.tenantId, async () => {
     const perms = await getRolePermissions(ctx.roleId);
     const needed = permission === null ? [] : Array.isArray(permission) ? permission : [permission];
     if (needed.length && !needed.some((p) => perms.has(p))) throw forbidden();
@@ -49,6 +51,7 @@ export function withAuth<B, R>(
     };
     const result = await fn(req, parsed.data);
     return respond(opts.status ?? 200, result);
+    });
   };
 }
 

@@ -2,13 +2,15 @@ import { activityRepo, calendarAccountRepo, userRepo } from '../../shared/db/rep
 import { nowIso } from '../../shared/db/util';
 import { calendarProviderFor } from '../../shared/integrations';
 import { activityIdForExternal, toLocalParts } from '../../shared/domain/calendar-sync';
+import { runWithTenant } from '../../shared/db/tenant-context';
 
                                                                                                                              
 export const handler = async (): Promise<{ accounts: number; updated: number; failed: number }> => {
   let updated = 0; let failed = 0;
-  const accounts = (await calendarAccountRepo.all('ACCT#CAL')).filter((a) => a.status !== 'disconnected');
+  const accounts = (await calendarAccountRepo.all('TYPE#CALENDAR_ACCOUNT', { index: 'GSI2' })).filter((a) => a.status !== 'disconnected');
   for (const account of accounts) {
-    try {
+    const tenantId = (account as typeof account & { tenantId: string }).tenantId;
+    await runWithTenant(tenantId, async () => { try {
       const calendarId = account.calendarId ?? 'primary';
       const provider = await calendarProviderFor(account);
       const changes = await provider.listChanges(calendarId, account.syncToken);
@@ -31,7 +33,7 @@ export const handler = async (): Promise<{ accounts: number; updated: number; fa
       failed++;
       console.error('calendar sync failed', account.id, err);
       await calendarAccountRepo.update(account.id, { status: 'error', statusMessage: String((err as Error).message).slice(0, 300) }).catch(() => undefined);
-    }
+    } });
   }
   return { accounts: accounts.length, updated, failed };
 };

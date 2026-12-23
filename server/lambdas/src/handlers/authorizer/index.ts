@@ -9,16 +9,16 @@ const verifier = CognitoJwtVerifier.create({
   tokenUse: 'access',
 });
 type Result = APIGatewaySimpleAuthorizerWithContextResult<AuthContext>;
-const deny = (): Result => ({ isAuthorized: false, context: { userId: '', roleId: '', email: '' } });
+const deny = (): Result => ({ isAuthorized: false, context: { userId: '', tenantId: '', roleId: '', email: '' } });
 
 export const handler = async (event: APIGatewayRequestAuthorizerEventV2): Promise<Result> => {
   const token = event.headers?.authorization?.replace(/^Bearer /i, '');
   if (!token) return deny();
   try {
     const claims = await verifier.verify(token);
-    const user = await userRepo.get(claims.sub);
+    const user = (await userRepo.query({ index: 'GSI1', pk: `USER#${claims.sub}`, limit: 1 })).items[0] ?? null;
     if (!user || !user.isActive) return deny();
-    return { isAuthorized: true, context: { userId: user.id, roleId: user.roleId, email: user.email } };
+    return { isAuthorized: true, context: { userId: user.id, tenantId: user.tenantId, roleId: user.roleId, email: user.email } };
   } catch {
     return deny();
   }

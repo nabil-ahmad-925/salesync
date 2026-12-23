@@ -31,7 +31,7 @@ Node 22 is the target runtime. The client builds against the shared schemas, so 
 3. Run `deploy-server`, then `deploy-client`.
 4. In Secrets Manager, enter the Google and Microsoft OAuth client id and secret by hand (the secrets are created empty; they never enter the repository). Register `https://<site>/integrations/callback/` as the redirect URI with both providers.
 5. Create the first admin and the four system roles (admin, manager, rep, viewer):
-   `CORE_TABLE=salesync-core USER_POOL_ID=<pool> ADMIN_EMAIL=husnain@irislabs.net AWS_REGION=us-east-1 npm run seed` in `server/lambdas` (needs AWS credentials). The seed also creates the LinkedIn and Upwork pipelines. The Upwork stage names are placeholders: edit them in Settings → Pipelines.
+   Set `SALESYNC_TENANT_ID=<tenant-id>`, `USER_POOL_ID=<pool>`, and `ADMIN_EMAIL=husnain@irislabs.net`, then run `npm run seed` in `server/lambdas` (needs AWS credentials). The seed creates the tenant's initial admin, roles, channels, and LinkedIn/Upwork pipelines. The Upwork stage names are placeholders: edit them in Settings → Pipelines.
 6. Roles have no UI by design. Use `postman/salesync-users-roles.postman_collection.json` (set `baseUrl` and `accessToken`).
 
 ## Notes

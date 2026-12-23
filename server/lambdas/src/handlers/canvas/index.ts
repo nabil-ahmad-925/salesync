@@ -14,10 +14,10 @@ import { normalize } from '../../shared/db/util';
 const router = createRouter();
 
                
-router.get('/canvas-folders', withAuth('canvas:read', NoBody, async () => ({ items: (await canvasFolderRepo.all('CONFIG#CANVASFOLDER')).sort((a, b) => a.rank.localeCompare(b.rank)) })));
+router.get('/canvas-folders', withAuth('canvas:read', NoBody, async () => ({ items: (await canvasFolderRepo.all('TYPE#CANVAS_FOLDER', { index: 'GSI2' })).sort((a, b) => a.rank.localeCompare(b.rank)) })));
 router.post('/canvas-folders', withAuth('canvas:write', CreateFolderInput, async (req, body) => {
   if (body.parentId) await canvasFolderRepo.require(body.parentId, 'folder');
-  const siblings = (await canvasFolderRepo.all('CONFIG#CANVASFOLDER')).filter((f) => f.parentId === body.parentId);
+  const siblings = (await canvasFolderRepo.all('TYPE#CANVAS_FOLDER', { index: 'GSI2' })).filter((f) => f.parentId === body.parentId);
   const now = nowIso();
   return canvasFolderRepo.create(CanvasFolder.parse({ id: newId(), parentId: body.parentId, name: body.name, rank: rankBetween(siblings.map((f) => f.rank).sort().at(-1) ?? null, null), createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null }));
 }, { status: 201 }));
@@ -28,7 +28,7 @@ router.patch('/canvas-folders/{id}', withAuth('canvas:write', CreateFolderInput.
 }));
 router.delete('/canvas-folders/{id}', withAuth('canvas:delete', NoBody, async (req) => {
   const folder = await canvasFolderRepo.require(req.params.id!, 'folder');
-  const kids = (await canvasFolderRepo.all('CONFIG#CANVASFOLDER')).some((f) => f.parentId === folder.id);
+  const kids = (await canvasFolderRepo.all('TYPE#CANVAS_FOLDER', { index: 'GSI2' })).some((f) => f.parentId === folder.id);
   const canvases = await canvasRepo.query({ index: 'GSI4', pk: `CANVAS#FOLDER#${folder.id}`, limit: 1 });
   if (kids || canvases.items.length) throw conflict('Move or delete what is inside this folder first');
   await transact([canvasFolderRepo.buildSoftDelete(folder)]);
@@ -53,7 +53,7 @@ async function loadCanvas(id: string) {
   const nodes: CanvasNode[] = []; const edges: CanvasEdge[] = [];
   let start: Record<string, unknown> | undefined;
   do {
-    const res = await doc.send(new QueryCommand({ TableName: tables.core, KeyConditionExpression: 'PK = :p', ExpressionAttributeValues: { ':p': `CANVAS#${id}` }, ExclusiveStartKey: start }));
+    const res = await doc.send(new QueryCommand({ TableName: tables.canvases, KeyConditionExpression: 'PK = :p', ExpressionAttributeValues: { ':p': `CANVAS#${id}` }, ExclusiveStartKey: start }));
     for (const i of res.Items ?? []) { const sk = String(i.SK); if (sk.startsWith('NODE#')) nodes.push(CanvasNode.parse(i)); else if (sk.startsWith('EDGE#')) edges.push(CanvasEdge.parse(i)); }
     start = res.LastEvaluatedKey;
   } while (start);
@@ -73,7 +73,7 @@ router.delete('/canvases/{id}', withAuth('canvas:delete', NoBody, async (req) =>
 
 const nodeItem = (n: CanvasNode, prevVersion: number | null): TxItem => ({
   Put: {
-    TableName: tables.core, Item: { ...n, PK: `CANVAS#${n.canvasId}`, SK: `NODE#${n.id}`, entityType: 'CanvasNode', schemaVersion: 1 },
+    TableName: tables.canvases, Item: { ...n, PK: `CANVAS#${n.canvasId}`, SK: `NODE#${n.id}`, entityType: 'CanvasNode', schemaVersion: 1 },
     ...(prevVersion === null ? { ConditionExpression: 'attribute_not_exists(PK)' } : { ConditionExpression: '#v = :v', ExpressionAttributeNames: { '#v': 'version' }, ExpressionAttributeValues: { ':v': prevVersion } }),
   },
 });
@@ -98,7 +98,7 @@ router.post('/canvases/{id}/changes', withAuth('canvas:write', CanvasChangesInpu
     items.push(nodeItem(merged, cur ? cur.version : null));
   }
   const deletedNodes = new Set(body.deleteNodeIds);
-  for (const id of deletedNodes) { nodeById.delete(id); items.push({ Delete: { TableName: tables.core, Key: { PK: `CANVAS#${canvas.id}`, SK: `NODE#${id}` } } }); }
+  for (const id of deletedNodes) { nodeById.delete(id); items.push({ Delete: { TableName: tables.canvases, Key: { PK: `CANVAS#${canvas.id}`, SK: `NODE#${id}` } } }); }
   const deletedEdges = new Set(body.deleteEdgeIds);
   for (const e of existingEdges) if (deletedNodes.has(e.fromNodeId) || deletedNodes.has(e.toNodeId)) deletedEdges.add(e.id);                                       
   const savedEdges: CanvasEdge[] = [];
@@ -107,9 +107,9 @@ router.post('/canvases/{id}/changes', withAuth('canvas:write', CanvasChangesInpu
     if (!nodeById.has(merged.fromNodeId) || !nodeById.has(merged.toNodeId)) throw badRequest(`Edge ${merged.id} points at a node that does not exist`);
     deletedEdges.delete(merged.id);
     savedEdges.push(merged);
-    items.push({ Put: { TableName: tables.core, Item: { ...merged, PK: `CANVAS#${canvas.id}`, SK: `EDGE#${merged.id}`, entityType: 'CanvasEdge', schemaVersion: 1 } } });
+    items.push({ Put: { TableName: tables.canvases, Item: { ...merged, PK: `CANVAS#${canvas.id}`, SK: `EDGE#${merged.id}`, entityType: 'CanvasEdge', schemaVersion: 1 } } });
   }
-  for (const id of deletedEdges) if (edgeById.has(id)) items.push({ Delete: { TableName: tables.core, Key: { PK: `CANVAS#${canvas.id}`, SK: `EDGE#${id}` } } });
+  for (const id of deletedEdges) if (edgeById.has(id)) items.push({ Delete: { TableName: tables.canvases, Key: { PK: `CANVAS#${canvas.id}`, SK: `EDGE#${id}` } } });
   if (body.viewport) items.push(canvasRepo.buildUpdate(canvas, { viewport: body.viewport }).item);
 
                                                                                                             

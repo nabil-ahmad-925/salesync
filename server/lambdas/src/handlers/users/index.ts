@@ -49,7 +49,7 @@ router.post('/users', withAuth('users:manage', InviteUserInput, async (req, body
   const sub = created.User?.Attributes?.find((a) => a.Name === 'sub')?.Value;
   if (!sub) throw new Error('Cognito did not return a sub');
   const now = nowIso();
-  const user: User = { id: sub, email: body.email, name: body.name, roleId: body.roleId, isActive: true, avatarUrl: null, timezone: null, lastLoginAt: null, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null };
+  const user: User = { id: sub, tenantId: req.ctx.tenantId, email: body.email, name: body.name, roleId: body.roleId, isActive: true, avatarUrl: null, timezone: null, lastLoginAt: null, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null };
   try { await userRepo.create(user); }
   catch (e) { await cognito.send(new AdminDeleteUserCommand({ UserPoolId: poolId(), Username: body.email })).catch(() => undefined); throw e; }
   return user;
@@ -96,7 +96,7 @@ router.delete('/roles/{id}', withAuth('roles:manage', NoBody, async (req) => {
   if (role.isSystem) throw forbidden('System roles cannot be deleted');
   const users = await userRepo.all('TYPE#USER', { index: 'GSI2' });
   if (users.some((u) => u.roleId === role.id)) throw conflict('A role cannot be deleted while a user holds it');
-  await doc.send(new TransactWriteCommand({ TransactItems: [{ Delete: { TableName: tables.core, Key: roleRepo.metaKey(role.id) } }] }));
+  await doc.send(new TransactWriteCommand({ TransactItems: [{ Delete: { TableName: tables.settings, Key: roleRepo.metaKey(role.id) } }] }));
   clearPermissionCache();
   return { ok: true };
 }));

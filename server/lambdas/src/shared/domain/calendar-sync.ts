@@ -36,7 +36,7 @@ async function eventInput(a: Activity): Promise<{ input: CalendarEventInput; cal
 
 export const extKey = (accountId: string, externalId: string) => ({ PK: `EXT#${accountId}#${externalId}`, SK: 'META' });
 export async function activityIdForExternal(accountId: string, externalId: string): Promise<string | null> {
-  const res = await doc.send(new GetCommand({ TableName: tables.core, Key: extKey(accountId, externalId) }));
+  const res = await doc.send(new GetCommand({ TableName: tables.calendarAccounts, Key: extKey(accountId, externalId) }));
   return (res.Item?.activityId as string | undefined) ?? null;
 }
 
@@ -46,7 +46,7 @@ export async function pushToCalendar(a: Activity): Promise<{ externalEventId: st
   const { input, calendarId } = await eventInput(a);
   const provider = await calendarProviderFor(await calendarAccountRepo.require(a.calendarAccountId!));
   const { externalId, videoLink } = await provider.createEvent(calendarId, input);
-  await doc.send(new PutCommand({ TableName: tables.core, Item: { ...extKey(a.calendarAccountId!, externalId), activityId: a.id, entityType: 'ExternalLink', schemaVersion: 1 } }));
+  await doc.send(new PutCommand({ TableName: tables.calendarAccounts, Item: { ...extKey(a.calendarAccountId!, externalId), activityId: a.id, entityType: 'ExternalLink', schemaVersion: 1 } }));
   return { externalEventId: externalId, videoLink };
 }
 export async function updateInCalendar(a: Activity): Promise<void> {

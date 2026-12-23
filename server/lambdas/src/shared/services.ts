@@ -3,6 +3,7 @@ import { S3Client, GetObjectCommand, PutObjectCommand, DeleteObjectCommand } fro
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { SecretsManagerClient, GetSecretValueCommand } from '@aws-sdk/client-secrets-manager';
 import { SQSClient, SendMessageCommand } from '@aws-sdk/client-sqs';
+import { requireTenantId } from './db/tenant-context';
 
 const kms = new KMSClient({});
 const s3 = new S3Client({});
@@ -39,4 +40,4 @@ export async function oauthClient(provider: 'google' | 'microsoft'): Promise<{ c
   if (!parsed.clientId || !parsed.clientSecret) throw new Error(`The ${provider} OAuth secret is empty. Add clientId and clientSecret in Secrets Manager.`);
   return { clientId: parsed.clientId, clientSecret: parsed.clientSecret };
 }
-export const enqueueSend = (draftId: string) => sqs.send(new SendMessageCommand({ QueueUrl: env('SEND_QUEUE_URL'), MessageBody: JSON.stringify({ draftId }) }));
+export const enqueueSend = (draftId: string) => sqs.send(new SendMessageCommand({ QueueUrl: env('SEND_QUEUE_URL'), MessageBody: JSON.stringify({ draftId, tenantId: requireTenantId() }) }));

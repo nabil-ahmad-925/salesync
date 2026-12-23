@@ -14,7 +14,7 @@ export interface PipelineWithStages extends Pipeline { stages: Stage[] }
 
 export async function pipelineStages(pipelineId: string): Promise<Stage[]> {
   const res = await doc.send(new QueryCommand({
-    TableName: tables.core, KeyConditionExpression: 'PK = :pk AND begins_with(SK, :s)',
+    TableName: tables.pipelines, KeyConditionExpression: 'PK = :pk AND begins_with(SK, :s)',
     ExpressionAttributeValues: { ':pk': `PIPELINE#${pipelineId}`, ':s': 'STAGE#' },
   }));
   return (res.Items ?? []).map((i) => Stage.parse(i)).sort((a, b) => a.order - b.order);
@@ -30,9 +30,9 @@ export async function listPipelines(): Promise<PipelineWithStages[]> {
 }
 
 export const stagePut = (s: Stage): TxItem => ({
-  Put: { TableName: tables.core, Item: { PK: `PIPELINE#${s.pipelineId}`, SK: stageSk(s), ...s, entityType: 'Stage', schemaVersion: 1 } },
+  Put: { TableName: tables.pipelines, Item: { PK: `PIPELINE#${s.pipelineId}`, SK: stageSk(s), ...s, entityType: 'Stage', schemaVersion: 1 } },
 });
-export const stageDelete = (s: Stage): TxItem => ({ Delete: { TableName: tables.core, Key: { PK: `PIPELINE#${s.pipelineId}`, SK: stageSk(s) } } });
+export const stageDelete = (s: Stage): TxItem => ({ Delete: { TableName: tables.pipelines, Key: { PK: `PIPELINE#${s.pipelineId}`, SK: stageSk(s) } } });
 
                                                                                
 export function productsTotal(products: DealProduct[], fallbackCurrency = 'USD'): Money {
@@ -42,7 +42,7 @@ export function productsTotal(products: DealProduct[], fallbackCurrency = 'USD')
 
 export async function countDealsInStage(pipelineId: string, stageId: string): Promise<number> {
   const res = await doc.send(new QueryCommand({
-    TableName: tables.core, IndexName: 'GSI4', KeyConditionExpression: 'GSI4PK = :p',
+    TableName: tables.deals, IndexName: 'GSI4', KeyConditionExpression: 'GSI4PK = :p',
     ExpressionAttributeValues: { ':p': `DEAL#STAGE#${pipelineId}#${stageId}` }, Select: 'COUNT', Limit: 1000,
   }));
   return res.Count ?? 0;
@@ -76,7 +76,7 @@ export async function createDeal({ input, actorId, originLeadId = null, extra }:
     participantIds: (input.participantIds ?? []).filter((id) => id !== input.contactId), organizationId,
     expectedCloseDate: input.expectedCloseDate ?? null, probability: input.probability ?? null, originLeadId, sourceOrigin: input.sourceOrigin ?? 'manual',
     sourceChannelId: input.sourceChannelId ?? pipeline.defaultChannelId ?? null, sourceChannelRef: input.sourceChannelRef ?? null,
-    products: [], sequenceIds: [], bccToken: newId().toLowerCase(), totalActivities: 0, doneActivities: 0, undoneActivities: 0,
+    products: [], totalActivities: 0, doneActivities: 0, undoneActivities: 0,
     lastActivityAt: null, nextActivityAt: null, emailMessagesCount: 0, version: 0,
     createdAt: now, updatedAt: now, createdBy: actorId, deletedAt: null,
   };
