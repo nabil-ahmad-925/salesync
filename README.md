@@ -1,0 +1,49 @@
+# Salesync
+
+A single-team sales CRM on AWS serverless, written in TypeScript end to end. See "Sales CRM development plan.pdf" for the requirements.
+
+```
+client/                    Next.js static export (S3 + CloudFront)
+server/infrastructure/     CDK stacks only
+server/lambdas/            Lambda source only; Zod schemas in src/shared/types (imported by the client as @shared/*)
+.github/workflows/         pr-check, deploy-server, deploy-client
+postman/                   Collection for users and roles
+```
+
+Modules: Contacts, Leads, Deals (Kanban, dynamic pipelines), Insights, Projects (board and credential vault), Canvas, Calendar, Sales Inbox.
+
+## Local checks
+
+```bash
+docker run -d --name salesync-ddb-test -p 8000:8000 amazon/dynamodb-local
+(cd server/lambdas && npm ci && npm run typecheck && npm test)
+(cd server/infrastructure && npm ci && npx tsc --noEmit && npx cdk synth --quiet)
+(cd client && npm ci && npm run typecheck && NEXT_PUBLIC_USER_POOL_ID=x NEXT_PUBLIC_USER_POOL_CLIENT_ID=x NEXT_PUBLIC_COGNITO_DOMAIN=x npm run build)
+docker rm -f salesync-ddb-test
+```
+
+Node 22 is the target runtime. The client builds against the shared schemas, so run `npm ci` in `server/lambdas` first.
+
+## First deployment
+
+1. `cd server/infrastructure && npx cdk bootstrap aws://<account>/us-east-1` (once).
+2. Create an IAM role GitHub can assume through OIDC (trust `token.actions.githubusercontent.com`, restricted to this repo and the `prod` environment). Store its ARN as the repository variable `AWS_DEPLOY_ROLE_ARN`. Optional variables: `SALESYNC_DOMAIN`, `SALESYNC_HOSTED_ZONE_ID`, `SALESYNC_HOSTED_ZONE_NAME`, `SALESYNC_ALARM_EMAIL`. Without a domain the site is served from the CloudFront domain.
+3. Run `deploy-server`, then `deploy-client`.
+4. In Secrets Manager, enter the Google and Microsoft OAuth client id and secret by hand (the secrets are created empty; they never enter the repository). Register `https://<site>/integrations/callback/` as the redirect URI with both providers.
+5. Create the first admin and the four system roles (admin, manager, rep, viewer):
+   `CORE_TABLE=salesync-core USER_POOL_ID=<pool> ADMIN_EMAIL=husnain@irislabs.net AWS_REGION=us-east-1 npm run seed` in `server/lambdas` (needs AWS credentials). The seed also creates the LinkedIn and Upwork pipelines. The Upwork stage names are placeholders: edit them in Settings → Pipelines.
+6. Roles have no UI by design. Use `postman/salesync-users-roles.postman_collection.json` (set `baseUrl` and `accessToken`).
+
+## Notes
+
+- Detail pages (`/deals/<id>/` and so on) are one static shell each. A CloudFront Function rewrites the URL to the shell and the browser reads the id. When serving `client/out` any other way, add the same rewrite.
+- Secrets in the Projects vault are encrypted with KMS. Revealing one needs `projects:credentials` and writes a `credential_revealed` event.
+- Insights read only the stats table, which a stream-triggered Lambda fills from the events table.
+
+## Not in this version
+
+IMAP/SMTP and CalDAV accounts (the provider interfaces exist; the adapters return `not_implemented`), the public booking page, email open/click tracking, sequences, the merge-duplicates screen, and everything the plan lists as out of scope for v1.
+
+## Local UI preview (no AWS)
+
+`NEXT_PUBLIC_DEV_BYPASS_AUTH=1 npm run dev` (in `client/`) skips Cognito sign-in and serves canned data from `src/lib/api/devMock.ts`. It is for looking at the UI only. Never set it in a deployment. Under `next dev`, detail URLs such as `/deals/<id>/` are redirected to `/deals/_/?id=<id>`; in production CloudFront does the equivalent rewrite.

@@ -1,0 +1,92 @@
+import { z } from 'zod';
+import { QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { createRouter, withAuth, NoBody } from '../../shared/http/router';
+import { channelRepo, contactRepo, pipelineRepo } from '../../shared/db/repos';
+import { doc, tables } from '../../shared/db/client';
+import { eventItem, transact, type TxItem } from '../../shared/db/tx';
+import { nowIso, today } from '../../shared/db/util';
+import { badRequest } from '../../shared/http/errors';
+import { Id } from '../../shared/types/primitives';
+import { METRICS, type StatMetric } from '../../shared/types/stats';
+
+const router = createRouter();
+type Series = Record<string, { count: number; valueSum: number }>;
+
+const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+function* eachDay(from: string, to: string) { for (let d = from; d <= to; d = addDays(d, 1)) yield d; }
+
+async function series(metric: StatMetric, channelId: string, ownerId: string, from: string, to: string): Promise<Series> {
+  const res = await doc.send(new QueryCommand({
+    TableName: tables.stats, KeyConditionExpression: 'PK = :p AND SK BETWEEN :a AND :b',
+    ExpressionAttributeValues: { ':p': `${metric}#${channelId}#${ownerId}`, ':a': from, ':b': to },
+  }));
+  return Object.fromEntries((res.Items ?? []).map((i) => [String(i.SK), { count: Number(i.count ?? 0), valueSum: Number(i.valueSum ?? 0) }]));
+}
+const total = (s: Series) => Object.values(s).reduce((a, d) => ({ count: a.count + d.count, valueSum: a.valueSum + d.valueSum }), { count: 0, valueSum: 0 });
+const rate = (replies: number, reached: number) => (reached ? Math.round((replies / reached) * 1000) / 10 : 0);
+
+                                                                                                
+router.get('/insights/overview', withAuth('insights:read', NoBody, async (req) => {
+  const to = req.query.to ?? today();
+  const from = req.query.from ?? addDays(to, -29);
+  if (from > to || !/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw badRequest('from and to must be YYYY-MM-DD with from <= to');
+  if (Date.parse(to) - Date.parse(from) > 366 * 86_400_000) throw badRequest('The range is limited to one year');
+  let channelId = req.query.channelId || 'ALL';
+  if (req.query.pipelineId && channelId === 'ALL') channelId = (await pipelineRepo.get(req.query.pipelineId))?.defaultChannelId ?? 'ALL';
+  const ownerId = req.query.ownerId || 'ALL';
+
+  const read = (m: StatMetric, ch = channelId, from_ = from, to_ = to) => series(m, ch, ownerId, from_, to_);
+  const main = Object.fromEntries(await Promise.all(METRICS.map(async (m) => [m, await read(m)] as const))) as Record<StatMetric, Series>;
+  const totals = Object.fromEntries(METRICS.map((m) => [m, total(main[m])])) as Record<StatMetric, { count: number; valueSum: number }>;
+
+                                                                                   
+  const t = today();
+  const [m7, m30] = await Promise.all([read('meetings_booked', channelId, addDays(t, -6), t), read('meetings_booked', channelId, addDays(t, -29), t)]);
+
+  const channels = (await channelRepo.all('CONFIG#CHANNEL')).filter((c) => c.isActive).sort((a, b) => a.order - b.order);
+  const perChannel = await Promise.all(channels.map(async (c) => {
+    const [reached, replies, leads, meetings, won] = await Promise.all((['reached', 'replies', 'leads_created', 'meetings_booked', 'deals_won'] as const).map((m) => read(m, c.id)));
+    const r = total(reached).count; const p = total(replies).count;
+    return { channel: { id: c.id, name: c.name, color: c.color }, reached: r, replies: p, responseRate: rate(p, r), leads: total(leads).count, meetings: total(meetings).count, dealsWon: total(won).count };
+  }));
+
+  const daily = [...eachDay(from, to)].map((date) => ({ date, reached: main.reached[date]?.count ?? 0, replies: main.replies[date]?.count ?? 0 }));
+  return {
+    range: { from, to }, filters: { channelId, ownerId },
+    totals: {
+      reached: totals.reached.count, replies: totals.replies.count, responseRate: rate(totals.replies.count, totals.reached.count),
+      leadsCreated: totals.leads_created.count, dealsCreated: totals.deals_created.count, dealsWon: totals.deals_won.count, dealsLost: totals.deals_lost.count,
+      wonValue: totals.won_value.valueSum, meetingsBooked: totals.meetings_booked.count,
+      meetingsLast7Days: total(m7).count, meetingsLast30Days: total(m30).count,
+    },
+    funnel: [
+      { stage: 'Reached', count: totals.reached.count }, { stage: 'Replies', count: totals.replies.count }, { stage: 'Leads', count: totals.leads_created.count },
+      { stage: 'Meetings', count: totals.meetings_booked.count }, { stage: 'Deals won', count: totals.deals_won.count },
+    ],
+    daily, perChannel,
+  };
+}));
+
+const OutreachInput = z.object({ contactId: Id, kind: z.enum(['sent', 'reply']), statusId: Id.nullable().optional(), at: z.string().datetime().optional() });
+   
+                                                                                                                 
+                                                                                                        
+                                                              
+   
+router.post('/outreach-events', withAuth('contacts:write', OutreachInput, async (req, body) => {
+  const contact = await contactRepo.require(body.contactId, 'contact');
+  const at = body.at ?? nowIso();
+  const patch: Record<string, unknown> = {};
+  const items: TxItem[] = [];
+  const ev = (type: 'outreach_sent' | 'reply_received') => eventItem({ entityType: 'contact', entityId: contact.id, actorId: req.ctx.userId, type, at, channelId: contact.sourceChannelId, ownerId: contact.ownerId, meta: { via: req.event.headers['x-salesync-via'] ?? 'ui' } });
+  if (!contact.firstReachedAt) { patch.firstReachedAt = at; items.push(ev('outreach_sent')); }
+  if (body.kind === 'reply' && !contact.repliedAt) { patch.repliedAt = at; items.push(ev('reply_received')); }
+  if (body.statusId !== undefined && body.statusId !== contact.statusId) patch.statusId = body.statusId;
+  if (Object.keys(patch).length === 0) return { recorded: false, contact };
+  const { item, next } = contactRepo.buildUpdate(contact, patch);
+  if (patch.statusId !== undefined) items.push(eventItem({ entityType: 'contact', entityId: contact.id, actorId: req.ctx.userId, type: 'status_changed', channelId: contact.sourceChannelId, ownerId: contact.ownerId, changes: [{ field: 'statusId', from: contact.statusId, to: patch.statusId }] }));
+  await transact([item, ...items]);
+  return { recorded: items.some((i) => i.Put), contact: next };
+}));
+
+export const handler = router.handle;

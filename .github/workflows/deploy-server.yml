@@ -1,0 +1,34 @@
+name: deploy-server
+on:
+  push:
+    branches: [main]
+    paths: ['server/**', '.github/workflows/deploy-server.yml']
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+concurrency: deploy-server
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}   # GitHub OIDC; no long-lived keys
+          aws-region: us-east-1
+      - run: npm ci
+        working-directory: server/lambdas
+      - run: npm ci
+        working-directory: server/infrastructure
+      - name: Deploy all stacks
+        working-directory: server/infrastructure
+        env:
+          SALESYNC_DOMAIN: ${{ vars.SALESYNC_DOMAIN }}
+          SALESYNC_HOSTED_ZONE_ID: ${{ vars.SALESYNC_HOSTED_ZONE_ID }}
+          SALESYNC_HOSTED_ZONE_NAME: ${{ vars.SALESYNC_HOSTED_ZONE_NAME }}
+          SALESYNC_ALARM_EMAIL: ${{ vars.SALESYNC_ALARM_EMAIL }}
+        run: npx cdk deploy --all --require-approval never

@@ -1,0 +1,257 @@
+'use client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { del, get, patch, post, type Page } from '@/lib/api/client';
+import { useDebounced } from '@/lib/hooks';
+import { Badge, Button, DetailLink, ErrorBox, Empty, Field, Modal, dateTime, useAction } from '@/components/ui';
+import { SubItem, SubLayout, useCrumbs, useMe } from '@/components/AppShell';
+import { useRef_ } from '@/components/Ref';
+import { Count, FilterMenu, ListTable, useColumns, type AdHoc, type ColumnDef } from '@/components/ListToolbar';
+import { Icon } from '@/components/icons';
+import { Pop } from '@/components/AppShell';
+import { ContactsTimeline } from '@/components/ContactsTimeline';
+import type { Contact } from '@shared/types/contact';
+import type { Organization } from '@shared/types/organization';
+import type { ImportJob } from '@shared/types/import';
+
+type Tab = 'contacts' | 'organizations' | 'timeline' | 'merge';
+
+export default function Contacts() {
+  const [tab, setTab] = useState<Tab>('contacts'); const [autoNew, setAutoNew] = useState<Tab | null>(null);
+  const [showImport, setShowImport] = useState(false);
+  const { can } = useMe();
+  useEffect(() => { const n = new URLSearchParams(window.location.search).get('new'); if (n === 'org') { setTab('organizations'); setAutoNew('organizations'); } else if (n === 'contact') setAutoNew('contacts'); }, []);
+  useEffect(() => { const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'organizations' || t === 'timeline' || t === 'merge') setTab(t); }, []);
+  const go = (t: Tab) => { setTab(t); window.history.replaceState(null, '', t === 'contacts' ? '/contacts/' : `/contacts/?tab=${t}`); };
+  useCrumbs('Contacts', { contacts: 'Contacts', organizations: 'Organizations', timeline: 'Contacts timeline', merge: 'Merge duplicates' }[tab]);
+  const onImport = can('contacts:write') ? () => setShowImport(true) : undefined;
+  return (
+    <SubLayout nav={<>
+      <SubItem icon="contact" on={tab === 'contacts'} onClick={() => go('contacts')}>Contacts</SubItem>
+      <SubItem icon="org" on={tab === 'organizations'} onClick={() => go('organizations')}>Organizations</SubItem>
+      <SubItem icon="timeline" on={tab === 'timeline'} onClick={() => go('timeline')}>Contacts timeline</SubItem>
+      <SubItem icon="merge" on={tab === 'merge'} onClick={() => go('merge')}>Merge duplicates</SubItem>
+    </>}>
+      {tab === 'contacts' && <ContactList autoNew={autoNew === 'contacts'} onImport={onImport} />}
+      {tab === 'organizations' && <Orgs autoNew={autoNew === 'organizations'} onImport={onImport} />}
+      {tab === 'timeline' && <ContactsTimeline />}
+      {tab === 'merge' && <MergeDuplicates />}
+      {showImport && <ImportModal onClose={() => setShowImport(false)} />}
+    </SubLayout>
+  );
+}
+
+function MergeDuplicates() {
+  const { can } = useMe(); const [groups, setGroups] = useState<Contact[][] | null>(null); const [error, setError] = useState<unknown>(); const [target, setTarget] = useState<Record<number, string>>({}); const [busy, setBusy] = useState(-1);
+  const load = useCallback(async () => { try { setGroups((await get<{ items: Contact[][] }>('/contacts/duplicates')).items); setError(undefined); } catch (e) { setError(e); } }, []);
+  useEffect(() => { void load(); }, [load]);
+  if (!groups) return error ? <ErrorBox error={error} /> : <div className="empty">Looking for duplicates…</div>;
+  return (
+    <>
+      <div className="bar"><h1>Merge duplicates</h1></div>
+      <p className="muted">Contacts who share the same name or LinkedIn profile. Pick the record to keep; the others are merged into it (their deals, activities and notes move over).</p>
+      <ErrorBox error={error} />
+      {groups.length === 0 && <Empty>No duplicates found.</Empty>}
+      {groups.map((g, i) => { const keep = target[i] ?? g[0]!.id; return (
+        <div className="card" key={g.map((p) => p.id).join()} style={{ marginBottom: 10 }}>
+          <table className="table"><thead><tr><th className="chk">Keep</th><th>Name</th><th>Email</th><th>Phone</th><th className="num">Open deals</th><th className="num">Activities</th><th>Created</th></tr></thead>
+            <tbody>{g.map((p) => <tr key={p.id}><td className="chk"><input type="radio" name={`keep${i}`} checked={keep === p.id} onChange={() => setTarget({ ...target, [i]: p.id })} aria-label={`Keep ${p.name}`} /></td>
+              <td><DetailLink kind="contacts" id={p.id}>{p.name}</DetailLink></td><td>{p.emails[0]?.value}</td><td>{p.phones[0]?.value}</td><td className="num">{p.openDealsCount}</td><td className="num">{p.totalActivities}</td><td>{dateTime(p.createdAt)}</td></tr>)}</tbody></table>
+          {can('contacts:write') && <div className="actions"><Button variant="primary" busy={busy === i} onClick={async () => {
+            if (!confirm('Merge these records? This cannot be undone.')) return;
+            setBusy(i); try { for (const p of g) if (p.id !== keep) await post('/contacts/merge', { targetId: keep, sourceId: p.id }); await load(); } catch (e) { setError(e); } finally { setBusy(-1); }
+          }}>Merge into selected</Button></div>}
+        </div>); })}
+    </>
+  );
+}
+
+                                                                                        
+function usePaged<T>(path: string, params: Record<string, string | undefined>, deps: unknown[]) {
+  const [items, setItems] = useState<T[]>([]); const [cursor, setCursor] = useState<string>(); const [loading, setLoading] = useState(true); const [error, setError] = useState<unknown>();
+  const seq = useRef(0);
+  const load = useCallback(async (more: boolean, after?: string) => {
+    const mine = ++seq.current; setLoading(true);
+    try { const r = await get<Page<T>>(path, { ...params, cursor: more ? after : undefined, limit: 50 }); if (mine !== seq.current) return; setItems((p) => (more ? [...p, ...r.items] : r.items)); setCursor(r.nextCursor); setError(undefined); }
+    catch (e) { if (mine === seq.current) setError(e); } finally { if (mine === seq.current) setLoading(false); }
+                                                           
+  }, deps);
+  useEffect(() => { void load(false); }, [load]);
+  return { items, cursor, loading, error, more: () => load(true, cursor), reload: () => load(false) };
+}
+
+const CONTACT_FIELDS = [{ key: 'name', label: 'Name', type: 'text' as const }, { key: 'totalActivities', label: 'Total activities', type: 'number' as const }, { key: 'undoneActivities', label: 'Undone activities', type: 'number' as const },
+  { key: 'openDealsCount', label: 'Open deals', type: 'number' as const }, { key: 'closedDealsCount', label: 'Closed deals', type: 'number' as const }, { key: 'linkedinUrl', label: 'LinkedIn', type: 'text' as const }];
+
+function ContactList({ autoNew, onImport }: { autoNew?: boolean; onImport?: () => void }) {
+  const { can } = useMe(); const ref = useRef_();
+  const [q, setQ] = useState(''); const dq = useDebounced(q);
+  const [ownerId, setOwner] = useState(''); const [labelId, setLabel] = useState(''); const [statusId, setStatus] = useState(''); const [saved, setSaved] = useState(''); const [adhoc, setAdhoc] = useState<AdHoc | null>(null);
+  const [form, setForm] = useState(!!autoNew);
+  const list = usePaged<Contact>('/contacts', { q: dq.length >= 2 ? dq : undefined, ownerId, labelId, statusId, savedFilterId: saved, filter: adhoc ? JSON.stringify(adhoc) : undefined }, [dq, ownerId, labelId, statusId, saved, adhoc]);
+  const orgName = (id: string | null) => id ? id : '';
+  const defs: ColumnDef<Contact>[] = [
+    { key: 'name', label: 'Name', render: (p) => <a className="plain" href={`/contacts/${p.id}/`}>{p.name}</a> },
+    { key: 'org', label: 'Organization', render: (p) => orgName(p.organizationId) && <DetailLink kind="organizations" id={p.organizationId!}>open</DetailLink>, defaultOff: true },
+    { key: 'email', label: 'Email', render: (p) => p.emails.find((e) => e.primary)?.value ?? '' },
+    { key: 'phone', label: 'Phone', render: (p) => p.phones.find((e) => e.primary)?.value ?? '' },
+    { key: 'labels', label: 'Labels', render: (p) => p.labelIds.map((id) => { const l = ref.labels.find((x) => x.id === id); return l ? <Badge key={id} color={l.color}>{l.name}</Badge> : null; }) },
+    { key: 'status', label: 'Status', render: (p) => ref.statuses.find((s) => s.id === p.statusId)?.label ?? '' },
+    { key: 'owner', label: 'Owner', render: (p) => ref.users.find((u) => u.id === p.ownerId)?.name ?? '' },
+    { key: 'open', label: 'Open deals', num: true, render: (p) => p.openDealsCount },
+    { key: 'closed', label: 'Closed deals', num: true, render: (p) => p.closedDealsCount },
+    { key: 'acts', label: 'Activities', num: true, render: (p) => p.totalActivities, defaultOff: true },
+    { key: 'next', label: 'Next activity', render: (p) => (p.nextActivityAt ? dateTime(p.nextActivityAt) : ''), defaultOff: true },
+    { key: 'created', label: 'Created', render: (p) => dateTime(p.createdAt), defaultOff: true },
+  ];
+  const { cols, visible, save } = useColumns('contacts.list', defs);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  return (
+    <>
+      <div className="bar">
+        {can('contacts:write') && <AddSplit label="Contact" onAdd={() => setForm(true)} onImport={onImport} />}
+        <div className="grow" />
+        <Count n={list.items.length} more={!!list.cursor} one="contact" many="contacts" onRefresh={() => void list.reload()} />
+        <FilterMenu entityType="contact" fields={CONTACT_FIELDS} savedId={saved} setSavedId={setSaved} adhoc={adhoc} setAdhoc={setAdhoc} quickActive={!!(q || ownerId || statusId || labelId)} onClearQuick={() => { setQ(''); setOwner(''); setStatus(''); setLabel(''); }}>
+          <input placeholder="Name contains (2+ letters)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search contacts" />
+          <select value={ownerId} onChange={(e) => setOwner(e.target.value)} aria-label="Owner"><option value="">Any owner</option>{ref.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
+          <select value={statusId} onChange={(e) => setStatus(e.target.value)} aria-label="Status"><option value="">Any status</option>{ref.statuses.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
+          <select value={labelId} onChange={(e) => setLabel(e.target.value)} aria-label="Label"><option value="">Any label</option>{ref.labels.filter((l) => l.entityTypes.includes('contact')).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
+        </FilterMenu>
+        <MoreMenu onImport={onImport} />
+      </div>
+      <ErrorBox error={list.error} />
+      <ListTable rows={list.items} cols={cols} defs={defs} visible={visible} save={save} selected={sel} setSelected={setSel}
+        rowMenu={(p) => <><a href={`/contacts/${p.id}/`}><Icon name="contact" size={16} /> Open</a>{can('contacts:write') && <button style={{ color: 'var(--bad)' }} onClick={async () => { if (confirm(`Delete ${p.name}?`)) { await del(`/contacts/${p.id}`); void list.reload(); } }}><Icon name="trash" size={16} /> Delete</button>}</>} />
+      {!list.loading && list.items.length === 0 && <Empty>No contacts match.</Empty>}
+      {list.cursor && <div className="actions"><Button onClick={list.more} busy={list.loading}>Load more</Button></div>}
+      {form && <ContactForm onClose={() => setForm(false)} onSaved={() => { setForm(false); void list.reload(); }} />}
+    </>
+  );
+}
+
+export function ContactForm({ onClose, onSaved, contact }: { onClose: () => void; onSaved: (p: Contact) => void; contact?: Contact }) {
+  const ref = useRef_(); const a = useAction();
+  const [f, setF] = useState({ firstName: contact?.firstName ?? '', lastName: contact?.lastName ?? '', email: contact?.emails[0]?.value ?? '', phone: contact?.phones[0]?.value ?? '', organizationId: contact?.organizationId ?? '', statusId: contact?.statusId ?? '', sourceChannelId: contact?.sourceChannelId ?? '', linkedinUrl: contact?.linkedinUrl ?? '', ownerId: contact?.ownerId ?? '' });
+  const [orgs, setOrgs] = useState<Organization[]>([]); const [orgQ, setOrgQ] = useState('');
+  useEffect(() => { const t = setTimeout(() => { if (orgQ.length >= 2) get<Page<Organization>>('/organizations', { q: orgQ, limit: 8 }).then((r) => setOrgs(r.items)).catch(() => undefined); }, 250); return () => clearTimeout(t); }, [orgQ]);
+  const submit = () => a.run(async () => {
+    const body = { firstName: f.firstName, lastName: f.lastName, emails: f.email ? [{ value: f.email, label: 'work', primary: true }] : [], phones: f.phone ? [{ value: f.phone, label: 'work', primary: true }] : [],
+      organizationId: f.organizationId || null, statusId: f.statusId || null, sourceChannelId: f.sourceChannelId || null, linkedinUrl: f.linkedinUrl || null, ...(f.ownerId ? { ownerId: f.ownerId } : {}) };
+    const saved = contact ? await patch<Contact>(`/contacts/${contact.id}`, body) : await post<Contact>('/contacts', body);
+    onSaved(saved);
+  });
+  return (
+    <Modal title={contact ? 'Edit contact' : 'New contact'} onClose={onClose}>
+      <ErrorBox error={a.error} />
+      <div className="row"><Field label="First name"><input value={f.firstName} onChange={(e) => setF({ ...f, firstName: e.target.value })} autoFocus /></Field><Field label="Last name"><input value={f.lastName} onChange={(e) => setF({ ...f, lastName: e.target.value })} /></Field></div>
+      <div className="row"><Field label="Email"><input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field><Field label="Phone"><input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field></div>
+      <Field label="Organization (type to search)"><input value={orgQ} onChange={(e) => setOrgQ(e.target.value)} placeholder={f.organizationId ? 'Linked. Type to change' : 'Search organizations'} />
+        {orgs.length > 0 && <select size={Math.min(orgs.length + 1, 5)} onChange={(e) => { setF({ ...f, organizationId: e.target.value }); setOrgQ(orgs.find((o) => o.id === e.target.value)?.name ?? ''); setOrgs([]); }}>{orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>}</Field>
+      <div className="row"><Field label="Status"><select value={f.statusId} onChange={(e) => setF({ ...f, statusId: e.target.value })}><option value="">–</option>{ref.statuses.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></Field>
+        <Field label="Source channel"><select value={f.sourceChannelId} onChange={(e) => setF({ ...f, sourceChannelId: e.target.value })}><option value="">–</option>{ref.channels.filter((c) => c.isActive).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field></div>
+      <div className="row"><Field label="LinkedIn URL"><input value={f.linkedinUrl} onChange={(e) => setF({ ...f, linkedinUrl: e.target.value })} placeholder="https://linkedin.com/in/…" /></Field>
+        <Field label="Owner"><select value={f.ownerId} onChange={(e) => setF({ ...f, ownerId: e.target.value })}><option value="">Me</option>{ref.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></Field></div>
+      <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!f.firstName.trim()} onClick={submit}>Save</Button></div>
+    </Modal>
+  );
+}
+
+const ORG_FIELDS = [{ key: 'name', label: 'Name', type: 'text' as const }, { key: 'contactsCount', label: 'Contacts', type: 'number' as const }, { key: 'totalActivities', label: 'Total activities', type: 'number' as const }, { key: 'closedDealsCount', label: 'Closed deals', type: 'number' as const }, { key: 'numberOfEmployees', label: 'Employees', type: 'number' as const }];
+function Orgs({ autoNew, onImport }: { autoNew?: boolean; onImport?: () => void }) {
+  const { can } = useMe(); const ref = useRef_();
+  const [q, setQ] = useState(''); const dq = useDebounced(q); const [ownerId, setOwner] = useState(''); const [industryId, setIndustry] = useState(''); const [saved, setSaved] = useState(''); const [adhoc, setAdhoc] = useState<AdHoc | null>(null);
+  const [form, setForm] = useState(!!autoNew);
+  const list = usePaged<Organization>('/organizations', { q: dq.length >= 2 ? dq : undefined, ownerId, industryId, savedFilterId: saved, filter: adhoc ? JSON.stringify(adhoc) : undefined }, [dq, ownerId, industryId, saved, adhoc]);
+  const defs: ColumnDef<Organization>[] = [
+    { key: 'name', label: 'Name', render: (o) => <a className="plain" href={`/organizations/${o.id}/`}>{o.name}</a> },
+    { key: 'address', label: 'Address', render: (o) => o.address?.formatted ?? '' }, { key: 'contacts', label: 'Contacts', num: true, render: (o) => o.contactsCount },
+    { key: 'closed', label: 'Closed deals', num: true, render: (o) => o.closedDealsCount || '' },
+    { key: 'labels', label: 'Labels', defaultOff: true, render: (o) => o.labelIds.map((id) => { const l = ref.labels.find((x) => x.id === id); return l ? <Badge key={id} color={l.color}>{l.name}</Badge> : null; }) },
+    { key: 'industry', label: 'Industry', defaultOff: true, render: (o) => ref.industries.find((i) => i.id === o.industryId)?.label ?? '' },
+    { key: 'owner', label: 'Owner', defaultOff: true, render: (o) => ref.users.find((u) => u.id === o.ownerId)?.name ?? '' },
+    { key: 'acts', label: 'Activities', num: true, render: (o) => o.totalActivities, defaultOff: true },
+  ];
+  const { cols, visible, save } = useColumns('organizations.list', defs);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  return (
+    <>
+      <div className="bar">
+        {can('organizations:write') && <AddSplit label="Organization" onAdd={() => setForm(true)} onImport={onImport} />}
+        <div className="grow" />
+        <Count n={list.items.length} more={!!list.cursor} one="organization" many="organizations" onRefresh={() => void list.reload()} />
+        <FilterMenu entityType="organization" fields={ORG_FIELDS} savedId={saved} setSavedId={setSaved} adhoc={adhoc} setAdhoc={setAdhoc} quickActive={!!(q || ownerId || industryId)} onClearQuick={() => { setQ(''); setOwner(''); setIndustry(''); }}>
+          <input placeholder="Name contains (2+ letters)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search organizations" />
+          <select value={ownerId} onChange={(e) => setOwner(e.target.value)} aria-label="Owner"><option value="">Any owner</option>{ref.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>
+          <select value={industryId} onChange={(e) => setIndustry(e.target.value)} aria-label="Industry"><option value="">Any industry</option>{ref.industries.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}</select>
+        </FilterMenu>
+        <MoreMenu onImport={onImport} />
+      </div>
+      <ErrorBox error={list.error} />
+      <ListTable rows={list.items} cols={cols} defs={defs} visible={visible} save={save} selected={sel} setSelected={setSel}
+        rowMenu={(o) => <a href={`/organizations/${o.id}/`}><Icon name="org" size={16} /> Open</a>} />
+      {!list.loading && list.items.length === 0 && <Empty>No organizations match.</Empty>}
+      {list.cursor && <div className="actions"><Button onClick={list.more} busy={list.loading}>Load more</Button></div>}
+      {form && <OrgForm onClose={() => setForm(false)} onSaved={() => { setForm(false); void list.reload(); }} />}
+    </>
+  );
+}
+
+export function OrgForm({ onClose, onSaved, org }: { onClose: () => void; onSaved: (o: Organization) => void; org?: Organization }) {
+  const ref = useRef_(); const a = useAction();
+  const [f, setF] = useState({ name: org?.name ?? '', website: org?.website ?? '', address: org?.address?.formatted ?? '', industryId: org?.industryId ?? '', employees: org?.numberOfEmployees?.toString() ?? '', revenue: org?.annualRevenue?.amount.toString() ?? '', linkedinUrl: org?.linkedinUrl ?? '' });
+  const submit = () => a.run(async () => {
+    const body = { name: f.name, website: f.website || null, address: f.address ? { formatted: f.address } : null, industryId: f.industryId || null, numberOfEmployees: f.employees ? Number(f.employees) : null, annualRevenue: f.revenue ? { amount: Number(f.revenue), currency: 'USD' } : null, linkedinUrl: f.linkedinUrl || null };
+    onSaved(org ? await patch<Organization>(`/organizations/${org.id}`, body) : await post<Organization>('/organizations', body));
+  });
+  return (
+    <Modal title={org ? 'Edit organization' : 'New organization'} onClose={onClose}>
+      <ErrorBox error={a.error} />
+      <Field label="Name"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus /></Field>
+      <div className="row"><Field label="Website"><input value={f.website} onChange={(e) => setF({ ...f, website: e.target.value })} /></Field><Field label="LinkedIn"><input value={f.linkedinUrl} onChange={(e) => setF({ ...f, linkedinUrl: e.target.value })} /></Field></div>
+      <Field label="Address"><input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></Field>
+      <div className="row"><Field label="Industry"><select value={f.industryId} onChange={(e) => setF({ ...f, industryId: e.target.value })}><option value="">–</option>{ref.industries.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}</select></Field>
+        <Field label="Employees"><input type="number" min={0} value={f.employees} onChange={(e) => setF({ ...f, employees: e.target.value })} /></Field><Field label="Annual revenue (USD)"><input type="number" min={0} value={f.revenue} onChange={(e) => setF({ ...f, revenue: e.target.value })} /></Field></div>
+      <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!f.name.trim()} onClick={submit}>Save</Button></div>
+    </Modal>
+  );
+}
+
+function ImportModal({ onClose }: { onClose: () => void }) {
+  const ref = useRef_(); const a = useAction();
+  const [channelId, setChannel] = useState(''); const [job, setJob] = useState<ImportJob>();
+  useEffect(() => {
+    if (!job || job.status === 'done' || job.status === 'failed') return;
+    const t = setInterval(() => get<ImportJob>(`/imports/${job.id}`).then(setJob).catch(() => undefined), 2000);
+    return () => clearInterval(t);
+  }, [job]);
+  const start = (file: File) => a.run(async () => {
+    const { id, uploadUrl } = await post<{ id: string; uploadUrl: string }>('/imports', { fileName: file.name, defaultChannelId: channelId || null });
+    const res = await fetch(uploadUrl, { method: 'PUT', headers: { 'content-type': 'text/csv' }, body: file });
+    if (!res.ok) throw new Error('Upload failed');
+    setJob(await get<ImportJob>(`/imports/${id}`));
+  });
+  return (
+    <Modal title="Import contacts from CSV" onClose={onClose}>
+      <ErrorBox error={a.error} />
+      <p className="muted">Columns recognised: first name, last name (or name), email, phone, organization, linkedin, status, channel. A contact whose email already exists is skipped.</p>
+      <Field label="Default source channel"><select value={channelId} onChange={(e) => setChannel(e.target.value)}><option value="">None</option>{ref.channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+      {!job && <input type="file" accept=".csv,text/csv" onChange={(e) => { const f = e.target.files?.[0]; if (f) void start(f); }} />}
+      {job && <div className={job.status === 'failed' ? 'err' : 'okmsg'}>Import {job.status}. {job.total} rows read, {job.created} created, {job.skipped} skipped.{job.errors.slice(0, 5).map((e, i) => <div key={i}>Row {e.row}: {e.message}</div>)}</div>}
+      <div className="actions"><Button onClick={onClose}>Close</Button></div>
+    </Modal>
+  );
+}
+
+                                                                        
+function AddSplit({ label, onAdd, onImport }: { label: string; onAdd: () => void; onImport?: () => void }) {
+  return <div className="split green"><Button variant="primary" onClick={onAdd}><Icon name="plus" size={16} /> {label}</Button>
+    <Pop trigger={(t) => <Button variant="primary" aria-label="More add options" onClick={t}><Icon name="chevronDown" size={14} /></Button>}>
+      <button onClick={onAdd}><Icon name="plus" size={16} /> Add {label.toLowerCase()}</button>{onImport && <button onClick={onImport}><Icon name="archive" size={16} /> Import from CSV</button>}
+    </Pop></div>;
+}
+function MoreMenu({ onImport }: { onImport?: () => void }) {
+  return <Pop trigger={(t) => <button className="btn icon" aria-label="More" onClick={t}><Icon name="more" size={16} /></button>}>
+    {onImport && <button onClick={onImport}><Icon name="archive" size={16} /> Import from CSV</button>}
+    <a href="/contacts/?tab=merge"><Icon name="merge" size={16} /> Merge duplicates</a>
+  </Pop>;
+}

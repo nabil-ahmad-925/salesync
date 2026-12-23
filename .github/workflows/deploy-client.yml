@@ -1,0 +1,40 @@
+name: deploy-client
+on:
+  push:
+    branches: [main]
+    paths: ['client/**', 'server/lambdas/src/shared/types/**', '.github/workflows/deploy-client.yml']
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+concurrency: deploy-client
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+      - name: Read stack outputs
+        run: |
+          out() { aws cloudformation describe-stacks --stack-name "$1" --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
+          echo "NEXT_PUBLIC_USER_POOL_ID=$(out Salesync-Cognito UserPoolId)" >> "$GITHUB_ENV"
+          echo "NEXT_PUBLIC_USER_POOL_CLIENT_ID=$(out Salesync-Cognito UserPoolClientId)" >> "$GITHUB_ENV"
+          echo "NEXT_PUBLIC_COGNITO_DOMAIN=$(out Salesync-Cognito HostedUiDomain)" >> "$GITHUB_ENV"
+          echo "SITE_BUCKET=$(out Salesync-S3 SiteBucketName)" >> "$GITHUB_ENV"
+          echo "DISTRIBUTION_ID=$(out Salesync-CloudFront DistributionId)" >> "$GITHUB_ENV"
+      - run: npm ci
+        working-directory: server/lambdas   # the client imports the shared Zod schemas from here
+      - run: npm ci && npm run build
+        working-directory: client
+      - name: Upload (hashed assets cached for a year, pages never)
+        working-directory: client
+        run: |
+          aws s3 sync out "s3://$SITE_BUCKET" --delete --exclude "*.html" --exclude "*.txt" --cache-control "public,max-age=31536000,immutable"
+          aws s3 sync out "s3://$SITE_BUCKET" --exclude "*" --include "*.html" --include "*.txt" --cache-control "no-cache"
+      - run: aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*"

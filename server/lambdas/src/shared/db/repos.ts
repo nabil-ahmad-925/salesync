@@ -1,0 +1,155 @@
+import { z } from 'zod';
+import { createRepository, type IndexKeys } from './repository';
+import { normalize, pad } from './util';
+import { Contact } from '../types/contact';
+import { Organization } from '../types/organization';
+import { Lead } from '../types/lead';
+import { Deal } from '../types/deal';
+import { Pipeline, Stage } from '../types/pipeline';
+import { Product } from '../types/product';
+import { Activity } from '../types/activity';
+import { SchedulingLink } from '../types/scheduling';
+import { Note, NoteComment } from '../types/note';
+import { FileRecord } from '../types/file';
+import { Label, Channel, FieldOption, SavedFilter, ViewPreference } from '../types/config';
+import { EmailAccount, CalendarAccount } from '../types/accounts';
+import { EmailThread, EmailDraft, EmailTemplate } from '../types/email';
+import { BoardColumn, PortfolioProject, ProjectComment } from '../types/project-board';
+import { Canvas, CanvasFolder, CanvasNode, CanvasEdge } from '../types/canvas';
+import { Role } from '../types/role';
+import { User } from '../types/user';
+
+const owner = (entity: string, ownerId: string, sort: string) => ({ GSI1PK: `OWNER#${ownerId}#${entity}`, GSI1SK: sort });
+const byType = (entity: string, createdAt: string, id: string) => ({ GSI2PK: `TYPE#${entity}`, GSI2SK: `${createdAt}#${id}` });
+export const searchKeys = (entity: string, name: string, id: string) => {
+  const n = normalize(name);
+  return { GSI5PK: `SEARCH#${entity}#${n.slice(0, 2).padEnd(2, '_')}`, GSI5SK: `${n}#${id}` };
+};
+export const searchPk = (entity: string, q: string) => `SEARCH#${entity}#${normalize(q).slice(0, 2).padEnd(2, '_')}`;
+
+const meta = (prefix: string) => (id: string) => ({ PK: `${prefix}#${id}`, SK: 'META' });
+const config = (kind: string) => (id: string) => ({ PK: `CONFIG#${kind}`, SK: id });
+const cfgKeys = (kind: string) => (e: { id: string }): IndexKeys => ({ PK: `CONFIG#${kind}`, SK: e.id });
+
+export const contactRepo = createRepository({
+  entityType: 'Contact', schema: Contact, metaKey: meta('CONTACT'),
+  keys: (p) => ({
+    PK: `CONTACT#${p.id}`, SK: 'META',
+    ...owner('CONTACT', p.ownerId, `${p.updatedAt}#${p.id}`), ...byType('CONTACT', p.createdAt, p.id),
+    GSI4PK: `CONTACT#STATUS#${p.statusId ?? 'none'}`, GSI4SK: `${normalize(p.name)}#${p.id}`,
+    ...searchKeys('CONTACT', p.name, p.id),
+  }),
+});
+export const orgRepo = createRepository({
+  entityType: 'Organization', schema: Organization, metaKey: meta('ORG'),
+  keys: (o) => ({
+    PK: `ORG#${o.id}`, SK: 'META',
+    ...owner('ORG', o.ownerId, `${o.updatedAt}#${o.id}`), ...byType('ORG', o.createdAt, o.id),
+    ...searchKeys('ORG', o.name, o.id),
+  }),
+});
+export const leadRepo = createRepository({
+  entityType: 'Lead', schema: Lead, metaKey: meta('LEAD'),
+  keys: (l) => ({
+    PK: `LEAD#${l.id}`, SK: 'META',
+    ...owner('LEAD', l.ownerId, `${l.updatedAt}#${l.id}`), ...byType('LEAD', l.createdAt, l.id),
+    GSI4PK: `LEAD#ARCHIVED#${l.isArchived ? 1 : 0}`, GSI4SK: `${l.createdAt}#${l.id}`,
+    ...searchKeys('LEAD', l.title, l.id),
+  }),
+});
+                                                                                               
+export const dealStatePk = (d: { status: string; pipelineId: string; stageId: string }) =>
+  d.status === 'open' ? `DEAL#STAGE#${d.pipelineId}#${d.stageId}` : `DEAL#CLOSED#${d.pipelineId}#${d.status}`;
+export const dealRepo = createRepository({
+  entityType: 'Deal', schema: Deal, metaKey: meta('DEAL'),
+  keys: (d) => ({
+    PK: `DEAL#${d.id}`, SK: 'META',
+    ...owner('DEAL', d.ownerId, `${d.updatedAt}#${d.id}`), ...byType('DEAL', d.createdAt, d.id),
+    GSI4PK: dealStatePk(d), GSI4SK: `${d.stageChangedAt}#${d.id}`,
+    ...searchKeys('DEAL', d.title, d.id),
+  }),
+});
+export const pipelineRepo = createRepository({
+  entityType: 'Pipeline', schema: Pipeline, metaKey: meta('PIPELINE'),
+  keys: (p) => ({ PK: `PIPELINE#${p.id}`, SK: 'META', GSI2PK: 'TYPE#PIPELINE', GSI2SK: `${pad(p.order)}#${p.id}` }),
+});
+                                                                                                                           
+export const stageSk = (s: { order: number; id: string }) => `STAGE#${pad(s.order)}#${s.id}`;
+export const StageItem = Stage;
+export const productRepo = createRepository({ entityType: 'Product', schema: Product, metaKey: config('PRODUCT'), keys: cfgKeys('PRODUCT') });
+export const activityRepo = createRepository({
+  entityType: 'Activity', schema: Activity, metaKey: meta('ACT'),
+  keys: (a) => ({
+    PK: `ACT#${a.id}`, SK: 'META',
+    ...owner('ACT', a.ownerId, `${a.dueDate}#${a.id}`), ...byType('ACT', a.createdAt, a.id),
+    GSI4PK: `ACT#DONE#${a.done ? 1 : 0}`, GSI4SK: `${a.dueDate}#${a.dueTime ?? '00:00'}#${a.id}`,
+  }),
+});
+export const noteRepo = createRepository({ entityType: 'Note', schema: Note, metaKey: meta('NOTE'), keys: (n) => ({ PK: `NOTE#${n.id}`, SK: 'META' }) });
+export const noteCommentRepo = createRepository({
+  entityType: 'NoteComment', schema: NoteComment,
+  metaKey: (id) => ({ PK: 'NOTE#unknown', SK: `COMMENT#${id}` }),
+  keys: (c) => ({ PK: `NOTE#${c.noteId}`, SK: `COMMENT#${c.id}` }),
+});
+export const fileRepo = createRepository({ entityType: 'FileRecord', schema: FileRecord, metaKey: meta('FILE'), keys: (f) => ({ PK: `FILE#${f.id}`, SK: 'META' }) });
+
+export const labelRepo = createRepository({ entityType: 'Label', schema: Label, metaKey: config('LABEL'), keys: cfgKeys('LABEL') });
+export const channelRepo = createRepository({ entityType: 'Channel', schema: Channel, metaKey: config('CHANNEL'), keys: cfgKeys('CHANNEL') });
+export const fieldOptionRepo = createRepository({ entityType: 'FieldOption', schema: FieldOption, metaKey: config('FIELDOPT'), keys: cfgKeys('FIELDOPT') });
+export const savedFilterRepo = createRepository({ entityType: 'SavedFilter', schema: SavedFilter, metaKey: config('FILTER'), keys: cfgKeys('FILTER') });
+export const roleRepo = createRepository({ entityType: 'Role', schema: Role, metaKey: config('ROLE'), keys: cfgKeys('ROLE') });
+export const boardColumnRepo = createRepository({ entityType: 'BoardColumn', schema: BoardColumn, metaKey: config('BOARDCOL'), keys: cfgKeys('BOARDCOL') });
+export const canvasFolderRepo = createRepository({ entityType: 'CanvasFolder', schema: CanvasFolder, metaKey: config('CANVASFOLDER'), keys: cfgKeys('CANVASFOLDER') });
+export const templateRepo = createRepository({ entityType: 'EmailTemplate', schema: EmailTemplate, metaKey: config('TEMPLATE'), keys: cfgKeys('TEMPLATE') });
+
+export const userRepo = createRepository({
+  entityType: 'User', schema: User, metaKey: meta('USER'),
+  keys: (u) => ({ PK: `USER#${u.id}`, SK: 'META', GSI2PK: 'TYPE#USER', GSI2SK: `${u.createdAt}#${u.id}` }),
+});
+export const viewPrefRepo = createRepository({
+  entityType: 'ViewPreference', schema: ViewPreference.extend({ id: z.string() }),
+  metaKey: (id) => { const [u, k] = id.split('|'); return { PK: `USER#${u}`, SK: `VIEW#${k}` }; },
+  keys: (v) => ({ PK: `USER#${v.userId}`, SK: `VIEW#${v.viewKey}` }),
+});
+export const schedulingRepo = createRepository({
+  entityType: 'SchedulingLink', schema: SchedulingLink,
+  metaKey: (id) => ({ PK: 'SCHED', SK: id }), keys: (s) => ({ PK: 'SCHED', SK: s.id, GSI1PK: `OWNER#${s.ownerId}#SCHED`, GSI1SK: s.id }),
+});
+export const emailAccountRepo = createRepository({
+  entityType: 'EmailAccount', schema: EmailAccount, metaKey: (id) => ({ PK: 'ACCT#EMAIL', SK: id }),
+  keys: (a) => ({ PK: 'ACCT#EMAIL', SK: a.id, GSI1PK: `OWNER#${a.ownerId}#EMAILACCT`, GSI1SK: a.id }),
+});
+export const calendarAccountRepo = createRepository({
+  entityType: 'CalendarAccount', schema: CalendarAccount, metaKey: (id) => ({ PK: 'ACCT#CAL', SK: id }),
+  keys: (a) => ({ PK: 'ACCT#CAL', SK: a.id, GSI1PK: `OWNER#${a.ownerId}#CALACCT`, GSI1SK: a.id }),
+});
+export const threadRepo = createRepository({
+  entityType: 'EmailThread', schema: EmailThread, metaKey: meta('THREAD'),
+  keys: (t) => ({
+    PK: `THREAD#${t.id}`, SK: 'META', ...owner('THREAD', t.ownerId, `${t.lastMessageAt}#${t.id}`),
+    GSI4PK: `THREAD#${t.accountId}#${t.folder}`, GSI4SK: `${t.lastMessageAt}#${t.id}`,
+  }),
+});
+export const draftRepo = createRepository({
+  entityType: 'EmailDraft', schema: EmailDraft, metaKey: meta('DRAFT'),
+  keys: (d) => ({ PK: `DRAFT#${d.id}`, SK: 'META', ...owner('DRAFT', d.authorId, `${d.updatedAt}#${d.id}`), ...(d.status === 'queued' && d.scheduledAt ? { GSI2PK: 'DRAFT#SCHEDULED', GSI2SK: `${d.scheduledAt}#${d.id}` } : {}), GSI4PK: `DRAFT#${d.authorId}#${d.status}`, GSI4SK: `${d.updatedAt}#${d.id}` }),
+});
+export const projectRepo = createRepository({
+  entityType: 'PortfolioProject', schema: PortfolioProject, metaKey: meta('PROJECT'),
+  keys: (p) => ({ PK: `PROJECT#${p.id}`, SK: 'META', GSI4PK: `PROJECT#COL#${p.isArchived ? 'archived' : p.columnId}`, GSI4SK: `${p.rank}#${p.id}`, ...searchKeys('PROJECT', p.title, p.id) }),
+});
+export const projectCommentRepo = createRepository({
+  entityType: 'ProjectComment', schema: ProjectComment, metaKey: (id) => ({ PK: 'PROJECT#unknown', SK: `COMMENT#${id}` }),
+  keys: (c) => ({ PK: `PROJECT#${c.projectId}`, SK: `COMMENT#${c.id}` }),
+});
+export const canvasRepo = createRepository({
+  entityType: 'Canvas', schema: Canvas, metaKey: meta('CANVAS'),
+  keys: (c) => ({ PK: `CANVAS#${c.id}`, SK: 'META', ...byType('CANVAS', c.createdAt, c.id), GSI4PK: `CANVAS#FOLDER#${c.isArchived ? 'archived' : (c.folderId ?? 'root')}`, GSI4SK: `${c.title.toLowerCase()}#${c.id}`, ...searchKeys('CANVAS', c.title, c.id) }),
+});
+export const canvasNodeRepo = createRepository({
+  entityType: 'CanvasNode', schema: CanvasNode as unknown as z.ZodType<z.infer<typeof CanvasNode>>,
+  metaKey: (id) => ({ PK: 'CANVAS#unknown', SK: `NODE#${id}` }), keys: (n) => ({ PK: `CANVAS#${n.canvasId}`, SK: `NODE#${n.id}` }),
+});
+export const canvasEdgeRepo = createRepository({
+  entityType: 'CanvasEdge', schema: CanvasEdge, metaKey: (id) => ({ PK: 'CANVAS#unknown', SK: `EDGE#${id}` }), keys: (e) => ({ PK: `CANVAS#${e.canvasId}`, SK: `EDGE#${e.id}` }),
+});

@@ -1,0 +1,103 @@
+import { z } from 'zod';
+import { createRouter, withAuth, NoBody, type Req } from '../../shared/http/router';
+import { channelRepo, fieldOptionRepo, labelRepo, productRepo, savedFilterRepo, viewPrefRepo, userRepo } from '../../shared/db/repos';
+import { newId, nowIso } from '../../shared/db/util';
+import { badRequest, duplicate, forbidden } from '../../shared/http/errors';
+import { CreateChannelInput, CreateFieldOptionInput, CreateLabelInput, CreateSavedFilterInput, PutViewPreferenceInput, ViewPreference, Channel, FieldOption, Label, SavedFilter } from '../../shared/types/config';
+import { CreateProductInput, Product } from '../../shared/types/product';
+import { transact, type TxItem } from '../../shared/db/tx';
+
+const router = createRouter();
+const audit = (req: Req) => { const now = nowIso(); return { id: newId(), createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null }; };
+
+interface ConfigRepo<E> {
+  all(pk: string): Promise<E[]>;
+  require(id: string, what?: string): Promise<E>;
+  create(e: E): Promise<E>;
+  update(id: string, patch: Record<string, unknown>): Promise<E>;
+  buildSoftDelete(e: E): TxItem;
+}
+                                                                                         
+function crud<E extends { id: string }, C extends z.ZodObject<z.ZodRawShape>>(
+  path: string, repo: ConfigRepo<E>, pk: string, createSchema: C,
+  build: (req: Req, body: z.infer<C>) => E | Promise<E>, sort: (a: E, b: E) => number,
+) {
+  router.get(`/${path}`, withAuth('settings:read', NoBody, async () => ({ items: (await repo.all(pk)).sort(sort) })));
+  router.post(`/${path}`, withAuth('settings:manage', createSchema, async (req, body) => repo.create(await build(req, body as z.infer<C>)), { status: 201 }));
+  router.patch(`/${path}/{id}`, withAuth('settings:manage', createSchema.partial(), async (req, body) => {
+    await repo.require(req.params.id!);
+    return repo.update(req.params.id!, body as Record<string, unknown>);
+  }));
+  router.delete(`/${path}/{id}`, withAuth('settings:manage', NoBody, async (req) => {
+    await transact([repo.buildSoftDelete(await repo.require(req.params.id!))]);
+    return { ok: true };
+  }));
+}
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+const byLabel = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label);
+const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.order;
+
+crud('labels', labelRepo, 'CONFIG#LABEL', CreateLabelInput, (req, b: z.infer<typeof CreateLabelInput>) =>
+  Label.parse({ ...audit(req), name: b.name, color: b.color ?? '#64748b', entityTypes: b.entityTypes ?? ['contact', 'organization', 'lead', 'deal'] }), byName);
+
+crud('channels', channelRepo, 'CONFIG#CHANNEL', CreateChannelInput, async (req, b: z.infer<typeof CreateChannelInput>) => {
+  const all = await channelRepo.all('CONFIG#CHANNEL');
+  if (all.some((c) => c.key === b.key)) throw duplicate(`A channel with key "${b.key}" already exists`);
+  return Channel.parse({ ...audit(req), key: b.key, name: b.name, color: b.color ?? '#0ea5e9', order: b.order ?? all.length, isActive: b.isActive ?? true });
+}, byOrder);
+
+crud('field-options', fieldOptionRepo, 'CONFIG#FIELDOPT', CreateFieldOptionInput, async (req, b: z.infer<typeof CreateFieldOptionInput>) => {
+  const same = (await fieldOptionRepo.all('CONFIG#FIELDOPT')).filter((o) => o.fieldKey === b.fieldKey);
+  return FieldOption.parse({ ...audit(req), fieldKey: b.fieldKey, label: b.label, color: b.color ?? '#64748b', order: b.order ?? same.length, isActive: b.isActive ?? true });
+}, byOrder);
+
+crud('products', productRepo, 'CONFIG#PRODUCT', CreateProductInput, (req, b: z.infer<typeof CreateProductInput>) =>
+  Product.parse({ ...audit(req), name: b.name, code: b.code ?? '', unit: b.unit ?? '', price: b.price, taxPercent: b.taxPercent ?? 0, isActive: b.isActive ?? true }), byName);
+
+                                                                                        
+                                                                              
+
+                                                                                                 
+router.get('/saved-filters', withAuth(null, NoBody, async (req) => {
+  const all = await savedFilterRepo.all('CONFIG#FILTER');
+  return { items: all.filter((f) => (f.isShared || f.ownerId === req.ctx.userId) && (!req.query.entityType || f.entityType === req.query.entityType)) };
+}));
+router.post('/saved-filters', withAuth(null, CreateSavedFilterInput, async (req, b) =>
+  savedFilterRepo.create(SavedFilter.parse({ ...audit(req), name: b.name, entityType: b.entityType, ownerId: req.ctx.userId, isShared: b.isShared ?? false, match: b.match ?? 'all', conditions: b.conditions })), { status: 201 }));
+router.patch('/saved-filters/{id}', withAuth(null, CreateSavedFilterInput.partial(), async (req, b) => {
+  const f = await savedFilterRepo.require(req.params.id!, 'saved filter');
+  if (f.ownerId !== req.ctx.userId && !req.can('settings:manage')) throw forbidden();
+  return savedFilterRepo.update(f.id, b);
+}));
+router.delete('/saved-filters/{id}', withAuth(null, NoBody, async (req) => {
+  const f = await savedFilterRepo.require(req.params.id!, 'saved filter');
+  if (f.ownerId !== req.ctx.userId && !req.can('settings:manage')) throw forbidden();
+  await transact([savedFilterRepo.buildSoftDelete(f)]);
+  return { ok: true };
+}));
+
+                                               
+const viewDefaults = (userId: string, viewKey: string): ViewPreference => ({ userId, viewKey, columns: [], sortBy: null, sortDirection: null, dealCardFields: [], lastPipelineId: null, activeFilterId: null });
+router.get('/view-preferences/{key}', withAuth(null, NoBody, async (req) => {
+  const found = await viewPrefRepo.get(`${req.ctx.userId}|${req.params.key}`);
+  const { id: _id, ...pref } = found ?? { id: '', ...viewDefaults(req.ctx.userId, req.params.key!) };
+  void _id;
+  return pref;
+}));
+router.put('/view-preferences/{key}', withAuth(null, PutViewPreferenceInput, async (req, body) => {
+  const key = req.params.key!;
+  if (!/^[a-z0-9._-]{1,60}$/i.test(key)) throw badRequest('Invalid view key');
+  const id = `${req.ctx.userId}|${key}`;
+  const next = ViewPreference.extend({ id: z.string() }).parse({ ...viewDefaults(req.ctx.userId, key), ...((await viewPrefRepo.get(id)) ?? {}), ...body, userId: req.ctx.userId, viewKey: key, id });
+                                                                           
+  const item = viewPrefRepo.buildPut(next, 'attribute_exists(PK) OR attribute_not_exists(PK)');
+  await transact([item]);
+  const { id: _i, ...pref } = next; void _i;
+  return pref;
+}));
+router.get('/users-directory', withAuth(null, NoBody, async () => {
+  const users = await userRepo.all('TYPE#USER', { index: 'GSI2' });
+  return { items: users.filter((u) => u.isActive).map((u) => ({ id: u.id, name: u.name, email: u.email, avatarUrl: u.avatarUrl })) };
+}));
+
+export const handler = router.handle;

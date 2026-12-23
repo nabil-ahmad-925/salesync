@@ -1,0 +1,39 @@
+export interface Addr { name?: string; email: string }
+
+export interface RemoteMessage {
+  providerMessageId: string;
+  providerThreadId: string;
+  direction: 'inbound' | 'outbound';
+  from: Addr; to: Addr[]; cc: Addr[]; bcc: Addr[];
+  subject: string; snippet: string; sentAt: string;
+  bodyHtml: string; isUnread: boolean;
+}
+export interface MailChanges { messages: RemoteMessage[]; nextCursor: string }
+export interface OutgoingMail { from: string; to: string[]; cc: string[]; bcc: string[]; subject: string; bodyHtml: string }
+
+                                                                                                    
+export interface MailProvider {
+  listChanges(cursor: string | null): Promise<MailChanges>;
+  send(mail: OutgoingMail): Promise<{ providerMessageId: string | null; providerThreadId: string | null }>;
+}
+
+export interface CalendarEventInput {
+  subject: string; startIso: string; endIso: string; timezone: string; attendees: string[]; location?: string | null; description?: string | null;
+}
+export interface RemoteEvent { externalId: string; subject: string; startIso: string; endIso: string; location: string | null; videoLink: string | null }
+export interface CalendarChanges { events: RemoteEvent[]; deletedIds: string[]; nextSyncToken: string | null }
+
+export interface CalendarProvider {
+  listChanges(calendarId: string, syncToken: string | null): Promise<CalendarChanges>;
+  createEvent(calendarId: string, input: CalendarEventInput): Promise<{ externalId: string; videoLink: string | null }>;
+  updateEvent(calendarId: string, externalId: string, input: CalendarEventInput): Promise<void>;
+  deleteEvent(calendarId: string, externalId: string): Promise<void>;
+}
+
+                                                        
+export interface StoredCredentials {
+  provider: 'google' | 'microsoft' | 'imap' | 'caldav';
+  refreshToken?: string;
+  imap?: { imapHost: string; imapPort: number; smtpHost: string; smtpPort: number; username: string; password: string };
+}
+export interface AccessToken { token: string; expiresAt: number }

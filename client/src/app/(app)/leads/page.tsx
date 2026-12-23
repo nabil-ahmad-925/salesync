@@ -1,0 +1,72 @@
+'use client';
+import { useCallback, useEffect, useState } from 'react';
+import { get, type Page } from '@/lib/api/client';
+import { useDebounced } from '@/lib/hooks';
+import { Badge, Button, Empty, ErrorBox, dateOnly, dateTime, money } from '@/components/ui';
+import { Pop, SubItem, SubLayout, useCrumbs, useMe } from '@/components/AppShell';
+import { Icon } from '@/components/icons';
+import { useRef_ } from '@/components/Ref';
+import { FilterMenu, ListTable, useColumns, type AdHoc, type ColumnDef } from '@/components/ListToolbar';
+import { LeadDrawer, LeadForm } from '@/components/LeadParts';
+import type { Lead } from '@shared/types/lead';
+
+const FIELDS = [{ key: 'title', label: 'Title', type: 'text' as const }, { key: 'value.amount', label: 'Value', type: 'number' as const }, { key: 'totalActivities', label: 'Total activities', type: 'number' as const }, { key: 'sourceOrigin', label: 'Source origin', type: 'text' as const }];
+const ORIGIN: Record<string, string> = { manual: 'Manually created', import: 'Import', api: 'API', web_form: 'Web form', integration: 'Integration' };
+
+export default function Leads() {
+  const { can } = useMe(); const ref = useRef_();
+  const [archived, setArchived] = useState(false); const [mine, setMine] = useState(false); const [q, setQ] = useState(''); const dq = useDebounced(q);
+  useCrumbs('Leads', archived ? 'Leads Archive' : 'Leads Inbox');
+  const [saved, setSaved] = useState(''); const [adhoc, setAdhoc] = useState<AdHoc | null>(null); const [labelId, setLabel] = useState('');
+  const [items, setItems] = useState<Lead[]>([]); const [cursor, setCursor] = useState<string>(); const [loading, setLoading] = useState(true); const [error, setError] = useState<unknown>();
+  const [form, setForm] = useState(false); const [openId, setOpenId] = useState<string | null>(null);
+  useEffect(() => { const sp = new URLSearchParams(window.location.search); if (sp.get('new')) setForm(true); if (sp.get('open')) setOpenId(sp.get('open')); }, []);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const load = useCallback(async (after?: string) => {
+    setLoading(true);
+    try {
+      const r = await get<Page<Lead>>('/leads', { archived: archived || undefined, mine: mine || undefined, q: dq.length >= 2 ? dq : undefined, labelId, savedFilterId: saved, filter: adhoc ? JSON.stringify(adhoc) : undefined, cursor: after, limit: 50 });
+      setItems((p) => (after ? [...p, ...r.items] : r.items)); setCursor(r.nextCursor); setError(undefined);
+    } catch (e) { setError(e); } finally { setLoading(false); }
+  }, [archived, mine, dq, labelId, saved, adhoc]);
+  useEffect(() => { void load(); }, [load]);
+  const defs: ColumnDef<Lead>[] = [
+    { key: 'title', label: 'Title', render: (l) => <a className="plain" href={`/leads/${l.id}/`} onClick={(e) => { e.preventDefault(); setOpenId(l.id); }}>{l.title}</a> },
+    { key: 'next', label: 'Next activity', render: (l) => (l.nextActivityAt ? dateOnly(l.nextActivityAt) : <span className="warn"><Icon name="warning" size={15} /> No activity</span>) },
+    { key: 'labels', label: 'Labels', render: (l) => l.labelIds.map((id) => { const x = ref.labels.find((y) => y.id === id); return x ? <Badge key={id} color={x.color}>{x.name}</Badge> : null; }) },
+    { key: 'value', label: 'Value', num: true, render: (l) => money(l.value), defaultOff: true },
+    { key: 'origin', label: 'Source origin', render: (l) => <span style={{ whiteSpace: 'nowrap' }}><Icon name="contact" size={15} style={{ verticalAlign: -2 }} /> {ORIGIN[l.sourceOrigin]}</span> },
+    { key: 'channel', label: 'Source channel', render: (l) => ref.channels.find((c) => c.id === l.sourceChannelId)?.name ?? '', defaultOff: true },
+    { key: 'created', label: 'Lead created', render: (l) => <span style={{ whiteSpace: 'nowrap' }}>{dateTime(l.createdAt)}</span> }, { key: 'owner', label: 'Owner', render: (l) => ref.users.find((u) => u.id === l.ownerId)?.name ?? '' },
+  ];
+  const { cols, visible, save } = useColumns('leads.list', defs);
+  return (
+    <SubLayout nav={<SubItem icon="inboxTray" on onClick={() => setArchived(false)}>Leads Inbox</SubItem>}>
+      <div className="bar">
+        <div className="seg" role="group" aria-label="Inbox or archive"><button className={!archived ? 'on' : ''} title="Leads Inbox" aria-label="Leads Inbox" onClick={() => setArchived(false)}><Icon name="inboxTray" /></button><button className={archived ? 'on' : ''} title="Archive" aria-label="Archive" onClick={() => setArchived(true)}><Icon name="archive" /></button></div>
+        {can('leads:write') && <div className="split green"><Button variant="primary" onClick={() => setForm(true)}><Icon name="plus" size={16} /> Lead</Button>
+          <Pop trigger={(t) => <Button variant="primary" aria-label="More add options" onClick={t}><Icon name="chevronDown" size={14} /></Button>}><button onClick={() => setForm(true)}><Icon name="plus" size={16} /> Add lead</button><a href="/contacts/?tab=contacts"><Icon name="contact" size={16} /> Create a lead from a contact</a></Pop></div>}
+        <div className="grow" /><span className="count"><b style={{ fontWeight: 600 }}>{items.length}{cursor ? '+' : ''} lead{items.length === 1 ? '' : 's'}</b></span>
+        <Pop trigger={(t) => <button className={`btn ${labelId ? 'on' : ''}`} onClick={t}><Icon name="tag" size={16} /> {ref.labels.find((x) => x.id === labelId)?.name ?? 'All labels'} <Icon name="chevronDown" size={14} /></button>}>
+          <button onClick={() => setLabel('')} style={{ justifyContent: 'space-between' }}>All labels{!labelId && <Icon name="check" size={16} />}</button>
+          {ref.labels.filter((l) => l.entityTypes.includes('lead')).map((l) => <button key={l.id} onClick={() => setLabel(l.id)} style={{ justifyContent: 'space-between' }}><Badge color={l.color}>{l.name}</Badge>{labelId === l.id && <Icon name="check" size={16} />}</button>)}
+        </Pop>
+        <FilterMenu entityType="lead" fields={FIELDS} savedId={saved} setSavedId={setSaved} adhoc={adhoc} setAdhoc={setAdhoc} quickActive={!!(q || mine)} onClearQuick={() => { setQ(''); setMine(false); }}>
+          <input placeholder="Title contains (2+ letters)" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search leads" />
+          <label style={{ display: 'flex', gap: 8 }}><input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Only my leads</label>
+        </FilterMenu>
+        <Pop trigger={(t) => <button className="btn icon" aria-label="More" onClick={t}><Icon name="more" size={16} /></button>}>
+          <button onClick={() => setArchived(!archived)}><Icon name={archived ? 'inboxTray' : 'archive'} size={16} /> {archived ? 'Show Leads Inbox' : 'Show archived leads'}</button>
+        </Pop>
+      </div>
+      <ErrorBox error={error} />
+      <ListTable rows={items} cols={cols} defs={defs} visible={visible} save={save} selected={sel} setSelected={setSel}
+        rowMenu={(l) => <><button onClick={() => setOpenId(l.id)}><Icon name="board" size={16} /> Quick view</button><a href={`/leads/${l.id}/`}><Icon name="leads" size={16} /> Open</a></>} />
+      {!loading && items.length === 0 && <Empty>{archived ? 'No archived leads.' : 'Your leads inbox is empty. Add a lead to get started.'}</Empty>}
+      {cursor && <div className="actions"><Button onClick={() => load(cursor)} busy={loading}>Load more</Button></div>}
+      {form && <LeadForm onClose={() => setForm(false)} onSaved={() => { setForm(false); void load(); }} />}
+      {openId && (() => { const i = items.findIndex((x) => x.id === openId); return <LeadDrawer id={openId} onClose={() => setOpenId(null)} onChanged={() => void load()}
+        onPrev={i > 0 ? () => setOpenId(items[i - 1]!.id) : undefined} onNext={i >= 0 && i < items.length - 1 ? () => setOpenId(items[i + 1]!.id) : undefined} />; })()}
+    </SubLayout>
+  );
+}

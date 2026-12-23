@@ -1,0 +1,61 @@
+import { z } from 'zod';
+import { Id, IsoTimestamp, IsoDate, Money, Audit, SourceOrigin, count } from './primitives';
+import { DealProduct } from './product';
+
+export const DealStatus = z.enum(['open', 'won', 'lost']);
+
+export const Deal = z.object({
+  id: Id,
+  title: z.string().min(1).max(200),
+  value: Money,
+  pipelineId: Id,
+  stageId: Id,
+  stageChangedAt: IsoTimestamp,
+  status: DealStatus,
+  wonAt: IsoTimestamp.nullable(),
+  lostAt: IsoTimestamp.nullable(),
+  lostReason: z.string().nullable(),
+  ownerId: Id,
+  followerIds: z.array(Id),
+  labelIds: z.array(Id),
+  contactId: Id.nullable(),
+  participantIds: z.array(Id),
+  organizationId: Id.nullable(),
+  expectedCloseDate: IsoDate.nullable(),
+                                                                                                                                          
+  probability: z.number().min(0).max(100).nullable().default(null),
+  originLeadId: Id.nullable(),
+  sourceOrigin: SourceOrigin,
+  sourceChannelId: Id.nullable(),
+  sourceChannelRef: z.string().nullable(),
+  products: z.array(DealProduct),
+  sequenceIds: z.array(Id),            
+  bccToken: z.string(),            
+  totalActivities: count,
+  doneActivities: count,
+  undoneActivities: count,
+  lastActivityAt: IsoTimestamp.nullable(),
+  nextActivityAt: IsoTimestamp.nullable(),
+  emailMessagesCount: count,
+  version: z.number().int().nonnegative(),
+}).merge(Audit);
+
+const serverOwned = {
+  id: true, createdAt: true, updatedAt: true, createdBy: true, deletedAt: true, stageChangedAt: true, status: true,
+  wonAt: true, lostAt: true, lostReason: true, originLeadId: true, products: true, sequenceIds: true, bccToken: true,
+  totalActivities: true, doneActivities: true, undoneActivities: true, lastActivityAt: true, nextActivityAt: true,
+  emailMessagesCount: true, version: true,
+} as const;
+
+export const CreateDealInput = Deal.omit(serverOwned).partial({
+  value: true, ownerId: true, followerIds: true, labelIds: true, contactId: true, participantIds: true,
+  organizationId: true, expectedCloseDate: true, probability: true, sourceOrigin: true, sourceChannelId: true, sourceChannelRef: true,
+});
+                                                   
+export const UpdateDealInput = CreateDealInput.omit({ pipelineId: true, stageId: true }).partial().extend({ version: z.number().int().optional() });
+export const MoveDealInput = z.object({ stageId: Id, pipelineId: Id.optional() });
+export const LostDealInput = z.object({ reason: z.string().max(500).optional() });
+export const SetProductsInput = z.object({ products: z.array(DealProduct).max(100) });
+export type Deal = z.infer<typeof Deal>;
+export type CreateDealInput = z.infer<typeof CreateDealInput>;
+export type UpdateDealInput = z.infer<typeof UpdateDealInput>;

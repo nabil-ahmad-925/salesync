@@ -1,0 +1,40 @@
+name: pr-check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local
+        ports: ['8000:8000']
+    env:
+      DYNAMODB_ENDPOINT: http://localhost:8000
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: No JavaScript source
+        run: |
+          found=$(find . -path ./node_modules -prune -o -path '*/node_modules' -prune -o -path '*/cdk.out' -prune -o -path '*/.next' -prune -o -path '*/out' -prune -o -path '*/src/*' -name '*.js' -print)
+          if [ -n "$found" ]; then echo "JavaScript files under src:"; echo "$found"; exit 1; fi
+      - name: Lambdas
+        working-directory: server/lambdas
+        run: npm ci && npm run typecheck && npm test
+      - name: Infrastructure
+        working-directory: server/infrastructure
+        run: npm ci && npx tsc --noEmit && npx cdk synth --quiet
+      - name: Client
+        working-directory: client
+        env:
+          NEXT_PUBLIC_USER_POOL_ID: us-east-1_placeholder
+          NEXT_PUBLIC_USER_POOL_CLIENT_ID: placeholder
+          NEXT_PUBLIC_COGNITO_DOMAIN: placeholder.auth.us-east-1.amazoncognito.com
+        run: npm ci && npm run typecheck && npm run build
