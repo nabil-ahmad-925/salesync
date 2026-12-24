@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { DynamoPrimaryKey } from './primitives';
 import { Id, IsoTimestamp, ContactPoint, Audit, count } from './primitives';
 
 export const Contact = z.object({
@@ -42,7 +41,6 @@ export const CreateContactInput = Contact.omit(contactServerOwned).partial({
 export const UpdateContactInput = CreateContactInput.partial();
 
 export type Contact = z.infer<typeof Contact>;
-export type StoredContact = Contact & DynamoPrimaryKey;
 export type CreateContactInput = z.infer<typeof CreateContactInput>;
 export type UpdateContactInput = z.infer<typeof UpdateContactInput>;
 

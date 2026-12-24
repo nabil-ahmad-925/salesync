@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { DynamoPrimaryKey } from './primitives';
 import { Id, IsoTimestamp, IsoDate, Html, Audit } from './primitives';
 
 export const BoardColumn = z.object({ id: Id, name: z.string().min(1).max(80), color: z.string(), rank: z.string() }).merge(Audit);
@@ -34,6 +33,3 @@ export type BoardColumn = z.infer<typeof BoardColumn>;
 export type PortfolioProject = z.infer<typeof PortfolioProject>;
 export type CredentialEntry = z.infer<typeof CredentialEntry>;
 export type ProjectComment = z.infer<typeof ProjectComment>;
-export type StoredBoardColumn = BoardColumn & DynamoPrimaryKey;
-export type StoredPortfolioProject = PortfolioProject & DynamoPrimaryKey;
-export type StoredProjectComment = ProjectComment & DynamoPrimaryKey;

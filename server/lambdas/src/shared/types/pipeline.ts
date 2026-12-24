@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { DynamoPrimaryKey } from './primitives';
 import { Id, Audit } from './primitives';
 
 export const Pipeline = z.object({
@@ -45,7 +44,5 @@ export const PutStagesInput = z.object({
 export const ReorderPipelinesInput = z.object({ ids: z.array(Id) });
 export type Pipeline = z.infer<typeof Pipeline>;
 export type Stage = z.infer<typeof Stage>;
-export type StoredPipeline = Pipeline & DynamoPrimaryKey;
-export type StoredStage = Stage & DynamoPrimaryKey;
 export type CreatePipelineInput = z.infer<typeof CreatePipelineInput>;
 export type PutStagesInput = z.infer<typeof PutStagesInput>;

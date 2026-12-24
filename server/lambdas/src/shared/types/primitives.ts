@@ -1,11 +1,5 @@
 import { z } from 'zod';
 
-/** Physical primary-key fields shared by persisted DynamoDB item types. */
-export interface DynamoPrimaryKey {
-  pk: string;
-  sk: string;
-}
-
 export const Id = z.string().length(26);        
 export const IsoTimestamp = z.string().datetime();
 export const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);

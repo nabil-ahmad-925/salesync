@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { DynamoPrimaryKey } from './primitives';
 import { Id, IsoTimestamp, IsoDate, Money, Audit, SourceOrigin } from './primitives';
 
 export const Lead = z.object({
@@ -39,6 +38,5 @@ export const CreateLeadInput = Lead.omit(serverOwned).partial({
 export const UpdateLeadInput = CreateLeadInput.partial();
 export const ConvertLeadInput = z.object({ pipelineId: Id, stageId: Id });
 export type Lead = z.infer<typeof Lead>;
-export type StoredLead = Lead & DynamoPrimaryKey;
 export type CreateLeadInput = z.infer<typeof CreateLeadInput>;
 export type UpdateLeadInput = z.infer<typeof UpdateLeadInput>;

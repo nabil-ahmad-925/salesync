@@ -5,7 +5,6 @@ import { conflict, notFound } from '../http/errors';
 import { decodeCursor, encodeCursor, nowIso } from './util';
 import type { TxItem } from './tx';
 import { currentTenantId } from './tenant-context';
-import type { DynamoPrimaryKey } from '../types/primitives';
 
 export interface IndexKeys {
   PK: string; SK: string;
@@ -17,9 +16,6 @@ export interface IndexKeys {
   GSI6PK?: string; GSI6SK?: string;
 }
 type LogicalItem<T> = T & IndexKeys & { entityType: string; schemaVersion: 1 };
-/** Physical item shape returned by DynamoDB. Logical PK/SK never persist. */
-export type StoredItem<T> = T & DynamoPrimaryKey & { tenantId: string; entityType: string; schemaVersion: 1 } &
-  Partial<Record<'GSI1PK' | 'GSI1SK' | 'GSI2PK' | 'GSI2SK' | 'GSI3PK' | 'GSI3SK' | 'GSI4PK' | 'GSI4SK' | 'GSI5PK' | 'GSI5SK' | 'GSI6PK' | 'GSI6SK', string>>;
 export type IndexName = 'GSI1' | 'GSI2' | 'GSI3' | 'GSI4' | 'GSI5';
 
 const GSI_ATTRS = ['GSI1PK', 'GSI1SK', 'GSI2PK', 'GSI2SK', 'GSI3PK', 'GSI3SK', 'GSI4PK', 'GSI4SK', 'GSI5PK', 'GSI5SK'] as const;

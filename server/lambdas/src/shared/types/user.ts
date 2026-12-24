@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import type { DynamoPrimaryKey } from './primitives';
 import { Id, IsoTimestamp, Audit } from './primitives';
 
 export const User = z.object({
@@ -22,6 +21,5 @@ export const UpdateUserInput = z.object({
 });
 export const SetUserRoleInput = z.object({ roleId: Id });
 export type User = z.infer<typeof User>;
-export type StoredUser = User & DynamoPrimaryKey;
 export type InviteUserInput = z.infer<typeof InviteUserInput>;
 export type UpdateUserInput = z.infer<typeof UpdateUserInput>;
