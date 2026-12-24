@@ -7,7 +7,6 @@ import { Organization } from '../types/organization';
 import { Lead } from '../types/lead';
 import { Deal } from '../types/deal';
 import { Pipeline, Stage } from '../types/pipeline';
-import { Product } from '../types/product';
 import { Activity } from '../types/activity';
 import { SchedulingLink } from '../types/scheduling';
 import { Note, NoteComment } from '../types/note';
@@ -77,7 +76,6 @@ export const pipelineRepo = createRepository({
                                                                                                                            
 export const stageSk = (s: { order: number; id: string }) => `STAGE#${pad(s.order)}#${s.id}`;
 export const StageItem = Stage;
-export const productRepo = createRepository({ entityType: 'Product', schema: Product, metaKey: meta('PRODUCT'), table: () => tables.products, keys: (p) => ({ PK: `PRODUCT#${p.id}`, SK: 'META', ...byType('PRODUCT', p.createdAt, p.id) }) });
 export const activityRepo = createRepository({
   entityType: 'Activity', schema: Activity, metaKey: meta('ACT'), table: () => tables.activities,
   keys: (a) => ({

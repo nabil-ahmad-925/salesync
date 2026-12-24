@@ -47,12 +47,13 @@ export class LambdaStack extends cdk.Stack {
 
     const environment: Record<string, string> = {
       NODE_OPTIONS: '--enable-source-maps',
+      TENANTS_TABLE: tables.tenants.tableName,
       ORGANIZATIONS_TABLE: tables.organizations.tableName, CONTACT_TABLE: tables.contacts.tableName,
       LEADS_TABLE: tables.leads.tableName, DEALS_TABLE: tables.deals.tableName, USERS_TABLE: tables.users.tableName,
       ACTIVITIES_TABLE: tables.activities.tableName, NOTES_TABLE: tables.notes.tableName, FILES_TABLE: tables.files.tableName,
       SETTINGS_TABLE: tables.settings.tableName, RELATIONSHIPS_TABLE: tables.relationships.tableName,
       EVENTS_TABLE: tables.events.tableName, STATS_TABLE: tables.stats.tableName,
-      PIPELINES_TABLE: tables.pipelines.tableName, PRODUCTS_TABLE: tables.products.tableName,
+      PIPELINES_TABLE: tables.pipelines.tableName,
       SCHEDULING_LINKS_TABLE: tables.schedulingLinks.tableName, EMAIL_ACCOUNTS_TABLE: tables.emailAccounts.tableName,
       CALENDAR_ACCOUNTS_TABLE: tables.calendarAccounts.tableName, EMAIL_THREADS_TABLE: tables.emailThreads.tableName,
       EMAIL_MESSAGES_TABLE: tables.emailMessages.tableName,

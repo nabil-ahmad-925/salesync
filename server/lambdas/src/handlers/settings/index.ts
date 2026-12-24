@@ -1,10 +1,9 @@
 import { z } from 'zod';
 import { createRouter, withAuth, NoBody, type Req } from '../../shared/http/router';
-import { channelRepo, fieldOptionRepo, labelRepo, productRepo, savedFilterRepo, viewPrefRepo, userRepo } from '../../shared/db/repos';
+import { channelRepo, fieldOptionRepo, labelRepo, savedFilterRepo, viewPrefRepo, userRepo } from '../../shared/db/repos';
 import { newId, nowIso } from '../../shared/db/util';
 import { badRequest, duplicate, forbidden } from '../../shared/http/errors';
 import { CreateChannelInput, CreateFieldOptionInput, CreateLabelInput, CreateSavedFilterInput, PutViewPreferenceInput, ViewPreference, Channel, FieldOption, Label, SavedFilter } from '../../shared/types/config';
-import { CreateProductInput, Product } from '../../shared/types/product';
 import { transact, type TxItem } from '../../shared/db/tx';
 
 const router = createRouter();
@@ -50,9 +49,6 @@ crud('field-options', fieldOptionRepo, 'CONFIG#FIELDOPT', CreateFieldOptionInput
   const same = (await fieldOptionRepo.all('CONFIG#FIELDOPT')).filter((o) => o.fieldKey === b.fieldKey);
   return FieldOption.parse({ ...audit(req), fieldKey: b.fieldKey, label: b.label, color: b.color ?? '#64748b', order: b.order ?? same.length, isActive: b.isActive ?? true });
 }, byOrder);
-
-crud('products', productRepo, 'TYPE#PRODUCT', CreateProductInput, (req, b: z.infer<typeof CreateProductInput>) =>
-  Product.parse({ ...audit(req), name: b.name, code: b.code ?? '', unit: b.unit ?? '', price: b.price, taxPercent: b.taxPercent ?? 0, isActive: b.isActive ?? true }), byName, 'GSI2');
 
                                                                                         
                                                                               

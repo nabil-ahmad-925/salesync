@@ -8,6 +8,7 @@ const rawDoc = DynamoDBDocumentClient.from(
 );
 
 export const tables = {
+  get tenants() { return process.env.TENANTS_TABLE ?? 'salesync-tenants'; },
   get organizations() { return process.env.ORGANIZATIONS_TABLE ?? 'salesync-organizations'; },
   get leads() { return process.env.LEADS_TABLE ?? 'salesync-leads'; },
   get deals() { return process.env.DEALS_TABLE ?? 'salesync-deals'; },
@@ -21,7 +22,6 @@ export const tables = {
   get stats() { return process.env.STATS_TABLE ?? 'salesync-stats'; },
   get contacts() { return process.env.CONTACT_TABLE ?? 'salesync-contact'; },
   get pipelines() { return process.env.PIPELINES_TABLE ?? 'salesync-pipelines'; },
-  get products() { return process.env.PRODUCTS_TABLE ?? 'salesync-products'; },
   get schedulingLinks() { return process.env.SCHEDULING_LINKS_TABLE ?? 'salesync-scheduling-links'; },
   get emailAccounts() { return process.env.EMAIL_ACCOUNTS_TABLE ?? 'salesync-email-accounts'; },
   get calendarAccounts() { return process.env.CALENDAR_ACCOUNTS_TABLE ?? 'salesync-calendar-accounts'; },
@@ -36,11 +36,12 @@ export const tables = {
 };
 
 const TABLE_KEYS: Record<string, string> = {
+  'salesync-tenants': 'email',
   'salesync-organizations': 'organizationId', 'salesync-contact': 'contactItemId', 'salesync-leads': 'leadId',
   'salesync-deals': 'dealId', 'salesync-users': 'userId', 'salesync-activities': 'activityId',
   'salesync-notes': 'noteItemId', 'salesync-files': 'fileId', 'salesync-settings': 'settingId',
   'salesync-relationships': 'relationshipId', 'salesync-events': 'eventId', 'salesync-stats': 'statId',
-  'salesync-pipelines': 'pipelineId', 'salesync-products': 'productId', 'salesync-scheduling-links': 'schedulingLinkId',
+  'salesync-pipelines': 'pipelineId', 'salesync-scheduling-links': 'schedulingLinkId',
   'salesync-email-accounts': 'emailAccountId', 'salesync-calendar-accounts': 'calendarAccountId',
   'salesync-email-threads': 'emailThreadId', 'salesync-email-messages': 'emailMessageId',
   'salesync-email-drafts': 'emailDraftId', 'salesync-email-templates': 'emailTemplateId',
@@ -48,11 +49,12 @@ const TABLE_KEYS: Record<string, string> = {
   'salesync-canvases': 'canvasItemId', 'salesync-imports': 'importId',
 };
 const ENV_NAMES: Record<string, string> = {
+  'salesync-tenants': 'TENANTS_TABLE',
   'salesync-organizations': 'ORGANIZATIONS_TABLE', 'salesync-contact': 'CONTACT_TABLE', 'salesync-leads': 'LEADS_TABLE',
   'salesync-deals': 'DEALS_TABLE', 'salesync-users': 'USERS_TABLE', 'salesync-activities': 'ACTIVITIES_TABLE',
   'salesync-notes': 'NOTES_TABLE', 'salesync-files': 'FILES_TABLE', 'salesync-settings': 'SETTINGS_TABLE',
   'salesync-relationships': 'RELATIONSHIPS_TABLE', 'salesync-events': 'EVENTS_TABLE', 'salesync-stats': 'STATS_TABLE',
-  'salesync-pipelines': 'PIPELINES_TABLE', 'salesync-products': 'PRODUCTS_TABLE', 'salesync-scheduling-links': 'SCHEDULING_LINKS_TABLE',
+  'salesync-pipelines': 'PIPELINES_TABLE', 'salesync-scheduling-links': 'SCHEDULING_LINKS_TABLE',
   'salesync-email-accounts': 'EMAIL_ACCOUNTS_TABLE', 'salesync-calendar-accounts': 'CALENDAR_ACCOUNTS_TABLE',
   'salesync-email-threads': 'EMAIL_THREADS_TABLE', 'salesync-email-messages': 'EMAIL_MESSAGES_TABLE',
   'salesync-email-drafts': 'EMAIL_DRAFTS_TABLE', 'salesync-email-templates': 'EMAIL_TEMPLATES_TABLE',
@@ -234,7 +236,6 @@ export function tableForEntityKey(pk: string): string {
   if (pk.startsWith('FILE#')) return tables.files;
   if (pk.startsWith('USER#')) return tables.users;
   if (pk.startsWith('PIPELINE#')) return tables.pipelines;
-  if (pk.startsWith('PRODUCT#')) return tables.products;
   if (pk.startsWith('PROJECT#')) return tables.projects;
   if (pk.startsWith('CANVAS#')) return tables.canvases;
   if (pk.startsWith('THREAD#')) return tables.emailThreads;

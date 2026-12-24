@@ -7,9 +7,8 @@ import { useRef_ } from '@/components/Ref';
 import { ConnectedAccounts } from '@/components/Accounts';
 import { PipelineEditor } from '@/components/PipelineEditor';
 import type { FieldOption } from '@shared/types/config';
-import type { Product } from '@shared/types/product';
 
-type Tab = 'integrations' | 'pipelines' | 'channels' | 'labels' | 'options' | 'products';
+type Tab = 'integrations' | 'pipelines' | 'channels' | 'labels' | 'options';
 interface Col { key: string; label: string; type?: 'text' | 'color' | 'number' | 'checkbox' | 'select'; options?: string[]; required?: boolean }
 
                                                                                                         
@@ -36,12 +35,10 @@ function ConfigList<T extends { id: string }>({ path, cols, filter, defaults, ca
     </tbody></table>{shown.length === 0 && <Empty>Nothing here yet.</Empty>}</>;
 }
 
-const flattenPrice = (p: Product): Product => ({ ...p, amount: p.price.amount, currency: p.price.currency } as Product);
-
 export default function Settings() {
   const { can } = useMe(); const { pipelines, reload } = useRef_(); const manage = can('settings:manage');
   const [tab, setTab] = useState<Tab>('integrations'); const [editPipelines, setEditPipelines] = useState(false);
-  const tabs: { id: Tab; label: string }[] = [{ id: 'integrations', label: 'Integrations' }, ...(can('settings:read') ? [{ id: 'pipelines' as Tab, label: 'Pipelines' }, { id: 'channels' as Tab, label: 'Channels' }, { id: 'labels' as Tab, label: 'Labels' }, { id: 'options' as Tab, label: 'Status & Industry' }, { id: 'products' as Tab, label: 'Products' }] : [])];
+  const tabs: { id: Tab; label: string }[] = [{ id: 'integrations', label: 'Integrations' }, ...(can('settings:read') ? [{ id: 'pipelines' as Tab, label: 'Pipelines' }, { id: 'channels' as Tab, label: 'Channels' }, { id: 'labels' as Tab, label: 'Labels' }, { id: 'options' as Tab, label: 'Status & Industry' }] : [])];
   return (
     <>
       <div className="bar"><h1>Settings</h1></div>
@@ -55,9 +52,6 @@ export default function Settings() {
         {tab === 'channels' && <ConfigList path="channels" canEdit={manage} defaults={{ key: '', name: '', color: '#0ea5e9', isActive: true }} cols={[{ key: 'key', label: 'Key (a-z, 0-9, _)', required: true }, { key: 'name', label: 'Name', required: true }, { key: 'color', label: 'Color', type: 'color' }, { key: 'isActive', label: 'Active', type: 'checkbox' }]} />}
         {tab === 'labels' && <ConfigList path="labels" canEdit={manage} defaults={{ name: '', color: '#64748b' }} cols={[{ key: 'name', label: 'Name', required: true }, { key: 'color', label: 'Color', type: 'color' }]} />}
         {tab === 'options' && <ConfigList<FieldOption> path="field-options" canEdit={manage} defaults={{ fieldKey: 'contact.status', label: '', color: '#64748b', isActive: true }} cols={[{ key: 'fieldKey', label: 'Field', type: 'select', options: ['contact.status', 'organization.industry'] }, { key: 'label', label: 'Label', required: true }, { key: 'color', label: 'Color', type: 'color' }, { key: 'isActive', label: 'Active', type: 'checkbox' }]} />}
-        {tab === 'products' && <ConfigList<Product> path="products" canEdit={manage} defaults={{ name: '', code: '', unit: '', amount: 0, currency: 'USD', taxPercent: 0, isActive: true }}
-          cols={[{ key: 'name', label: 'Name', required: true }, { key: 'code', label: 'Code' }, { key: 'unit', label: 'Unit' }, { key: 'amount', label: 'Price', type: 'number' }, { key: 'currency', label: 'Currency' }, { key: 'taxPercent', label: 'Tax %', type: 'number' }, { key: 'isActive', label: 'Active', type: 'checkbox' }]}
-          transformIn={flattenPrice} transformOut={(r) => { const { amount, currency, ...rest } = r; return { ...rest, price: { amount: Number(amount), currency: String(currency || 'USD') } }; }} />}
       </div>
     </>
   );

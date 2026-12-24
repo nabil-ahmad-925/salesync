@@ -13,7 +13,7 @@ export const MODULES = {
   deals: { prefixes: ['deals', 'pipelines'], needs: [] },
   activities: { prefixes: ['activities'], needs: ['kms'] },
   notes: { prefixes: ['notes', 'files', 'history'], needs: ['files'] },
-  settings: { prefixes: ['labels', 'channels', 'field-options', 'products', 'saved-filters', 'view-preferences', 'users-directory'], needs: [] },
+  settings: { prefixes: ['labels', 'channels', 'field-options', 'saved-filters', 'view-preferences', 'users-directory'], needs: [] },
   insights: { prefixes: ['insights', 'outreach-events'], needs: ['stats'] },
   projects: { prefixes: ['project-board', 'project-columns', 'projects'], needs: ['kms'] },
   canvas: { prefixes: ['canvas-folders', 'canvases'], needs: [] },

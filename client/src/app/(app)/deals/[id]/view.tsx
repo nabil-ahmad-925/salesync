@@ -12,7 +12,6 @@ import { RecordPicker } from '@/components/RecordPicker';
 import type { Deal } from '@shared/types/deal';
 import type { Contact } from '@shared/types/contact';
 import type { Organization } from '@shared/types/organization';
-import type { Product } from '@shared/types/product';
 import type { DealProduct } from '@shared/types/product';
 
 type DealFull = Deal & { contact: Contact | null; organization: Organization | null; participants: Contact[]; owner: { id: string; name: string } | null; originLead: { id: string; title: string } | null; pipeline: PipelineFull | null };
@@ -119,7 +118,6 @@ function EditModal({ deal, onClose, onSaved }: { deal: DealFull; onClose: () => 
 }
 function ProductsModal({ deal, onClose, onSaved }: { deal: DealFull; onClose: () => void; onSaved: () => void }) {
   const a = useAction();
-  const { data: catalog } = useFetch(() => get<{ items: Product[] }>('/products').catch(() => ({ items: [] as Product[] })), []);
   const [rows, setRows] = useState<DealProduct[]>(deal.products);
   const set = (i: number, p: Partial<DealProduct>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
   return (
@@ -128,9 +126,7 @@ function ProductsModal({ deal, onClose, onSaved }: { deal: DealFull; onClose: ()
       {rows.map((r, i) => <div className="row" key={i} style={{ marginBottom: 6 }}><input value={r.name} onChange={(e) => set(i, { name: e.target.value })} aria-label="Name" /><input type="number" min={0} value={r.price.amount} onChange={(e) => set(i, { price: { ...r.price, amount: Number(e.target.value) } })} aria-label="Price" />
         <input type="number" min={1} value={r.quantity} onChange={(e) => set(i, { quantity: Number(e.target.value) })} aria-label="Quantity" /><input type="number" min={0} max={100} value={r.discountPercent} onChange={(e) => set(i, { discountPercent: Number(e.target.value) })} aria-label="Discount %" />
         <input type="number" min={0} max={100} value={r.taxPercent} onChange={(e) => set(i, { taxPercent: Number(e.target.value) })} aria-label="Tax %" /><Button small onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label="Remove product">✕</Button></div>)}
-      <div className="row" style={{ alignItems: 'center' }}>
-        <select aria-label="Add from catalog" value="" onChange={(e) => { const p = catalog?.items.find((x) => x.id === e.target.value); if (p) setRows([...rows, { productId: p.id, name: p.name, price: p.price, quantity: 1, discountPercent: 0, taxPercent: p.taxPercent }]); }}><option value="">Add from catalog…</option>{catalog?.items.filter((p) => p.isActive).map((p) => <option key={p.id} value={p.id}>{p.name} ({money(p.price)})</option>)}</select>
-      </div>
+      <Button onClick={() => setRows([...rows, { productId: crypto.randomUUID().replaceAll('-', '').slice(0, 26), name: '', price: { amount: 0, currency: deal.value.currency }, quantity: 1, discountPercent: 0, taxPercent: 0 }])}>Add line item</Button>
       <p className="muted">With products, the deal value is the total after discount and tax, in the first product’s currency.</p>
       <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} onClick={() => a.run(async () => { await put(`/deals/${deal.id}/products`, { products: rows }); onSaved(); })}>Save</Button></div>
     </Modal>

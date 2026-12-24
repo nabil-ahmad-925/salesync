@@ -6,6 +6,7 @@ import type { SalesyncConfig } from '../config/environment';
 export interface DynamoDbStackProps extends cdk.StackProps { readonly config: SalesyncConfig }
 
 export interface SalesyncTables {
+  readonly tenants: dynamodb.Table;
   readonly organizations: dynamodb.Table;
   readonly contacts: dynamodb.Table;
   readonly leads: dynamodb.Table;
@@ -19,7 +20,6 @@ export interface SalesyncTables {
   readonly events: dynamodb.Table;
   readonly stats: dynamodb.Table;
   readonly pipelines: dynamodb.Table;
-  readonly products: dynamodb.Table;
   readonly schedulingLinks: dynamodb.Table;
   readonly emailAccounts: dynamodb.Table;
   readonly calendarAccounts: dynamodb.Table;
@@ -40,6 +40,15 @@ export class DynamoDbStack extends cdk.Stack {
     super(scope, id, props);
 
     this.tables = {
+      tenants: new dynamodb.Table(this, 'Tenants', {
+        tableName: 'salesync-tenants',
+        partitionKey: { name: 'tenantId', type: dynamodb.AttributeType.STRING },
+        sortKey: { name: 'email', type: dynamodb.AttributeType.STRING },
+        billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+        pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+        deletionProtection: true,
+        removalPolicy: cdk.RemovalPolicy.RETAIN,
+      }),
       organizations: new dynamodb.Table(this, 'Organizations', {
         tableName: 'salesync-organizations',
         partitionKey: { name: 'tenantId', type: dynamodb.AttributeType.STRING },
@@ -159,15 +168,6 @@ export class DynamoDbStack extends cdk.Stack {
         deletionProtection: true,
         removalPolicy: cdk.RemovalPolicy.RETAIN,
       }),
-      products: new dynamodb.Table(this, 'Products', {
-        tableName: 'salesync-products',
-        partitionKey: { name: 'tenantId', type: dynamodb.AttributeType.STRING },
-        sortKey: { name: 'productId', type: dynamodb.AttributeType.STRING },
-        billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
-        pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
-        deletionProtection: true,
-        removalPolicy: cdk.RemovalPolicy.RETAIN,
-      }),
       schedulingLinks: new dynamodb.Table(this, 'SchedulingLinks', {
         tableName: 'salesync-scheduling-links',
         partitionKey: { name: 'tenantId', type: dynamodb.AttributeType.STRING },
@@ -277,7 +277,7 @@ export class DynamoDbStack extends cdk.Stack {
         projectionType: dynamodb.ProjectionType.ALL,
       });
     };
-    for (const table of Object.values(this.tables)) addIndexes(table, [6]);
+    for (const [name, table] of Object.entries(this.tables)) if (name !== 'tenants') addIndexes(table, [6]);
     addIndexes(this.tables.contacts, [1, 2, 4, 5]);
     addIndexes(this.tables.organizations, [1, 2, 5]);
     addIndexes(this.tables.leads, [1, 2, 4, 5]);
@@ -286,7 +286,6 @@ export class DynamoDbStack extends cdk.Stack {
     addIndexes(this.tables.activities, [1, 2, 4]);
     addIndexes(this.tables.relationships, [3]);
     addIndexes(this.tables.pipelines, [2]);
-    addIndexes(this.tables.products, [2]);
     addIndexes(this.tables.schedulingLinks, [1, 2]);
     addIndexes(this.tables.emailAccounts, [1, 2]);
     addIndexes(this.tables.calendarAccounts, [1, 2]);
