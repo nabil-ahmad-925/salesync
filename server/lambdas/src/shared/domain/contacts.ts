@@ -26,7 +26,7 @@ const uniqKey = (email: string) => ({ PK: `UNIQ#EMAIL#${email.toLowerCase()}`, S
 const uniqPut = (email: string, contactId: string): TxItem => ({
   Put: {
     TableName: tables.contacts, Item: { ...uniqKey(email), linkedContactId: contactId, entityType: 'Unique', schemaVersion: 1 },
-    ConditionExpression: 'attribute_not_exists(PK) OR linkedContactId = :p', ExpressionAttributeValues: { ':p': contactId },
+    ConditionExpression: 'attribute_not_exists(pk) OR linkedContactId = :p', ExpressionAttributeValues: { ':p': contactId },
   },
 });
 const uniqDelete = (email: string): TxItem => ({ Delete: { TableName: tables.contacts, Key: uniqKey(email) } });
@@ -42,7 +42,7 @@ export async function createContact(input: CreateContactInput, actorId: string):
   const org = input.organizationId ? await orgRepo.get(input.organizationId) : null;
   if (input.organizationId && !org) throw notFound('organization');
   const contact: Contact = {
-    id: newId(), firstName: input.firstName, lastName: input.lastName ?? '', name: contactName(input.firstName, input.lastName),
+    id: newId(), firstName: input.firstName, lastName: input.lastName ?? '', name: contactName(input.firstName, input.lastName), role: input.role ?? '',
     ownerId: input.ownerId ?? actorId, followerIds: input.followerIds ?? [], labelIds: input.labelIds ?? [],
     emails, phones: cleanPoints(input.phones ?? []), organizationId: input.organizationId ?? null,
     statusId: input.statusId ?? null, sourceChannelId: input.sourceChannelId ?? null, linkedinUrl: input.linkedinUrl ?? null,

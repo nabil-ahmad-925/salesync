@@ -21,7 +21,7 @@ export async function applyEvent(e: CrmEvent): Promise<number> {
     try {
       await doc.send(new TransactWriteCommand({
         TransactItems: [
-          { Put: { TableName: tables.stats, Item: { PK: `DEDUP#${e.id}#${hit.metric}`, SK: 'META', ttl: Math.floor(Date.now() / 1000) + WEEK }, ConditionExpression: 'attribute_not_exists(PK)' } },
+          { Put: { TableName: tables.stats, Item: { PK: `DEDUP#${e.id}#${hit.metric}`, SK: 'META', ttl: Math.floor(Date.now() / 1000) + WEEK }, ConditionExpression: 'attribute_not_exists(pk)' } },
           ...keys.map((pk) => ({
             Update: {
               TableName: tables.stats, Key: { PK: pk, SK: date },

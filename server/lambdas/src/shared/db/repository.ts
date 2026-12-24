@@ -5,6 +5,7 @@ import { conflict, notFound } from '../http/errors';
 import { decodeCursor, encodeCursor, nowIso } from './util';
 import type { TxItem } from './tx';
 import { currentTenantId } from './tenant-context';
+import type { DynamoPrimaryKey } from '../types/primitives';
 
 export interface IndexKeys {
   PK: string; SK: string;
@@ -15,10 +16,13 @@ export interface IndexKeys {
   GSI5PK?: string; GSI5SK?: string;
   GSI6PK?: string; GSI6SK?: string;
 }
-export type StoredItem<T> = T & IndexKeys & { entityType: string; schemaVersion: 1 };
+type LogicalItem<T> = T & IndexKeys & { entityType: string; schemaVersion: 1 };
+/** Physical item shape returned by DynamoDB. Logical PK/SK never persist. */
+export type StoredItem<T> = T & DynamoPrimaryKey & { tenantId: string; entityType: string; schemaVersion: 1 } &
+  Partial<Record<'GSI1PK' | 'GSI1SK' | 'GSI2PK' | 'GSI2SK' | 'GSI3PK' | 'GSI3SK' | 'GSI4PK' | 'GSI4SK' | 'GSI5PK' | 'GSI5SK' | 'GSI6PK' | 'GSI6SK', string>>;
 export type IndexName = 'GSI1' | 'GSI2' | 'GSI3' | 'GSI4' | 'GSI5';
 
-const GSI_ATTRS = ['GSI1PK', 'GSI1SK', 'GSI2PK', 'GSI2SK', 'GSI4PK', 'GSI4SK', 'GSI5PK', 'GSI5SK'] as const;
+const GSI_ATTRS = ['GSI1PK', 'GSI1SK', 'GSI2PK', 'GSI2SK', 'GSI3PK', 'GSI3SK', 'GSI4PK', 'GSI4SK', 'GSI5PK', 'GSI5SK'] as const;
 
 export interface Page<T> { items: T[]; nextCursor?: string }
 export interface QueryOpts<T> {
@@ -34,7 +38,7 @@ export interface QueryOpts<T> {
 }
 
 function exclusiveKey(index: IndexName | undefined, raw: Record<string, unknown>): Record<string, unknown> {
-  const key: Record<string, unknown> = { PK: raw.PK, SK: raw.SK, tenantId: raw.tenantId };
+  const key: Record<string, unknown> = { pk: raw.pk, sk: raw.sk };
   if (index) { key[`${index}PK`] = raw[`${index}PK`]; key[`${index}SK`] = raw[`${index}SK`]; }
   else { key.GSI6PK = raw.GSI6PK; key.GSI6SK = raw.GSI6SK; }
   return key;
@@ -115,15 +119,15 @@ export function createRepository<S extends z.ZodType<{ id: string }>>(cfg: RepoC
       return out;
     },
 
-    buildPut(entity: T, condition = 'attribute_not_exists(PK)'): TxItem {
+    buildPut(entity: T, condition = 'attribute_not_exists(pk)'): TxItem {
       const valid = cfg.schema.parse(entity);
-      const item: StoredItem<T> = { ...valid, ...cfg.keys(valid), entityType: cfg.entityType, schemaVersion: 1 };
+      const item: LogicalItem<T> = { ...valid, ...cfg.keys(valid), entityType: cfg.entityType, schemaVersion: 1 };
       return { Put: { TableName: table(), Item: item, ConditionExpression: condition } };
     },
     async create(entity: T): Promise<T> {
       const valid = cfg.schema.parse(entity);
-      const item: StoredItem<T> = { ...valid, ...cfg.keys(valid), entityType: cfg.entityType, schemaVersion: 1 };
-      await doc.send(new PutCommand({ TableName: table(), Item: item, ConditionExpression: 'attribute_not_exists(PK)' }));
+      const item: LogicalItem<T> = { ...valid, ...cfg.keys(valid), entityType: cfg.entityType, schemaVersion: 1 };
+      await doc.send(new PutCommand({ TableName: table(), Item: item, ConditionExpression: 'attribute_not_exists(pk)' }));
       return valid;
     },
 
@@ -153,7 +157,7 @@ export function createRepository<S extends z.ZodType<{ id: string }>>(cfg: RepoC
         if (keys[attr] !== undefined) { names[`#a${i}`] = attr; values[`:v${i}`] = keys[attr]; sets.push(`#a${i} = :v${i}`); i++; }
         else { names[`#a${i}`] = attr; removes.push(`#a${i}`); i++; }
       }
-      let condition = 'attribute_exists(PK)';
+      let condition = 'attribute_exists(pk)';
       if (versioned) { names['#ver'] = 'version'; values[':ver'] = prev.version; condition += ' AND #ver = :ver'; }
       if (opts.condition) { condition += ` AND ${opts.condition.expr}`; Object.assign(values, opts.condition.values); }
       const item: TxItem = {
@@ -186,7 +190,7 @@ export function createRepository<S extends z.ZodType<{ id: string }>>(cfg: RepoC
         Update: {
           TableName: table(), Key: cfg.metaKey(existing.id),
           UpdateExpression: `SET #d = :now, #u = :now REMOVE ${removes.join(', ')}`,
-          ConditionExpression: 'attribute_exists(PK)', ExpressionAttributeNames: names, ExpressionAttributeValues: { ':now': now },
+          ConditionExpression: 'attribute_exists(pk)', ExpressionAttributeNames: names, ExpressionAttributeValues: { ':now': now },
         },
       };
     },

@@ -54,7 +54,7 @@ async function loadCanvas(id: string) {
   let start: Record<string, unknown> | undefined;
   do {
     const res = await doc.send(new QueryCommand({ TableName: tables.canvases, KeyConditionExpression: 'PK = :p', ExpressionAttributeValues: { ':p': `CANVAS#${id}` }, ExclusiveStartKey: start }));
-    for (const i of res.Items ?? []) { const sk = String(i.SK); if (sk.startsWith('NODE#')) nodes.push(CanvasNode.parse(i)); else if (sk.startsWith('EDGE#')) edges.push(CanvasEdge.parse(i)); }
+    for (const i of res.Items ?? []) { const sk = String(i.GSI6SK); if (sk.startsWith('NODE#')) nodes.push(CanvasNode.parse(i)); else if (sk.startsWith('EDGE#')) edges.push(CanvasEdge.parse(i)); }
     start = res.LastEvaluatedKey;
   } while (start);
   return { canvas, nodes, edges };
@@ -74,7 +74,7 @@ router.delete('/canvases/{id}', withAuth('canvas:delete', NoBody, async (req) =>
 const nodeItem = (n: CanvasNode, prevVersion: number | null): TxItem => ({
   Put: {
     TableName: tables.canvases, Item: { ...n, PK: `CANVAS#${n.canvasId}`, SK: `NODE#${n.id}`, entityType: 'CanvasNode', schemaVersion: 1 },
-    ...(prevVersion === null ? { ConditionExpression: 'attribute_not_exists(PK)' } : { ConditionExpression: '#v = :v', ExpressionAttributeNames: { '#v': 'version' }, ExpressionAttributeValues: { ':v': prevVersion } }),
+    ...(prevVersion === null ? { ConditionExpression: 'attribute_not_exists(pk)' } : { ConditionExpression: '#v = :v', ExpressionAttributeNames: { '#v': 'version' }, ExpressionAttributeValues: { ':v': prevVersion } }),
   },
 });
 

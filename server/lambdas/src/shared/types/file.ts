@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DynamoPrimaryKey } from './primitives';
 import { Id, RecordLinks, Audit } from './primitives';
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -36,3 +37,4 @@ export const RegisterFileInput = z.object({
   projectId: Id.nullable().optional(),
 });
 export type FileRecord = z.infer<typeof FileRecord>;
+export type StoredFileRecord = FileRecord & DynamoPrimaryKey;

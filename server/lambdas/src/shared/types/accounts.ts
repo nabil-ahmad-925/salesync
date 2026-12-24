@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DynamoPrimaryKey } from './primitives';
 import { Id, IsoTimestamp, Audit } from './primitives';
 
 export const MailProviderName = z.enum(['google', 'microsoft', 'imap']);
@@ -31,3 +32,5 @@ export const ImapConnectInput = z.object({
 });
 export type EmailAccount = z.infer<typeof EmailAccount>;
 export type CalendarAccount = z.infer<typeof CalendarAccount>;
+export type StoredEmailAccount = EmailAccount & DynamoPrimaryKey;
+export type StoredCalendarAccount = CalendarAccount & DynamoPrimaryKey;

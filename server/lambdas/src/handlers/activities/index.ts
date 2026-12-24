@@ -34,7 +34,7 @@ async function recompute(parents: Parent[]): Promise<void> {
     const values: Record<string, unknown> = { ':n': next ? nextAt(next) : null, ':l': last };
     let expr = 'SET #n = :n, #l = :l';
     if (p.type === 'LEAD') { names['#i'] = 'nextActivityId'; values[':i'] = next?.id ?? null; expr += ', #i = :i'; }
-    await doc.send(new UpdateCommand({ TableName: tableForEntityKey(pkOf(p)), Key: { PK: pkOf(p), SK: 'META' }, UpdateExpression: expr, ConditionExpression: 'attribute_exists(PK)', ExpressionAttributeNames: names, ExpressionAttributeValues: values })).catch(() => undefined);
+    await doc.send(new UpdateCommand({ TableName: tableForEntityKey(pkOf(p)), Key: { PK: pkOf(p), SK: 'META' }, UpdateExpression: expr, ConditionExpression: 'attribute_exists(pk)', ExpressionAttributeNames: names, ExpressionAttributeValues: values })).catch(() => undefined);
   }
 }
 

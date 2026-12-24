@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DynamoPrimaryKey } from './primitives';
 import { Id, IsoTimestamp, IsoDate, Audit } from './primitives';
 
 export const ActivityType = z.enum(['call', 'meeting', 'task', 'deadline', 'email', 'lunch']);
@@ -35,4 +36,5 @@ export const CreateActivityInput = Activity.omit(serverOwned).partial({
 });
 export const UpdateActivityInput = CreateActivityInput.partial();
 export type Activity = z.infer<typeof Activity>;
+export type StoredActivity = Activity & DynamoPrimaryKey;
 export type CreateActivityInput = z.infer<typeof CreateActivityInput>;

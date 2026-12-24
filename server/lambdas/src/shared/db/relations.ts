@@ -31,7 +31,7 @@ export async function currentParents(childPk: string): Promise<Parent[]> {
     ExpressionAttributeValues: { ':pk': childPk, ':r': 'REL#' },
   }));
   return (res.Items ?? []).map((i) => {
-    const [, type, id] = String(i.SK).split('#');
+    const [, type, id] = String(i.GSI6SK).split('#');
     return { type: type as ParentType, id: id as string };
   });
 }

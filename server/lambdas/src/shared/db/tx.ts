@@ -37,7 +37,7 @@ export function bump(pk: string, deltas: Record<string, number>, sk = 'META'): T
     Update: {
       TableName: tableForEntityKey(pk), Key: { PK: pk, SK: sk },
       UpdateExpression: `ADD ${parts.join(', ')}`,
-      ConditionExpression: 'attribute_exists(PK)',
+      ConditionExpression: 'attribute_exists(pk)',
       ExpressionAttributeNames: names, ExpressionAttributeValues: values,
     },
   };

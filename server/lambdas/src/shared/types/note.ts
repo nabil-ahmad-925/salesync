@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DynamoPrimaryKey } from './primitives';
 import { Id, IsoTimestamp, Html, RecordLinks, Audit } from './primitives';
 
 export const Note = z.object({
@@ -22,3 +23,5 @@ export const UpdateNoteInput = z.object({ contentHtml: Html.min(1).optional(), p
 export const CreateCommentInput = z.object({ content: NoteComment.shape.content });
 export type Note = z.infer<typeof Note>;
 export type NoteComment = z.infer<typeof NoteComment>;
+export type StoredNote = Note & DynamoPrimaryKey;
+export type StoredNoteComment = NoteComment & DynamoPrimaryKey;

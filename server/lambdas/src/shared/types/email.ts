@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DynamoPrimaryKey } from './primitives';
 import { Id, IsoTimestamp, Html, RecordLinks, Audit } from './primitives';
 
 const Addr = z.object({ name: z.string().optional(), email: z.string() });
@@ -36,3 +37,8 @@ export const CreateTemplateInput = z.object({ name: z.string().min(1), subject: 
 export type EmailThread = z.infer<typeof EmailThread>;
 export type EmailMessage = z.infer<typeof EmailMessage>;
 export type EmailDraft = z.infer<typeof EmailDraft>;
+export type EmailTemplate = z.infer<typeof EmailTemplate>;
+export type StoredEmailThread = EmailThread & DynamoPrimaryKey;
+export type StoredEmailMessage = EmailMessage & DynamoPrimaryKey;
+export type StoredEmailDraft = EmailDraft & DynamoPrimaryKey;
+export type StoredEmailTemplate = EmailTemplate & DynamoPrimaryKey;

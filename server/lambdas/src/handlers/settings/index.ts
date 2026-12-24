@@ -86,7 +86,7 @@ router.put('/view-preferences/{key}', withAuth(null, PutViewPreferenceInput, asy
   const id = `${req.ctx.userId}|${key}`;
   const next = ViewPreference.extend({ id: z.string() }).parse({ ...viewDefaults(req.ctx.userId, key), ...((await viewPrefRepo.get(id)) ?? {}), ...body, userId: req.ctx.userId, viewKey: key, id });
                                                                            
-  const item = viewPrefRepo.buildPut(next, 'attribute_exists(PK) OR attribute_not_exists(PK)');
+  const item = viewPrefRepo.buildPut(next, 'attribute_exists(pk) OR attribute_not_exists(pk)');
   await transact([item]);
   const { id: _i, ...pref } = next; void _i;
   return pref;

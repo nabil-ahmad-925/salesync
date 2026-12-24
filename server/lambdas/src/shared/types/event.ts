@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DynamoPrimaryKey } from './primitives';
 import { Id, IsoTimestamp } from './primitives';
 
 export const EVENT_TYPES = [
@@ -20,3 +21,4 @@ export const CrmEvent = z.object({
   meta: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
 });
 export type CrmEvent = z.infer<typeof CrmEvent>;
+export type StoredCrmEvent = CrmEvent & DynamoPrimaryKey;

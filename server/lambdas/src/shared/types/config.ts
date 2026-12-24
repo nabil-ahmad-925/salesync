@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DynamoPrimaryKey } from './primitives';
 import { Id, Audit } from './primitives';
 
 export const EntityKind = z.enum(['contact', 'organization', 'lead', 'deal']);
@@ -41,3 +42,8 @@ export type Channel = z.infer<typeof Channel>;
 export type FieldOption = z.infer<typeof FieldOption>;
 export type SavedFilter = z.infer<typeof SavedFilter>;
 export type ViewPreference = z.infer<typeof ViewPreference>;
+export type StoredLabel = Label & DynamoPrimaryKey;
+export type StoredChannel = Channel & DynamoPrimaryKey;
+export type StoredFieldOption = FieldOption & DynamoPrimaryKey;
+export type StoredSavedFilter = SavedFilter & DynamoPrimaryKey;
+export type StoredViewPreference = ViewPreference & DynamoPrimaryKey;

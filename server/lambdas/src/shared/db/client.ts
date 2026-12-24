@@ -35,19 +35,6 @@ export const tables = {
   get imports() { return process.env.IMPORTS_TABLE ?? 'salesync-imports'; },
 };
 
-const TABLE_KEYS: Record<string, string> = {
-  'salesync-tenants': 'email',
-  'salesync-organizations': 'organizationId', 'salesync-contact': 'contactItemId', 'salesync-leads': 'leadId',
-  'salesync-deals': 'dealId', 'salesync-users': 'userId', 'salesync-activities': 'activityId',
-  'salesync-notes': 'noteItemId', 'salesync-files': 'fileId', 'salesync-settings': 'settingId',
-  'salesync-relationships': 'relationshipId', 'salesync-events': 'eventId', 'salesync-stats': 'statId',
-  'salesync-pipelines': 'pipelineId', 'salesync-scheduling-links': 'schedulingLinkId',
-  'salesync-email-accounts': 'emailAccountId', 'salesync-calendar-accounts': 'calendarAccountId',
-  'salesync-email-threads': 'emailThreadId', 'salesync-email-messages': 'emailMessageId',
-  'salesync-email-drafts': 'emailDraftId', 'salesync-email-templates': 'emailTemplateId',
-  'salesync-projects': 'projectItemId', 'salesync-project-tasks': 'projectTaskId',
-  'salesync-canvases': 'canvasItemId', 'salesync-imports': 'importId',
-};
 const ENV_NAMES: Record<string, string> = {
   'salesync-tenants': 'TENANTS_TABLE',
   'salesync-organizations': 'ORGANIZATIONS_TABLE', 'salesync-contact': 'CONTACT_TABLE', 'salesync-leads': 'LEADS_TABLE',
@@ -61,19 +48,15 @@ const ENV_NAMES: Record<string, string> = {
   'salesync-projects': 'PROJECTS_TABLE', 'salesync-project-tasks': 'PROJECT_TASKS_TABLE',
   'salesync-canvases': 'CANVASES_TABLE', 'salesync-imports': 'IMPORTS_TABLE',
 };
-const canonicalTable = (table: string): string => Object.keys(ENV_NAMES).find((canonical) => process.env[ENV_NAMES[canonical]!] === table) ?? table;
 const tableName = (table: string): string => process.env[ENV_NAMES[table] ?? ''] ?? table;
-const sortKeyName = (table: string): string | undefined => TABLE_KEYS[canonicalTable(table)];
 
 function logicalSort(pk: string, sk: string): string {
-  if (sk !== 'META') return `${pk}#${sk}`;
-  return pk.includes('#') ? pk.slice(pk.indexOf('#') + 1) : pk;
+  return sk === 'META' ? pk : `${pk}#${sk}`;
 }
 function physicalKey(table: string, logical: Record<string, unknown>): Record<string, unknown> {
   const tenantId = currentTenantId() ?? (typeof logical.tenantId === 'string' ? logical.tenantId : undefined) ?? requireTenantId();
-  const sortName = sortKeyName(table);
-  if (!sortName) throw new Error(`Missing tenant key mapping for ${table}`);
-  return { tenantId, [sortName]: logicalSort(String(logical.PK), String(logical.SK)) };
+  void table;
+  return { pk: `TENANT#${tenantId}`, sk: logicalSort(String(logical.PK), String(logical.SK)) };
 }
 
 function isGlobalIndex(table: string, attr: string, value: unknown): boolean {
@@ -87,14 +70,15 @@ function tenantPrefix(tenantId: string, value: string): string {
 function itemWithTenant(table: string, source: Record<string, unknown>): Record<string, unknown> {
   const tenantId = currentTenantId() ?? (typeof source.tenantId === 'string' ? source.tenantId : undefined) ?? requireTenantId();
   if (source.tenantId && source.tenantId !== tenantId) throw new Error('Cross-tenant write rejected');
-  const item: Record<string, unknown> = { ...source, tenantId };
+  const item: Record<string, unknown> = { ...source, tenantId, pk: `TENANT#${tenantId}` };
   if (typeof source.PK === 'string' && typeof source.SK === 'string') {
-    const sortName = sortKeyName(table);
-    if (!sortName) throw new Error(`Missing tenant key mapping for ${table}`);
-    item[sortName] = logicalSort(source.PK, source.SK);
+    item.sk = logicalSort(source.PK, source.SK);
     item.GSI6PK = `TENANT#${tenantId}#${source.PK}`;
     item.GSI6SK = source.SK;
   }
+  // PK/SK are repository-level logical keys. DynamoDB stores only pk/sk.
+  delete item.PK;
+  delete item.SK;
   for (const attr of ['GSI1PK', 'GSI2PK', 'GSI3PK', 'GSI4PK', 'GSI5PK']) {
     if (typeof item[attr] === 'string' && !isGlobalIndex(table, attr, item[attr])) item[attr] = tenantPrefix(tenantId, item[attr]);
   }
@@ -109,9 +93,9 @@ function updateWithTenant(table: string, source: Record<string, unknown>): Recor
   const logicalPk = String(key.PK); const logicalSk = String(key.SK);
   const names = { ...((out.ExpressionAttributeNames ?? {}) as Record<string, string>) };
   const values = { ...((out.ExpressionAttributeValues ?? {}) as Record<string, unknown>) };
-  Object.assign(names, { '#tenantLegacyPk': 'PK', '#tenantLegacySk': 'SK', '#tenantGsi6Pk': 'GSI6PK', '#tenantGsi6Sk': 'GSI6SK' });
-  Object.assign(values, { ':tenantLegacyPk': logicalPk, ':tenantLegacySk': logicalSk, ':tenantGsi6Pk': `TENANT#${tenantId}#${logicalPk}`, ':tenantGsi6Sk': logicalSk });
-  const setClause = '#tenantLegacyPk = :tenantLegacyPk, #tenantLegacySk = :tenantLegacySk, #tenantGsi6Pk = :tenantGsi6Pk, #tenantGsi6Sk = :tenantGsi6Sk';
+  Object.assign(names, { '#tenantGsi6Pk': 'GSI6PK', '#tenantGsi6Sk': 'GSI6SK' });
+  Object.assign(values, { ':tenantGsi6Pk': `TENANT#${tenantId}#${logicalPk}`, ':tenantGsi6Sk': logicalSk });
+  const setClause = '#tenantGsi6Pk = :tenantGsi6Pk, #tenantGsi6Sk = :tenantGsi6Sk';
   let expression = String(out.UpdateExpression ?? '');
   if (/^SET\s/i.test(expression)) {
     const nextClause = expression.match(/\s+(?:REMOVE|ADD|DELETE)\s+/i);
@@ -144,24 +128,47 @@ function transformQuery(input: Record<string, unknown>, table: string): void {
   if (!pkAlias) return;
   const pkKey = String(input.KeyConditionExpression).match(new RegExp(`${pkAlias}\\s*=\\s*(:[A-Za-z0-9_]+)`))?.[1];
   if (!pkKey) return;
-  const originalNames = { ...names };
   const originalExpression = String(input.KeyConditionExpression);
   input.IndexName = 'GSI6';
-  input.ExpressionAttributeNames = { '#tenantPk': 'GSI6PK', '#tenantSk': 'GSI6SK' };
-  const newValues: Record<string, unknown> = { ':tenantPk': tenantPrefix(tenantId, String(values[pkKey])) };
-  let rewritten = '#tenantPk = :tenantPk';
-  const begins = originalExpression.match(/begins_with\((?:#sk|SK),\s*(:[A-Za-z0-9_]+)\)/);
-  const between = originalExpression.match(/(?:#sk|SK)\s+BETWEEN\s+(:[A-Za-z0-9_]+)\s+AND\s+(:[A-Za-z0-9_]+)/);
-  const equals = originalExpression.match(/(?:#sk|SK)\s*=\s*(:[A-Za-z0-9_]+)/);
-  if (begins) rewritten += ' AND begins_with(#tenantSk, :tenantSkBegins)';
-  else if (between) rewritten += ' AND #tenantSk BETWEEN :tenantSkA AND :tenantSkB';
-  else if (equals) rewritten += ' AND #tenantSk = :tenantSkEquals';
+  const skAlias = Object.entries(names).find(([, attr]) => attr === 'SK')?.[0] ?? (originalExpression.includes('SK') ? 'SK' : undefined);
+  const namesOutsideKeyCondition = `${String(input.FilterExpression ?? '')} ${String(input.ProjectionExpression ?? '')}`;
+  const rewrittenNames: Record<string, string> = {};
+  for (const [name, attr] of Object.entries(names)) {
+    if (attr !== 'PK' && attr !== 'SK') rewrittenNames[name] = attr;
+    else if (namesOutsideKeyCondition.includes(name)) rewrittenNames[name] = attr === 'PK' ? 'GSI6PK' : 'GSI6SK';
+  }
+  const nextAlias = (base: string, used: Set<string>) => {
+    let candidate = base;
+    let suffix = 1;
+    while (used.has(candidate)) candidate = `${base}${suffix++}`;
+    used.add(candidate);
+    return candidate;
+  };
+  const sortPattern = skAlias?.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const begins = sortPattern ? originalExpression.match(new RegExp(`begins_with\\(${sortPattern},\\s*(:[A-Za-z0-9_]+)\\)`)) : null;
+  const between = sortPattern ? originalExpression.match(new RegExp(`${sortPattern}\\s+BETWEEN\\s+(:[A-Za-z0-9_]+)\\s+AND\\s+(:[A-Za-z0-9_]+)`)) : null;
+  const equals = sortPattern ? originalExpression.match(new RegExp(`${sortPattern}\\s*=\\s*(:[A-Za-z0-9_]+)`)) : null;
+  const usedNames = new Set(Object.keys(rewrittenNames));
+  const tenantPkAlias = nextAlias('#tenantPk', usedNames);
+  const tenantSkAlias = begins || between || equals ? nextAlias('#tenantSk', usedNames) : undefined;
+  const tenantPkValue = nextAlias(':tenantPk', new Set(Object.keys(values)));
+  rewrittenNames[tenantPkAlias] = 'GSI6PK';
+  if (tenantSkAlias) rewrittenNames[tenantSkAlias] = 'GSI6SK';
+  input.ExpressionAttributeNames = rewrittenNames;
+  const newValues: Record<string, unknown> = { ...values, [tenantPkValue]: tenantPrefix(tenantId, String(values[pkKey])) };
+  const valuesOutsideKeyCondition = `${String(input.FilterExpression ?? '')} ${String(input.ProjectionExpression ?? '')}`;
+  for (const [key] of Object.entries(values)) {
+    if (originalExpression.includes(key) && !valuesOutsideKeyCondition.includes(key)) delete newValues[key];
+  }
+  let rewritten = `${tenantPkAlias} = ${tenantPkValue}`;
+  if (begins) rewritten += ` AND begins_with(${tenantSkAlias}, :tenantSkBegins)`;
+  else if (between) rewritten += ` AND ${tenantSkAlias} BETWEEN :tenantSkA AND :tenantSkB`;
+  else if (equals) rewritten += ` AND ${tenantSkAlias} = :tenantSkEquals`;
   if (begins) newValues[':tenantSkBegins'] = values[begins[1]!];
   if (between) { newValues[':tenantSkA'] = values[between[1]!]; newValues[':tenantSkB'] = values[between[2]!]; }
   if (equals) newValues[':tenantSkEquals'] = values[equals[1]!];
   input.KeyConditionExpression = rewritten;
   input.ExpressionAttributeValues = newValues;
-  void originalNames;
 }
 
 function transform(input: Record<string, unknown>): Record<string, unknown> {
@@ -170,7 +177,20 @@ function transform(input: Record<string, unknown>): Record<string, unknown> {
   if (out.Key && typeof out.Key === 'object' && 'PK' in (out.Key as object)) out.Key = physicalKey(table, out.Key as Record<string, unknown>);
   if (out.Item && typeof out.Item === 'object') out.Item = itemWithTenant(table, out.Item as Record<string, unknown>);
   if (out.RequestItems && typeof out.RequestItems === 'object') {
-    out.RequestItems = Object.fromEntries(Object.entries(out.RequestItems as Record<string, { Keys?: Record<string, unknown>[] }>).map(([t, req]) => [t, { ...req, Keys: req.Keys?.map((k) => physicalKey(tableName(t), k)) }]));
+    type WriteRequest = {
+      PutRequest?: { Item?: Record<string, unknown> };
+      DeleteRequest?: { Key?: Record<string, unknown> };
+    };
+    out.RequestItems = Object.fromEntries(Object.entries(out.RequestItems as Record<string, {
+      Keys?: Record<string, unknown>[];
+      WriteRequests?: WriteRequest[];
+    }>).map(([t, req]) => [t, {
+      ...(req.Keys ? { Keys: req.Keys.map((k) => physicalKey(tableName(t), k)) } : {}),
+      ...(req.WriteRequests ? { WriteRequests: req.WriteRequests.map((write) => ({
+        ...(write.PutRequest?.Item ? { PutRequest: { Item: itemWithTenant(tableName(t), write.PutRequest.Item) } } : {}),
+        ...(write.DeleteRequest?.Key ? { DeleteRequest: { Key: physicalKey(tableName(t), write.DeleteRequest.Key) } } : {}),
+      })) } : {}),
+    }]));
   }
   if (Array.isArray(out.TransactItems)) out.TransactItems = (out.TransactItems as Record<string, Record<string, unknown>>[]).map((entry) => {
     const operation = Object.keys(entry)[0]!; const params = entry[operation]!; const target = tableName(String(params.TableName ?? ''));
@@ -193,7 +213,7 @@ function transform(input: Record<string, unknown>): Record<string, unknown> {
     const values = target.ExpressionAttributeValues as Record<string, unknown>;
     for (const [alias, attr] of Object.entries(names)) {
       if (!/^GSI[1-5]PK$/.test(attr)) continue;
-      const valueAlias = Object.keys(values).find((key) => new RegExp(`${alias}\\s*=\\s*${key.replace(':', ':')}(?:\\s|$)`).test(String(target.UpdateExpression ?? '')));
+      const valueAlias = Object.keys(values).find((key) => new RegExp(`${alias}\\s*=\\s*${key}(?=,|\\s|$)`).test(String(target.UpdateExpression ?? '')));
       if (valueAlias && typeof values[valueAlias] === 'string' && !isGlobalIndex(targetTable, attr, values[valueAlias])) values[valueAlias] = tenantPrefix(tenantId, values[valueAlias] as string);
     }
   };
@@ -214,6 +234,23 @@ function transform(input: Record<string, unknown>): Record<string, unknown> {
       exclusiveStartKey.GSI6SK = old.GSI6SK ?? old.SK;
     }
     out.ExclusiveStartKey = exclusiveStartKey;
+  }
+  // Rewrite any expression-level primary-key names and aliases to the physical
+  // lowercase attributes. GSI names such as GSI1PK are deliberately untouched.
+  const rewritePrimaryKeyExpressions = (target: Record<string, unknown>, fields: string[]) => {
+    const names = target.ExpressionAttributeNames as Record<string, string> | undefined;
+    if (names) for (const [alias, attr] of Object.entries(names)) {
+      if (attr === 'PK') names[alias] = 'pk';
+      else if (attr === 'SK') names[alias] = 'sk';
+    }
+    for (const field of fields) {
+      if (typeof target[field] === 'string') target[field] = (target[field] as string).replace(/\bPK\b/g, 'pk').replace(/\bSK\b/g, 'sk');
+    }
+  };
+  rewritePrimaryKeyExpressions(out, ['ConditionExpression', 'FilterExpression', 'ProjectionExpression', 'UpdateExpression', 'KeyConditionExpression']);
+  if (Array.isArray(out.TransactItems)) for (const entry of out.TransactItems as Record<string, Record<string, unknown>>[]) {
+    const params = entry[Object.keys(entry)[0]!]!;
+    rewritePrimaryKeyExpressions(params, ['ConditionExpression', 'UpdateExpression']);
   }
   return out;
 }

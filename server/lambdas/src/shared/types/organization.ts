@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DynamoPrimaryKey } from './primitives';
 import { Id, IsoTimestamp, Audit, Address, Money, count } from './primitives';
 
 export const Organization = z.object({
@@ -35,5 +36,6 @@ export const CreateOrganizationInput = Organization.omit(orgServerOwned).partial
 });
 export const UpdateOrganizationInput = CreateOrganizationInput.partial();
 export type Organization = z.infer<typeof Organization>;
+export type StoredOrganization = Organization & DynamoPrimaryKey;
 export type CreateOrganizationInput = z.infer<typeof CreateOrganizationInput>;
 export type UpdateOrganizationInput = z.infer<typeof UpdateOrganizationInput>;

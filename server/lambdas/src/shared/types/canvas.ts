@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DynamoPrimaryKey } from './primitives';
 import { Id, Html, Audit } from './primitives';
 
 export const CanvasFolder = z.object({ id: Id, parentId: Id.nullable(), name: z.string().min(1).max(120), rank: z.string() }).merge(Audit);
@@ -41,3 +42,7 @@ export type CanvasFolder = z.infer<typeof CanvasFolder>;
 export type Canvas = z.infer<typeof Canvas>;
 export type CanvasNode = z.infer<typeof CanvasNode>;
 export type CanvasEdge = z.infer<typeof CanvasEdge>;
+export type StoredCanvasFolder = CanvasFolder & DynamoPrimaryKey;
+export type StoredCanvas = Canvas & DynamoPrimaryKey;
+export type StoredCanvasNode = CanvasNode & DynamoPrimaryKey;
+export type StoredCanvasEdge = CanvasEdge & DynamoPrimaryKey;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DynamoPrimaryKey } from './primitives';
 import { Id, IsoTimestamp, IsoDate, Money, Audit, SourceOrigin, count } from './primitives';
 import { DealProduct } from './product';
 
@@ -55,5 +56,6 @@ export const MoveDealInput = z.object({ stageId: Id, pipelineId: Id.optional() }
 export const LostDealInput = z.object({ reason: z.string().max(500).optional() });
 export const SetProductsInput = z.object({ products: z.array(DealProduct).max(100) });
 export type Deal = z.infer<typeof Deal>;
+export type StoredDeal = Deal & DynamoPrimaryKey;
 export type CreateDealInput = z.infer<typeof CreateDealInput>;
 export type UpdateDealInput = z.infer<typeof UpdateDealInput>;

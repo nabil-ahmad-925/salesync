@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DynamoPrimaryKey } from './primitives';
 import { Id, IsoTimestamp } from './primitives';
 
 export const ImportJob = z.object({
@@ -16,3 +17,4 @@ export const ImportJob = z.object({
 });
 export const CreateImportInput = z.object({ fileName: z.string().min(1).max(200).default('contacts.csv'), defaultChannelId: Id.nullable().default(null) });
 export type ImportJob = z.infer<typeof ImportJob>;
+export type StoredImportJob = ImportJob & DynamoPrimaryKey;

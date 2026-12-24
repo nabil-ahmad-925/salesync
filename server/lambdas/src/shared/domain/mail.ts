@@ -48,7 +48,7 @@ export async function ingestMessages(account: EmailAccount, messages: RemoteMess
     const bodyKey = `mail/${account.id}/${msgId}.html`;
     await putObject(bodyKey, m.bodyHtml);
     const items: TxItem[] = [
-      { Put: { TableName: tables.emailMessages, Item: { PK: `MMAP#${account.id}#${m.providerMessageId}`, SK: 'META', messageId: msgId, entityType: 'MessageMap', schemaVersion: 1 }, ConditionExpression: 'attribute_not_exists(PK)' } },
+      { Put: { TableName: tables.emailMessages, Item: { PK: `MMAP#${account.id}#${m.providerMessageId}`, SK: 'META', messageId: msgId, entityType: 'MessageMap', schemaVersion: 1 }, ConditionExpression: 'attribute_not_exists(pk)' } },
     ];
     let links: RecordLinks; let newlyLinkedDeals: string[] = []; let threadId: string; let messageCount: number;
     if (!thread) {
@@ -59,7 +59,7 @@ export async function ingestMessages(account: EmailAccount, messages: RemoteMess
         participants: dedupeParticipants(participants), folder: 'inbox', isUnread: m.direction === 'inbound' && m.isUnread, messageCount, lastMessageAt: m.sentAt, links,
         ownerId: account.ownerId, createdAt: now, updatedAt: now, createdBy: account.ownerId, deletedAt: null,
       };
-      items.push(threadRepo.buildPut(t), { Put: { TableName: tables.emailMessages, Item: { PK: mapKey, SK: 'META', threadId, entityType: 'ThreadMap', schemaVersion: 1 }, ConditionExpression: 'attribute_not_exists(PK)' } }, ...relPuts(`THREAD#${threadId}`, linkParents(links)));
+      items.push(threadRepo.buildPut(t), { Put: { TableName: tables.emailMessages, Item: { PK: mapKey, SK: 'META', threadId, entityType: 'ThreadMap', schemaVersion: 1 }, ConditionExpression: 'attribute_not_exists(pk)' } }, ...relPuts(`THREAD#${threadId}`, linkParents(links)));
     } else {
       threadId = thread.id; messageCount = thread.messageCount + 1;
       links = { contactIds: union(thread.links.contactIds, found.contactIds), organizationIds: union(thread.links.organizationIds, found.organizationIds), leadIds: thread.links.leadIds, dealIds: union(thread.links.dealIds, found.dealIds) };

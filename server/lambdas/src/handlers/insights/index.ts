@@ -20,7 +20,7 @@ async function series(metric: StatMetric, channelId: string, ownerId: string, fr
     TableName: tables.stats, KeyConditionExpression: 'PK = :p AND SK BETWEEN :a AND :b',
     ExpressionAttributeValues: { ':p': `${metric}#${channelId}#${ownerId}`, ':a': from, ':b': to },
   }));
-  return Object.fromEntries((res.Items ?? []).map((i) => [String(i.SK), { count: Number(i.count ?? 0), valueSum: Number(i.valueSum ?? 0) }]));
+  return Object.fromEntries((res.Items ?? []).map((i) => [String(i.GSI6SK), { count: Number(i.count ?? 0), valueSum: Number(i.valueSum ?? 0) }]));
 }
 const total = (s: Series) => Object.values(s).reduce((a, d) => ({ count: a.count + d.count, valueSum: a.valueSum + d.valueSum }), { count: 0, valueSum: 0 });
 const rate = (replies: number, reached: number) => (reached ? Math.round((replies / reached) * 1000) / 10 : 0);

@@ -17,15 +17,6 @@ const gsi = (n: number) => ({
   IndexName: `GSI${n}`, KeySchema: [{ AttributeName: `GSI${n}PK`, KeyType: 'HASH' as const }, { AttributeName: `GSI${n}SK`, KeyType: 'RANGE' as const }],
   Projection: { ProjectionType: 'ALL' as const },
 });
-const sortKeys: Record<string, string> = {
-  tenants: 'email',
-  organizations: 'organizationId', contacts: 'contactItemId', leads: 'leadId', deals: 'dealId', users: 'userId', activities: 'activityId',
-  notes: 'noteItemId', files: 'fileId', settings: 'settingId', relationships: 'relationshipId', events: 'eventId', stats: 'statId',
-  pipelines: 'pipelineId', schedulingLinks: 'schedulingLinkId', emailAccounts: 'emailAccountId',
-  calendarAccounts: 'calendarAccountId', emailThreads: 'emailThreadId', emailMessages: 'emailMessageId', emailDrafts: 'emailDraftId',
-  emailTemplates: 'emailTemplateId', projects: 'projectItemId', projectTasks: 'projectTaskId', canvases: 'canvasItemId', imports: 'importId',
-};
-
                                                                                                    
 export async function createTables(): Promise<void> {
   const s = suffix();
@@ -52,8 +43,8 @@ export async function createTables(): Promise<void> {
     created.push({
       TableName: tableName,
       BillingMode: 'PAY_PER_REQUEST',
-      KeySchema: [{ AttributeName: 'tenantId', KeyType: 'HASH' }, { AttributeName: sortKeys[name]!, KeyType: 'RANGE' }],
-      AttributeDefinitions: attrs(['tenantId', sortKeys[name]!, ...indexDefinitions]),
+      KeySchema: [{ AttributeName: 'pk', KeyType: 'HASH' }, { AttributeName: 'sk', KeyType: 'RANGE' }],
+      AttributeDefinitions: attrs(['pk', 'sk', ...indexDefinitions]),
       ...(indexes.length ? { GlobalSecondaryIndexes: indexes.map(gsi) } : {}),
     });
   }
