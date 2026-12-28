@@ -1,12 +1,12 @@
 import { createRouter, withAuth, NoBody } from '../../shared/http/router';
-import { leadRepo, contactRepo, orgRepo, searchPk } from '../../shared/db/repos';
+import { leadRepo, contactRepo, orgRepo, channelRepo, searchPk } from '../../shared/db/repos';
 import { eventItem, transact, diffChanges } from '../../shared/db/tx';
 import { listChildIds, syncRelations } from '../../shared/db/relations';
 import { nowIso, normalize } from '../../shared/db/util';
 import { pageLimit } from '../../shared/http/list';
 import { resolveFilter } from '../../shared/http/with-saved-filter';
 import { assertCanDelete } from '../../shared/http/permissions';
-import { conflict, forbidden, notFound } from '../../shared/http/errors';
+import { badRequest, conflict, forbidden, notFound } from '../../shared/http/errors';
 import { CreateLeadInput, UpdateLeadInput, ConvertLeadInput, type Lead } from '../../shared/types/lead';
 import { createLead } from '../../shared/domain/leads';
 import { createDeal } from '../../shared/domain/deals';
@@ -41,6 +41,9 @@ router.get('/leads/{id}', withAuth('leads:read', NoBody, async (req) => {
 }));
 router.patch('/leads/{id}', withAuth('leads:write', UpdateLeadInput, async (req, body) => {
   const existing = await leadRepo.require(req.params.id!, 'lead');
+  if (body.contactId && !(await contactRepo.get(body.contactId))) throw notFound('contact');
+  if (body.organizationId && !(await orgRepo.get(body.organizationId))) throw notFound('organization');
+  if (body.sourceChannelId && !(await channelRepo.get(body.sourceChannelId))) throw badRequest('Unknown sourceChannelId');
   const { item, next } = leadRepo.buildUpdate(existing, body);
   const parents = [...(next.contactId ? [{ type: 'CONTACT' as const, id: next.contactId }] : []), ...(next.organizationId ? [{ type: 'ORG' as const, id: next.organizationId }] : [])];
   const rel = body.contactId !== undefined || body.organizationId !== undefined ? await syncRelations(`LEAD#${existing.id}`, parents) : [];

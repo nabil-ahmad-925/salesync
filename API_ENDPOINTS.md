@@ -44,6 +44,8 @@ This document lists the HTTP method and path operations implemented by the Lambd
 | GET | `/api/v1/imports/{id}` |
 | GET | `/api/v1/search` |
 
+`POST /api/v1/imports` and `GET /api/v1/imports/{id}` also drive lead import: pass `"kind": "lead"` in the request body to import leads instead of contacts (permission-checked against `leads:write`/`leads:read` for that kind). The shared `import-worker` background Lambda branches on the stored job's `kind` to create leads or contacts.
+
 ## Leads (8)
 
 | Method | Path |

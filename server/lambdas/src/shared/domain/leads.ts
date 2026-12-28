@@ -1,15 +1,16 @@
-import { leadRepo, contactRepo, orgRepo } from '../db/repos';
+import { leadRepo, contactRepo, orgRepo, channelRepo } from '../db/repos';
 import { relPuts, type Parent } from '../db/relations';
 import { eventItem, transact, type TxItem } from '../db/tx';
 import { newId, nowIso } from '../db/util';
-import { notFound } from '../http/errors';
+import { badRequest, notFound } from '../http/errors';
 import type { CreateLeadInput, Lead } from '../types/lead';
 
-                                                                                        
+
 export async function createLead(input: CreateLeadInput, actorId: string, defaults: Partial<Lead> = {}): Promise<Lead> {
   const now = nowIso();
   if (input.contactId && !(await contactRepo.get(input.contactId))) throw notFound('contact');
   if (input.organizationId && !(await orgRepo.get(input.organizationId))) throw notFound('organization');
+  if (input.sourceChannelId && !(await channelRepo.get(input.sourceChannelId))) throw badRequest('Unknown sourceChannelId');
   const lead: Lead = {
     id: newId(), title: input.title, ownerId: input.ownerId ?? actorId, labelIds: input.labelIds ?? [], value: input.value ?? null,
     expectedCloseDate: input.expectedCloseDate ?? null, contactId: input.contactId ?? null, organizationId: input.organizationId ?? null,
