@@ -7,7 +7,6 @@
     "strict": true,
     "allowJs": false,
     "noUncheckedIndexedAccess": false,
-    "esModuleInterop": true,
     "skipLibCheck": true,
     "noEmit": true,
     "resolveJsonModule": true,

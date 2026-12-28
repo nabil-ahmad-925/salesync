@@ -4,6 +4,7 @@ import { eventItem, transact } from '../../shared/db/tx';
 import { newId, nowIso } from '../../shared/db/util';
 import { rankBetween } from '../../shared/db/rank';
 import { pagedQuery } from '../../shared/db/repository';
+import { tables } from '../../shared/db/client';
 import { pageLimit } from '../../shared/http/list';
 import { badRequest, conflict, forbidden, notFound } from '../../shared/http/errors';
 import {
