@@ -25,9 +25,22 @@ export const Activity = z.object({
   note: z.string().max(10_000).nullable(),
   calendarAccountId: Id.nullable(),
   externalEventId: z.string().nullable(),
+  calendarSyncPending: z.boolean().default(false),
+  calendarSyncError: z.string().nullable().default(null),
+  calendarSyncAction: z.enum(['delete_old', 'create_new', 'repair_lookup']).nullable().default(null),
+  pendingOldCalendarAccountId: Id.nullable().default(null),
+  pendingOldExternalEventId: z.string().nullable().default(null),
+  calendarEventRemoved: z.boolean().default(false),
+  // Set only when a provider event was created and persisted onto this Activity, but writing its EXT#
+  // reverse-lookup index failed. Background sync retries just that index write (never a provider create).
+  pendingLookupExternalEventId: z.string().nullable().default(null),
 }).merge(Audit);
 
-const serverOwned = { id: true, done: true, doneAt: true, createdAt: true, updatedAt: true, createdBy: true, deletedAt: true, externalEventId: true } as const;
+const serverOwned = {
+  id: true, done: true, doneAt: true, createdAt: true, updatedAt: true, createdBy: true, deletedAt: true, externalEventId: true,
+  calendarSyncPending: true, calendarSyncError: true, calendarSyncAction: true, pendingOldCalendarAccountId: true, pendingOldExternalEventId: true,
+  calendarEventRemoved: true, pendingLookupExternalEventId: true,
+} as const;
 export const CreateActivityInput = Activity.omit(serverOwned).partial({
   dueTime: true, durationMinutes: true, priority: true, ownerId: true, dealId: true, leadId: true, contactId: true,
   organizationId: true, participantIds: true, attendeeEmails: true, location: true, videoLink: true, note: true,

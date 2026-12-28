@@ -100,6 +100,7 @@ export class ApiGatewayStack extends cdk.Stack {
         ['POST', '/integrations/{provider}/connect-url'], ['POST', '/integrations/{provider}/callback'], ['POST', '/integrations/imap'],
         ['GET', '/integrations/accounts'], ['DELETE', '/integrations/accounts/{id}'], ['GET', '/calendar/events'],
         ['GET', '/scheduling-links'], ['POST', '/scheduling-links'], ['PATCH', '/scheduling-links/{id}'], ['DELETE', '/scheduling-links/{id}'],
+        ['GET', '/scheduling-links/{id}/slots'],
       ],
       inbox: [
         ['GET', '/inbox/threads'], ['GET', '/inbox/threads/{id}'], ['POST', '/inbox/threads/{id}/link'], ['POST', '/inbox/threads/{id}/archive'],
