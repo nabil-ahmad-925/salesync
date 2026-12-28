@@ -37,9 +37,18 @@ describe('stats mapping', () => {
     expect(metricsFor({ type: 'note_added', meta: {} })).toEqual([]);
     expect(metricsFor({ type: 'outreach_sent', meta: { mirror: true } })).toEqual([]);
   });
-  it('updates four counters when channel and owner are known, and only the totals otherwise', () => {
-    expect(statKeys('reached', 'c1', 'o1').sort()).toEqual(['reached#ALL#ALL', 'reached#ALL#o1', 'reached#c1#ALL', 'reached#c1#o1']);
-    expect(statKeys('reached', null, null)).toEqual(['reached#ALL#ALL']);
+  it('updates four counters when channel and owner are known, and only the totals otherwise; reached has no pipeline dimension', () => {
+    expect(statKeys('reached', 'c1', 'o1').sort()).toEqual(['reached#ALL#ALL#ALL', 'reached#ALL#o1#ALL', 'reached#c1#ALL#ALL', 'reached#c1#o1#ALL']);
+    expect(statKeys('reached', null, null)).toEqual(['reached#ALL#ALL#ALL']);
+    // reached is not pipeline-scoped, so a pipelineId is ignored and every combo still falls back to ALL.
+    expect(statKeys('reached', 'c1', 'o1', 'p1').sort()).toEqual(['reached#ALL#ALL#ALL', 'reached#ALL#o1#ALL', 'reached#c1#ALL#ALL', 'reached#c1#o1#ALL']);
+  });
+  it('splits the eight counters by pipeline too for a pipeline-scoped metric like deals_created', () => {
+    expect(statKeys('deals_created', 'c1', 'o1', 'p1').sort()).toEqual([
+      'deals_created#ALL#ALL#ALL', 'deals_created#ALL#ALL#p1', 'deals_created#ALL#o1#ALL', 'deals_created#ALL#o1#p1',
+      'deals_created#c1#ALL#ALL', 'deals_created#c1#ALL#p1', 'deals_created#c1#o1#ALL', 'deals_created#c1#o1#p1',
+    ]);
+    expect(statKeys('deals_created', null, null, null)).toEqual(['deals_created#ALL#ALL#ALL']);
   });
 });
 

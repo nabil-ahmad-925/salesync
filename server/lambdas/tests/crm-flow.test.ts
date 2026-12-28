@@ -226,8 +226,11 @@ describe('insights', () => {
     expect(all.totals.dealsCreated).toBeGreaterThanOrEqual(4);
     const li = (await call(insights, admin, 'GET', '/insights/overview', undefined, { channelId })).body;
     expect(li.totals).toMatchObject({ reached: 2, replies: 1, responseRate: 50 });
+    // reached has no pipeline attribution (Contacts are not pipeline-scoped), so filtering by
+    // pipeline must not silently substitute the pipeline's defaultChannelId: it returns the
+    // unfiltered total, not the (wrong) channel-scoped count.
     const byPipeline = (await call(insights, admin, 'GET', '/insights/overview', undefined, { pipelineId: linkedin.id })).body;
-    expect(byPipeline.totals.reached).toBe(2);                                                     
+    expect(byPipeline.totals.reached).toBe(3);
     expect(all.perChannel.find((c: any) => c.channel.name === 'LinkedIn')).toMatchObject({ reached: 2, replies: 1, responseRate: 50 });
     const byOwner = (await call(insights, admin, 'GET', '/insights/overview', undefined, { ownerId: rep.user.id })).body;
     expect(byOwner.totals.reached).toBe(0);
