@@ -3,7 +3,6 @@ import { rankBetween } from '../src/shared/db/rank';
 import { parseCsv, mapHeaders } from '../src/shared/csv';
 import { metricsFor, statKeys } from '../src/shared/domain/stats';
 import { matchCondition, buildFilter } from '../src/shared/http/list';
-import { productsTotal } from '../src/shared/domain/deals';
 import { cleanPoints } from '../src/shared/domain/contacts';
 import { parseAddressList } from '../src/shared/integrations/mime';
 import { localRange, toLocalParts } from '../src/shared/domain/calendar-sync';
@@ -61,9 +60,6 @@ describe('filters', () => {
 });
 
 describe('small helpers', () => {
-  it('totals deal products with discount and tax, rounded to 2 decimals', () => {
-    expect(productsTotal([{ productId: 'p'.repeat(26), name: 'x', price: { amount: 100, currency: 'USD' }, quantity: 3, discountPercent: 10, taxPercent: 5 }])).toEqual({ amount: 283.5, currency: 'USD' });
-  });
   it('keeps exactly one primary email and lowercases', () => {
     const r = cleanPoints([{ value: 'A@x.com', label: 'work', primary: false }, { value: 'a@X.com', label: 'work', primary: false }, { value: 'b@x.com', label: 'home', primary: true }], true);
     expect(r.map((p) => p.value)).toEqual(['a@x.com', 'b@x.com']);

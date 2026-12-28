@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { get, patch, post, put, del } from '@/lib/api/client';
+import { get, patch, post, del } from '@/lib/api/client';
 import { useFetch, useRouteId } from '@/lib/hooks';
 import { Avatar, Badge, Button, DetailLink, ErrorBox, Field, Loading, Modal, dateOnly, money, useAction } from '@/components/ui';
 import { Pop, useCrumbs, useMe } from '@/components/AppShell';
@@ -12,7 +12,6 @@ import { RecordPicker } from '@/components/RecordPicker';
 import type { Deal } from '@shared/types/deal';
 import type { Contact } from '@shared/types/contact';
 import type { Organization } from '@shared/types/organization';
-import type { DealProduct } from '@shared/types/product';
 
 type DealFull = Deal & { contact: Contact | null; organization: Organization | null; participants: Contact[]; owner: { id: string; name: string } | null; originLead: { id: string; title: string } | null; pipeline: PipelineFull | null };
 const daysIn = (iso: string) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000));
@@ -20,7 +19,7 @@ const daysIn = (iso: string) => Math.max(0, Math.floor((Date.now() - Date.parse(
 export default function DealView() {
   const id = useRouteId(); const { can, me } = useMe(); const ref = useRef_(); const a = useAction();
   const { data: d, error, reload } = useFetch(() => (id ? get<DealFull>(`/deals/${id}`) : Promise.resolve(undefined)), [id]);
-  const [lost, setLost] = useState(false); const [edit, setEdit] = useState(false); const [products, setProducts] = useState(false);
+  const [lost, setLost] = useState(false); const [edit, setEdit] = useState(false);
   useCrumbs('Deals');
   if (error) return <ErrorBox error={error} />;
   if (!d) return <Loading />;
@@ -48,8 +47,8 @@ export default function DealView() {
       {d.status === 'lost' && d.lostReason && <div className="err">Lost: {d.lostReason}</div>}
       <Layout
         left={<>
-          <Section title="Summary" tools={writable && <Pop trigger={(t) => <button className="tbtn" style={{ padding: 2 }} onClick={t} aria-label="Summary actions"><Icon name="more" size={17} /></button>}><button onClick={() => setEdit(true)}><Icon name="pencil" size={16} /> Edit deal</button><button onClick={() => setProducts(true)}><Icon name="dollar" size={16} /> Edit products</button></Pop>}>
-            <Line icon="dollar" action={writable && <a href="#" onClick={(e) => { e.preventDefault(); setProducts(true); }}>+ Products</a>}><span style={{ fontSize: 18 }}>{money(d.value)}</span></Line>
+          <Section title="Summary" tools={writable && <Pop trigger={(t) => <button className="tbtn" style={{ padding: 2 }} onClick={t} aria-label="Summary actions"><Icon name="more" size={17} /></button>}><button onClick={() => setEdit(true)}><Icon name="pencil" size={16} /> Edit deal</button></Pop>}>
+            <Line icon="dollar"><span style={{ fontSize: 18 }}>{money(d.value)}</span></Line>
             {d.organization && <Line icon="org" action={`${d.contact ? 1 : 0} linked contact`}><DetailLink kind="organizations" id={d.organization.id}>{d.organization.name}</DetailLink></Line>}
             {d.contact && <Line icon="contact" action={writable && <a href="#" onClick={(e) => { e.preventDefault(); document.getElementById('add-participant')?.scrollIntoView({ behavior: 'smooth' }); }}>+ Participants</a>}><DetailLink kind="contacts" id={d.contact.id}>{d.contact.name}</DetailLink></Line>}
             <Line icon="note">{d.labelIds.length ? d.labelIds.map((l) => { const x = ref.labels.find((y) => y.id === l); return x ? <Badge key={l} color={x.color}>{x.name}</Badge> : null; }) : <a href="#" onClick={(e) => { e.preventDefault(); setEdit(true); }}>Add labels</a>}</Line>
@@ -70,10 +69,6 @@ export default function DealView() {
             <div id="add-participant">{writable && <RecordPicker label="Add participant" kind="contacts" value={null} onChange={(v) => v && act(() => patch(`/deals/${d.id}`, { participantIds: [...d.participantIds, v.id] }))} />}</div>
           </Section>
           <Section title="Organization" defaultOpen={false}>{d.organization ? <Line icon="org"><DetailLink kind="organizations" id={d.organization.id}>{d.organization.name}</DetailLink></Line> : <span className="muted">None</span>}</Section>
-          <Section title="Products" defaultOpen={d.products.length > 0} tools={writable && <button className="btn ghost sm" onClick={() => setProducts(true)}><Icon name="pencil" size={15} /></button>}>
-            {d.products.length === 0 ? <span className="muted">No products. The deal value is set by hand.</span> : <table className="table"><thead><tr><th>Product</th><th className="num">Price</th><th className="num">Qty</th><th className="num">Disc %</th><th className="num">Tax %</th></tr></thead>
-              <tbody>{d.products.map((p, i) => <tr key={i}><td>{p.name}</td><td className="num">{money(p.price)}</td><td className="num">{p.quantity}</td><td className="num">{p.discountPercent}</td><td className="num">{p.taxPercent}</td></tr>)}</tbody></table>}
-          </Section>
           <Section title="Overview" defaultOpen={false} tools={<button className="tbtn" style={{ padding: 2 }} aria-label="Refresh" onClick={() => void reload()}><Icon name="refresh" size={16} /></button>}>
             <KV k="Deal age">{daysIn(d.createdAt)} day{daysIn(d.createdAt) === 1 ? '' : 's'}</KV>
             <KV k="Inactive">{d.lastActivityAt ? `${daysIn(d.lastActivityAt)} days` : 'No activity yet'}</KV>
@@ -86,7 +81,6 @@ export default function DealView() {
       />
       {lost && <LostModal onClose={() => setLost(false)} onLost={(reason) => { setLost(false); void act(() => post(`/deals/${d.id}/lost`, { reason })); }} />}
       {edit && <EditModal deal={d} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); void reload(); }} />}
-      {products && <ProductsModal deal={d} onClose={() => setProducts(false)} onSaved={() => { setProducts(false); void reload(); }} />}
     </>
   );
 }
@@ -113,22 +107,6 @@ function EditModal({ deal, onClose, onSaved }: { deal: DealFull; onClose: () => 
         await patch(`/deals/${deal.id}`, { title: f.title, value: { amount: Number(f.amount), currency: f.currency }, ownerId: f.ownerId, expectedCloseDate: f.expectedCloseDate || null, sourceChannelId: f.sourceChannelId || null, labelIds: f.labelIds, probability: f.probability === '' ? null : Number(f.probability), version: deal.version });
         onSaved();
       })}>Save</Button></div>
-    </Modal>
-  );
-}
-function ProductsModal({ deal, onClose, onSaved }: { deal: DealFull; onClose: () => void; onSaved: () => void }) {
-  const a = useAction();
-  const [rows, setRows] = useState<DealProduct[]>(deal.products);
-  const set = (i: number, p: Partial<DealProduct>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
-  return (
-    <Modal title="Products" onClose={onClose} wide>
-      <ErrorBox error={a.error} />
-      {rows.map((r, i) => <div className="row" key={i} style={{ marginBottom: 6 }}><input value={r.name} onChange={(e) => set(i, { name: e.target.value })} aria-label="Name" /><input type="number" min={0} value={r.price.amount} onChange={(e) => set(i, { price: { ...r.price, amount: Number(e.target.value) } })} aria-label="Price" />
-        <input type="number" min={1} value={r.quantity} onChange={(e) => set(i, { quantity: Number(e.target.value) })} aria-label="Quantity" /><input type="number" min={0} max={100} value={r.discountPercent} onChange={(e) => set(i, { discountPercent: Number(e.target.value) })} aria-label="Discount %" />
-        <input type="number" min={0} max={100} value={r.taxPercent} onChange={(e) => set(i, { taxPercent: Number(e.target.value) })} aria-label="Tax %" /><Button small onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label="Remove product">✕</Button></div>)}
-      <Button onClick={() => setRows([...rows, { productId: crypto.randomUUID().replaceAll('-', '').slice(0, 26), name: '', price: { amount: 0, currency: deal.value.currency }, quantity: 1, discountPercent: 0, taxPercent: 0 }])}>Add line item</Button>
-      <p className="muted">With products, the deal value is the total after discount and tax, in the first product’s currency.</p>
-      <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} onClick={() => a.run(async () => { await put(`/deals/${deal.id}/products`, { products: rows }); onSaved(); })}>Save</Button></div>
     </Modal>
   );
 }

@@ -64,7 +64,7 @@ export class ApiGatewayStack extends cdk.Stack {
       deals: [
         ['GET', '/deals/board'], ['GET', '/deals'], ['POST', '/deals'], ['GET', '/deals/{id}'], ['PATCH', '/deals/{id}'],
         ['DELETE', '/deals/{id}'], ['POST', '/deals/{id}/move'], ['POST', '/deals/{id}/won'], ['POST', '/deals/{id}/lost'],
-        ['POST', '/deals/{id}/reopen'], ['PUT', '/deals/{id}/products'], ['GET', '/pipelines'], ['POST', '/pipelines'],
+        ['POST', '/deals/{id}/reopen'], ['GET', '/pipelines'], ['POST', '/pipelines'],
         ['PATCH', '/pipelines/{id}'], ['DELETE', '/pipelines/{id}'], ['POST', '/pipelines/reorder'], ['PUT', '/pipelines/{id}/stages'],
       ],
       activities: [

@@ -133,10 +133,6 @@ describe('leads to deals', () => {
     const stale = await call(deals, admin, 'PATCH', `/deals/${deal.id}`, { title: 'Edit 2', version: cur.version });
     expect(stale.status).toBe(409); expect(stale.body.error).toBe('conflict');
   });
-  it('totals products into the deal value', async () => {
-    const res = await call(deals, admin, 'PUT', `/deals/${deal.id}/products`, { products: [{ productId: newId(), name: 'Site', price: { amount: 100, currency: 'PKR' }, quantity: 2, discountPercent: 0, taxPercent: 10 }] });
-    expect(res.body.value).toEqual({ amount: 220, currency: 'PKR' });
-  });
   it('closes a deal as won, updating counters, and reopens it', async () => {
     const won = await call(deals, admin, 'POST', `/deals/${deal.id}/won`);
     expect(won.body).toMatchObject({ status: 'won' });

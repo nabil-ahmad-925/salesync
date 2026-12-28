@@ -3,12 +3,10 @@ import { doc, tables } from '../db/client';
 import { dealRepo, dealStatePk, orgRepo, pipelineRepo, contactRepo, stageSk, channelRepo } from '../db/repos';
 import { relPuts, type Parent } from '../db/relations';
 import { bump, eventItem, transact, type TxItem } from '../db/tx';
-import { newId, nowIso, round2 } from '../db/util';
-import { badRequest, notFound } from '../http/errors';
+import { newId, nowIso } from '../db/util';
+import { badRequest, conflict, notFound } from '../http/errors';
 import { Pipeline, Stage } from '../types/pipeline';
 import type { Deal, CreateDealInput } from '../types/deal';
-import type { DealProduct } from '../types/product';
-import type { Money } from '../types/primitives';
 
 export interface PipelineWithStages extends Pipeline { stages: Stage[] }
 
@@ -33,12 +31,6 @@ export const stagePut = (s: Stage): TxItem => ({
   Put: { TableName: tables.pipelines, Item: { PK: `PIPELINE#${s.pipelineId}`, SK: stageSk(s), ...s, entityType: 'Stage', schemaVersion: 1 } },
 });
 export const stageDelete = (s: Stage): TxItem => ({ Delete: { TableName: tables.pipelines, Key: { PK: `PIPELINE#${s.pipelineId}`, SK: stageSk(s) } } });
-
-                                                                               
-export function productsTotal(products: DealProduct[], fallbackCurrency = 'USD'): Money {
-  const amount = products.reduce((sum, p) => sum + p.price.amount * p.quantity * (1 - p.discountPercent / 100) * (1 + p.taxPercent / 100), 0);
-  return { amount: round2(amount), currency: products[0]?.price.currency ?? fallbackCurrency };
-}
 
 export async function countDealsInStage(pipelineId: string, stageId: string): Promise<number> {
   const res = await doc.send(new QueryCommand({
@@ -76,7 +68,7 @@ export async function createDeal({ input, actorId, originLeadId = null, extra }:
     participantIds: (input.participantIds ?? []).filter((id) => id !== input.contactId), organizationId,
     expectedCloseDate: input.expectedCloseDate ?? null, probability: input.probability ?? null, originLeadId, sourceOrigin: input.sourceOrigin ?? 'manual',
     sourceChannelId: input.sourceChannelId ?? pipeline.defaultChannelId ?? null, sourceChannelRef: input.sourceChannelRef ?? null,
-    products: [], totalActivities: 0, doneActivities: 0, undoneActivities: 0,
+    totalActivities: 0, doneActivities: 0, undoneActivities: 0,
     lastActivityAt: null, nextActivityAt: null, emailMessagesCount: 0, version: 0,
     createdAt: now, updatedAt: now, createdBy: actorId, deletedAt: null,
   };
@@ -92,16 +84,120 @@ export async function createDeal({ input, actorId, originLeadId = null, extra }:
 }
 export { dealStatePk };
 
-                                                                                              
+
+export function buildMoveDealTx(deal: Deal, stageId: string, actorId: string, pipelineId = deal.pipelineId, expectedVersion?: number): { items: TxItem[]; next: Deal } {
+  const now = nowIso();
+  const { item, next } = dealRepo.buildUpdate(deal, { stageId, pipelineId, stageChangedAt: now }, { expectedVersion });
+  const items: TxItem[] = [item, eventItem({
+    entityType: 'deal', entityId: deal.id, actorId, type: 'stage_changed', channelId: deal.sourceChannelId, ownerId: deal.ownerId, pipelineId,
+    changes: [{ field: 'stageId', from: deal.stageId, to: stageId }, ...(pipelineId !== deal.pipelineId ? [{ field: 'pipelineId', from: deal.pipelineId, to: pipelineId }] : [])],
+  })];
+  return { items, next };
+}
+
 export async function moveDeal(deal: Deal, stageId: string, actorId: string, pipelineId = deal.pipelineId, expectedVersion?: number): Promise<Deal> {
   if (deal.status !== 'open') throw badRequest('Only open deals can be moved. Reopen the deal first');
   const stages = await pipelineStages(pipelineId);
   if (!stages.some((s) => s.id === stageId)) throw badRequest('stageId does not belong to that pipeline');
-  const now = nowIso();
-  const { item, next } = dealRepo.buildUpdate(deal, { stageId, pipelineId, stageChangedAt: now }, { expectedVersion });
-  await transact([item, eventItem({
-    entityType: 'deal', entityId: deal.id, actorId, type: 'stage_changed', channelId: deal.sourceChannelId, ownerId: deal.ownerId, pipelineId,
-    changes: [{ field: 'stageId', from: deal.stageId, to: stageId }, ...(pipelineId !== deal.pipelineId ? [{ field: 'pipelineId', from: deal.pipelineId, to: pipelineId }] : [])],
-  })]);
+  const { items, next } = buildMoveDealTx(deal, stageId, actorId, pipelineId, expectedVersion);
+  await transact(items);
   return next;
+}
+
+
+
+
+export const MAX_TX_ITEMS = 100;
+
+const DEALS_PER_BATCH = Math.floor((MAX_TX_ITEMS - 10) / 2);
+
+export interface PutStagesArgs {
+  pipelineId: string;
+  current: Stage[];
+  desired: { id?: string; name: string; probability: number; rottenAfterDays: number | null }[];
+  moveDealsTo?: Record<string, string>;
+  actorId: string;
+}
+export interface PutStagesResult { status: 'complete' | 'pending'; stages: Stage[]; pendingStageIds?: string[]; movedCount?: number; remainingCount?: number }
+
+
+
+
+
+export async function putStages({ pipelineId, current, desired, moveDealsTo, actorId }: PutStagesArgs): Promise<PutStagesResult> {
+  const currentById = new Map(current.map((s) => [s.id, s]));
+  for (const s of desired) if (s.id && !currentById.has(s.id)) throw badRequest(`Unknown stage ${s.id}`);
+  const next: Stage[] = desired.map((s, order) => ({ id: s.id ?? newId(), pipelineId, name: s.name, order, probability: s.probability, rottenAfterDays: s.rottenAfterDays }));
+  const kept = new Set(next.map((s) => s.id));
+  const removed = current.filter((s) => !kept.has(s.id));
+
+
+  const plans: { from: string; target: string }[] = [];
+  for (const gone of removed) {
+    const count = await countDealsInStage(pipelineId, gone.id);
+    if (count === 0) continue;
+    const target = moveDealsTo?.[gone.id];
+    if (!target || !kept.has(target)) throw conflict(`Stage "${gone.name}" still holds deals. Move them to another stage of this pipeline first`);
+    plans.push({ from: gone.id, target });
+  }
+
+  const nextKeys = new Set(next.map((s) => stageSk(s)));
+  const stageItems: TxItem[] = [...current.filter((s) => !nextKeys.has(stageSk(s))).map(stageDelete), ...next.map(stagePut)];
+
+  if (plans.length === 0) {
+
+    await transact(stageItems);
+    return { status: 'complete', stages: next };
+  }
+
+
+  let totalDeals = 0;
+  for (const plan of plans) totalDeals += await countDealsInStage(pipelineId, plan.from);
+  const fitsOneTransaction = totalDeals * 2 + stageItems.length <= MAX_TX_ITEMS;
+
+  if (fitsOneTransaction) {
+    const moveItems: TxItem[] = [];
+    let overBudget = false;
+    for (const plan of plans) {
+      let cursor: string | undefined;
+      do {
+        const page = await dealRepo.query({ index: 'GSI4', pk: `DEAL#STAGE#${pipelineId}#${plan.from}`, limit: 100, cursor });
+        for (const d of page.items) moveItems.push(...buildMoveDealTx(d, plan.target, actorId, pipelineId).items);
+        cursor = page.nextCursor;
+      } while (cursor);
+    }
+    overBudget = moveItems.length + stageItems.length > MAX_TX_ITEMS;
+
+    if (!overBudget) {
+      await transact([...moveItems, ...stageItems]);
+      return { status: 'complete', stages: next };
+    }
+  }
+
+
+
+
+  let moved = 0;
+  for (const plan of plans) {
+    let cursor: string | undefined;
+    do {
+      const page = await dealRepo.query({ index: 'GSI4', pk: `DEAL#STAGE#${pipelineId}#${plan.from}`, limit: DEALS_PER_BATCH, cursor });
+      if (page.items.length === 0) break;
+      const batchItems = page.items.flatMap((d) => buildMoveDealTx(d, plan.target, actorId, pipelineId).items);
+      await transact(batchItems);
+      moved += page.items.length;
+      cursor = page.nextCursor;
+    } while (cursor);
+  }
+
+
+  const remaining = (await Promise.all(plans.map((p) => countDealsInStage(pipelineId, p.from)))).reduce((a, b) => a + b, 0);
+  if (remaining > 0) {
+
+    return { status: 'pending', stages: current, pendingStageIds: plans.map((p) => p.from), movedCount: moved, remainingCount: remaining };
+  }
+
+
+  await transact(stageItems);
+  return { status: 'complete', stages: next, movedCount: moved };
 }
