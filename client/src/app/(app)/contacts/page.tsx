@@ -88,19 +88,27 @@ function ContactList({ autoNew, onImport }: { autoNew?: boolean; onImport?: () =
   const [ownerId, setOwner] = useState(''); const [labelId, setLabel] = useState(''); const [statusId, setStatus] = useState(''); const [saved, setSaved] = useState(''); const [adhoc, setAdhoc] = useState<AdHoc | null>(null);
   const [form, setForm] = useState(!!autoNew);
   const list = usePaged<Contact>('/contacts', { q: dq.length >= 2 ? dq : undefined, ownerId, labelId, statusId, savedFilterId: saved, filter: adhoc ? JSON.stringify(adhoc) : undefined }, [dq, ownerId, labelId, statusId, saved, adhoc]);
-  const orgName = (id: string | null) => id ? id : '';
+  const [orgNames, setOrgNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const ids = [...new Set(list.items.map((p) => p.organizationId).filter((id): id is string => !!id && !orgNames[id]))];
+    if (!ids.length) return;
+    void Promise.all(ids.map(async (id) => {
+      try { const org = await get<Organization>(`/organizations/${id}`); return [id, org.name] as const; }
+      catch { return null; }
+    })).then((results) => setOrgNames((current) => ({ ...current, ...Object.fromEntries(results.filter((r): r is readonly [string, string] => r !== null)) })));
+  }, [list.items, orgNames]);
   const defs: ColumnDef<Contact>[] = [
     { key: 'name', label: 'Name', render: (p) => <a className="plain" href={`/contacts/${p.id}/`}>{p.name}</a> },
-    { key: 'org', label: 'Organization', render: (p) => orgName(p.organizationId) && <DetailLink kind="organizations" id={p.organizationId!}>open</DetailLink>, defaultOff: true },
+    { key: 'org', label: 'Organization', render: (p) => p.organizationId && <DetailLink kind="organizations" id={p.organizationId}>{orgNames[p.organizationId] ?? ''}</DetailLink> },
     { key: 'email', label: 'Email', render: (p) => p.emails.find((e) => e.primary)?.value ?? '' },
     { key: 'phone', label: 'Phone', render: (p) => p.phones.find((e) => e.primary)?.value ?? '' },
-    { key: 'labels', label: 'Labels', render: (p) => p.labelIds.map((id) => { const l = ref.labels.find((x) => x.id === id); return l ? <Badge key={id} color={l.color}>{l.name}</Badge> : null; }) },
-    { key: 'status', label: 'Status', render: (p) => ref.statuses.find((s) => s.id === p.statusId)?.label ?? '' },
-    { key: 'owner', label: 'Owner', render: (p) => ref.users.find((u) => u.id === p.ownerId)?.name ?? '' },
-    { key: 'open', label: 'Open deals', num: true, render: (p) => p.openDealsCount },
     { key: 'closed', label: 'Closed deals', num: true, render: (p) => p.closedDealsCount },
+    { key: 'open', label: 'Open deals', num: true, render: (p) => p.openDealsCount },
+    { key: 'next', label: 'Next activity date', render: (p) => (p.nextActivityAt ? dateTime(p.nextActivityAt) : '') },
+    { key: 'owner', label: 'Owner', render: (p) => ref.users.find((u) => u.id === p.ownerId)?.name ?? '' },
+    { key: 'status', label: 'Status', render: (p) => ref.statuses.find((s) => s.id === p.statusId)?.label ?? '' },
+    { key: 'labels', label: 'Labels', render: (p) => p.labelIds.map((id) => { const l = ref.labels.find((x) => x.id === id); return l ? <Badge key={id} color={l.color}>{l.name}</Badge> : null; }), defaultOff: true },
     { key: 'acts', label: 'Activities', num: true, render: (p) => p.totalActivities, defaultOff: true },
-    { key: 'next', label: 'Next activity', render: (p) => (p.nextActivityAt ? dateTime(p.nextActivityAt) : ''), defaultOff: true },
     { key: 'created', label: 'Created', render: (p) => dateTime(p.createdAt), defaultOff: true },
   ];
   const { cols, visible, save } = useColumns('contacts.list', defs);
@@ -131,11 +139,20 @@ function ContactList({ autoNew, onImport }: { autoNew?: boolean; onImport?: () =
 
 export function ContactForm({ onClose, onSaved, contact }: { onClose: () => void; onSaved: (p: Contact) => void; contact?: Contact }) {
   const ref = useRef_(); const a = useAction();
-  const [f, setF] = useState({ firstName: contact?.firstName ?? '', lastName: contact?.lastName ?? '', email: contact?.emails[0]?.value ?? '', phone: contact?.phones[0]?.value ?? '', organizationId: contact?.organizationId ?? '', statusId: contact?.statusId ?? '', sourceChannelId: contact?.sourceChannelId ?? '', linkedinUrl: contact?.linkedinUrl ?? '', ownerId: contact?.ownerId ?? '' });
+  type Point = { value: string; label: 'work' | 'home' | 'mobile' | 'other'; primary: boolean };
+  const [f, setF] = useState({ name: contact?.name ?? '', organizationId: contact?.organizationId ?? '', statusId: contact?.statusId ?? '', sourceChannelId: contact?.sourceChannelId ?? '', linkedinUrl: contact?.linkedinUrl ?? '', ownerId: contact?.ownerId ?? '' });
+  const [emails, setEmails] = useState<Point[]>(contact?.emails.length ? contact.emails : [{ value: '', label: 'work', primary: true }]);
+  const [phones, setPhones] = useState<Point[]>(contact?.phones.length ? contact.phones : [{ value: '', label: 'work', primary: true }]);
+  const [labelIds, setLabelIds] = useState<string[]>(contact?.labelIds ?? []);
   const [orgs, setOrgs] = useState<Organization[]>([]); const [orgQ, setOrgQ] = useState('');
   useEffect(() => { const t = setTimeout(() => { if (orgQ.length >= 2) get<Page<Organization>>('/organizations', { q: orgQ, limit: 8 }).then((r) => setOrgs(r.items)).catch(() => undefined); }, 250); return () => clearTimeout(t); }, [orgQ]);
   const submit = () => a.run(async () => {
-    const body = { firstName: f.firstName, lastName: f.lastName, emails: f.email ? [{ value: f.email, label: 'work', primary: true }] : [], phones: f.phone ? [{ value: f.phone, label: 'work', primary: true }] : [],
+    const names = f.name.trim().split(/\s+/);
+    const normalizePoints = (points: Point[]) => {
+      const valid = points.filter((p) => p.value.trim());
+      return valid.some((p) => p.primary) ? valid : valid.map((p, i) => ({ ...p, primary: i === 0 }));
+    };
+    const body = { firstName: names[0] ?? '', lastName: names.slice(1).join(' '), emails: normalizePoints(emails), phones: normalizePoints(phones), labelIds,
       organizationId: f.organizationId || null, statusId: f.statusId || null, sourceChannelId: f.sourceChannelId || null, linkedinUrl: f.linkedinUrl || null, ...(f.ownerId ? { ownerId: f.ownerId } : {}) };
     const saved = contact ? await patch<Contact>(`/contacts/${contact.id}`, body) : await post<Contact>('/contacts', body);
     onSaved(saved);
@@ -143,15 +160,27 @@ export function ContactForm({ onClose, onSaved, contact }: { onClose: () => void
   return (
     <Modal title={contact ? 'Edit contact' : 'New contact'} onClose={onClose}>
       <ErrorBox error={a.error} />
-      <div className="row"><Field label="First name"><input value={f.firstName} onChange={(e) => setF({ ...f, firstName: e.target.value })} autoFocus /></Field><Field label="Last name"><input value={f.lastName} onChange={(e) => setF({ ...f, lastName: e.target.value })} /></Field></div>
-      <div className="row"><Field label="Email"><input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field><Field label="Phone"><input value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field></div>
+      <Field label="Name"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus /></Field>
       <Field label="Organization (type to search)"><input value={orgQ} onChange={(e) => setOrgQ(e.target.value)} placeholder={f.organizationId ? 'Linked. Type to change' : 'Search organizations'} />
         {orgs.length > 0 && <select size={Math.min(orgs.length + 1, 5)} onChange={(e) => { setF({ ...f, organizationId: e.target.value }); setOrgQ(orgs.find((o) => o.id === e.target.value)?.name ?? ''); setOrgs([]); }}>{orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>}</Field>
-      <div className="row"><Field label="Status"><select value={f.statusId} onChange={(e) => setF({ ...f, statusId: e.target.value })}><option value="">–</option>{ref.statuses.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></Field>
-        <Field label="Source channel"><select value={f.sourceChannelId} onChange={(e) => setF({ ...f, sourceChannelId: e.target.value })}><option value="">–</option>{ref.channels.filter((c) => c.isActive).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field></div>
-      <div className="row"><Field label="LinkedIn URL"><input value={f.linkedinUrl} onChange={(e) => setF({ ...f, linkedinUrl: e.target.value })} placeholder="https://linkedin.com/in/…" /></Field>
-        <Field label="Owner"><select value={f.ownerId} onChange={(e) => setF({ ...f, ownerId: e.target.value })}><option value="">Me</option>{ref.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></Field></div>
-      <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!f.firstName.trim()} onClick={submit}>Save</Button></div>
+      {([['Phone', phones, setPhones], ['Email', emails, setEmails]] as const).map(([label, points, update]) => <Field key={label} label={label}>
+        {points.map((point, index) => <div className="row" key={`${label}-${index}`} style={{ marginBottom: 6 }}>
+          <input type={label === 'Email' ? 'email' : 'tel'} aria-label={`${label} ${index + 1}`} value={point.value} onChange={(e) => update(points.map((p, i) => i === index ? { ...p, value: e.target.value } : p))} />
+          <select aria-label={`${label} type ${index + 1}`} value={point.label} onChange={(e) => update(points.map((p, i) => i === index ? { ...p, label: e.target.value as Point['label'] } : p))}>
+            <option value="work">Work</option><option value="home">Home</option><option value="mobile">Mobile</option><option value="other">Other</option>
+          </select>
+          {index > 0 && <Button onClick={() => update(points.filter((_, i) => i !== index))}>Remove</Button>}
+        </div>)}
+        <button type="button" className="plain" onClick={() => update([...points, { value: '', label: 'work', primary: false }])}>+ Add {label.toLowerCase()}</button>
+      </Field>)}
+      <Field label="Labels"><select multiple value={labelIds} onChange={(e) => setLabelIds(Array.from(e.target.selectedOptions, (o) => o.value))}>
+        {ref.labels.filter((l) => l.entityTypes.includes('contact')).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+      </select></Field>
+      <div className="row"><Field label="Owner"><select value={f.ownerId} onChange={(e) => setF({ ...f, ownerId: e.target.value })}><option value="">Me</option>{ref.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></Field>
+        <Field label="Status"><select value={f.statusId} onChange={(e) => setF({ ...f, statusId: e.target.value })}><option value="">–</option>{ref.statuses.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select></Field></div>
+      <div className="row"><Field label="Source channel"><select value={f.sourceChannelId} onChange={(e) => setF({ ...f, sourceChannelId: e.target.value })}><option value="">–</option>{ref.channels.filter((c) => c.isActive).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+        <Field label="LinkedIn URL"><input value={f.linkedinUrl} onChange={(e) => setF({ ...f, linkedinUrl: e.target.value })} placeholder="https://linkedin.com/in/…" /></Field></div>
+      <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!f.name.trim()} onClick={submit}>Save</Button></div>
     </Modal>
   );
 }

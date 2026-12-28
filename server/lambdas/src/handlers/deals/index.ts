@@ -89,13 +89,40 @@ router.get('/deals/board', withAuth('deals:read', NoBody, async (req) => {
 router.get('/deals', withAuth('deals:read', NoBody, async (req) => {
   const filter = await resolveFilter<Deal>(req, FILTERS);
   const base = { limit: pageLimit(req.query), cursor: req.query.cursor, filter, forward: req.query.sort === 'asc' } as const;
+  if (req.query.linkType && !req.query.contactId) throw badRequest('linkType can only be used with contactId');
+  const linkType = req.query.linkType ?? 'all';
+  if (req.query.contactId && !['all', 'direct', 'participant'].includes(linkType)) throw badRequest('linkType must be all, direct, or participant');
   const q = req.query.q?.trim();
   if (q && q.length >= 2) return dealRepo.query({ ...base, index: 'GSI5', pk: searchPk('DEAL', q), skBegins: normalize(q), forward: true });
   const parent = req.query.contactId ? { type: 'CONTACT' as const, id: req.query.contactId } : req.query.organizationId ? { type: 'ORG' as const, id: req.query.organizationId } : null;
   if (parent) {
     const ids = await listChildIds(parent, 'DEAL#', { limit: base.limit, cursor: base.cursor });
     const deals = await dealRepo.getMany(ids.items);
-    return { items: (filter ? deals.filter(filter) : deals).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), nextCursor: ids.nextCursor };
+    const linked = req.query.contactId ? deals.flatMap((deal) => {
+      const linkedBy: 'direct' | 'participant' | null = deal.contactId === req.query.contactId ? 'direct' : deal.participantIds.includes(req.query.contactId!) ? 'participant' : null;
+      if (!linkedBy || (linkType !== 'all' && linkedBy !== linkType) || (filter && !filter(deal))) return [];
+      return [{ ...deal, linkedBy }];
+    }) : (filter ? deals.filter(filter) : deals);
+    linked.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (!req.query.contactId) return { items: linked, nextCursor: ids.nextCursor };
+
+    const [organizations, contacts, owners] = await Promise.all([
+      orgRepo.getMany([...new Set(linked.map((deal) => deal.organizationId).filter((id): id is string => !!id))]),
+      contactRepo.getMany([...new Set([req.query.contactId!, ...linked.map((deal) => deal.contactId).filter((id): id is string => !!id)])]),
+      userRepo.getMany([...new Set(linked.map((deal) => deal.ownerId))]),
+    ]);
+    const orgById = new Map(organizations.map((org) => [org.id, org]));
+    const contactById = new Map(contacts.map((contact) => [contact.id, contact]));
+    const ownerById = new Map(owners.map((owner) => [owner.id, owner]));
+    return {
+      items: linked.map((deal) => ({
+        ...deal,
+        organization: deal.organizationId ? (() => { const org = orgById.get(deal.organizationId!); return org ? { id: org.id, name: org.name } : null; })() : null,
+        contactPerson: (() => { const contact = contactById.get(req.query.contactId!); return contact ? { id: contact.id, name: contact.name } : null; })(),
+        owner: (() => { const owner = ownerById.get(deal.ownerId); return owner ? { id: owner.id, name: owner.name } : null; })(),
+      })),
+      nextCursor: ids.nextCursor,
+    };
   }
   if (req.query.mine === 'true') return dealRepo.query({ ...base, index: 'GSI1', pk: `OWNER#${req.ctx.userId}#DEAL` });
   if (req.query.pipelineId && req.query.stageId) return dealRepo.query({ ...base, index: 'GSI4', pk: `DEAL#STAGE#${req.query.pipelineId}#${req.query.stageId}` });

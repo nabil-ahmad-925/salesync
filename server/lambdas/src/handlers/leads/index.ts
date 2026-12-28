@@ -1,7 +1,7 @@
 import { createRouter, withAuth, NoBody } from '../../shared/http/router';
 import { leadRepo, contactRepo, orgRepo, searchPk } from '../../shared/db/repos';
 import { eventItem, transact, diffChanges } from '../../shared/db/tx';
-import { syncRelations } from '../../shared/db/relations';
+import { listChildIds, syncRelations } from '../../shared/db/relations';
 import { nowIso, normalize } from '../../shared/db/util';
 import { pageLimit } from '../../shared/http/list';
 import { resolveFilter } from '../../shared/http/with-saved-filter';
@@ -19,6 +19,16 @@ router.get('/leads', withAuth('leads:read', NoBody, async (req) => {
   const base = { limit: pageLimit(req.query), cursor: req.query.cursor, filter, forward: req.query.sort === 'asc' } as const;
   const q = req.query.q?.trim();
   const archived = req.query.archived === 'true';
+  if (req.query.contactId) {
+    const ids = await listChildIds({ type: 'CONTACT', id: req.query.contactId }, 'LEAD#', { limit: base.limit, cursor: base.cursor });
+    const linked = await leadRepo.getMany(ids.items);
+    const items = linked.filter((lead) => lead.contactId === req.query.contactId
+      && (req.query.archived === undefined || lead.isArchived === archived)
+      && (!q || q.length < 2 || normalize(lead.title).includes(normalize(q)))
+      && (!filter || filter(lead)))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return { items, nextCursor: ids.nextCursor };
+  }
   if (q && q.length >= 2) return leadRepo.query({ ...base, index: 'GSI5', pk: searchPk('LEAD', q), skBegins: normalize(q), forward: true, filter: (l) => l.isArchived === archived && (!filter || filter(l)) });
   if (req.query.mine === 'true') return leadRepo.query({ ...base, index: 'GSI1', pk: `OWNER#${req.ctx.userId}#LEAD`, filter: (l) => l.isArchived === archived && (!filter || filter(l)) });
   return leadRepo.query({ ...base, index: 'GSI4', pk: `LEAD#ARCHIVED#${archived ? 1 : 0}` });

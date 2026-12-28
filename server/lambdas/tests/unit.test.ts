@@ -87,6 +87,6 @@ describe('permission matrix', () => {
   });
   it('never accepts server-owned fields from the client', () => {
     const parsed = CreateContactInput.parse({ firstName: 'A', openDealsCount: 99, name: 'hacked', repliedAt: '2026-01-01T00:00:00Z' });
-    expect(parsed).toEqual({ firstName: 'A' });
+    expect(parsed).toEqual({ firstName: 'A', role: '' });
   });
 });

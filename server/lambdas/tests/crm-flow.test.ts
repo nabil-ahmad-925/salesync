@@ -9,6 +9,7 @@ vi.mock('../src/shared/services', () => ({
 }));
 
 import { call, createTables, dropTables, makeUser, scanAll, type TestUser } from './helpers';
+import { runWithTenant } from '../src/shared/db/tenant-context';
 import { handler as contacts } from '../src/handlers/contacts';
 import { handler as leads } from '../src/handlers/leads';
 import { handler as deals } from '../src/handlers/deals';
@@ -79,8 +80,8 @@ describe('contacts', () => {
     expect((await call(contacts, admin, 'POST', '/contacts', { lastName: 'missing first name' })).status).toBe(400);
   });
   it('merges two contacts and repoints what belonged to the source', async () => {
-    const a = (await call(contacts, admin, 'POST', '/contacts', { firstName: 'Dup', emails: [{ value: 'dup1@x.com', label: 'work', primary: true }] })).body;
-    const b = (await call(contacts, admin, 'POST', '/contacts', { firstName: 'Dup', emails: [{ value: 'dup2@x.com', label: 'work', primary: true }] })).body;
+    const a = (await call(contacts, admin, 'POST', '/contacts', { firstName: 'Dup', emails: [{ value: 'dup1@x.com', label: 'work', primary: true }], phones: [{ value: '555-0100', label: 'work', primary: true }] })).body;
+    const b = (await call(contacts, admin, 'POST', '/contacts', { firstName: 'Dup', emails: [{ value: 'dup2@x.com', label: 'work', primary: true }], phones: [{ value: '555-0100', label: 'work', primary: true }] })).body;
     const dups = (await call(contacts, admin, 'GET', '/contacts/duplicates')).body.items;
     expect(dups.some((g: any[]) => g.some((p) => p.id === a.id) && g.some((p) => p.id === b.id))).toBe(true);
     const deal = (await call(deals, admin, 'POST', '/deals', { title: 'Merge deal', pipelineId: linkedin.id, stageId: stagesOf(linkedin)[0]!.id, contactId: b.id })).body;
@@ -213,8 +214,8 @@ describe('insights', () => {
     await call(insights, admin, 'POST', '/outreach-events', { contactId: p1.id, kind: 'reply' });
     await call(insights, admin, 'POST', '/outreach-events', { contactId: p1.id, kind: 'reply' });
     const events = (await scanAll(tables.events)).map((e) => CrmEvent.parse(e)).sort((a, b) => a.at.localeCompare(b.at));
-    for (const e of events) await applyEvent(e);
-    for (const e of events) await applyEvent(e);                                             
+    for (const e of events) await runWithTenant(admin.user.tenantId, () => applyEvent(e));
+    for (const e of events) await runWithTenant(admin.user.tenantId, () => applyEvent(e));
     const all = (await call(insights, admin, 'GET', '/insights/overview')).body;
                                                                                    
     expect(all.totals).toMatchObject({ reached: 3, replies: 1, responseRate: 33.3, meetingsBooked: 1, meetingsLast7Days: 1, meetingsLast30Days: 1 });

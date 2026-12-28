@@ -18,6 +18,7 @@ import { BoardColumn, PortfolioProject, ProjectComment } from '../types/project-
 import { Canvas, CanvasFolder, CanvasNode, CanvasEdge } from '../types/canvas';
 import { Role } from '../types/role';
 import { User } from '../types/user';
+import { DuplicateRuleSet } from '../types/duplicate-rules';
 
 const owner = (entity: string, ownerId: string, sort: string) => ({ GSI1PK: `OWNER#${ownerId}#${entity}`, GSI1SK: sort });
 const byType = (entity: string, createdAt: string, id: string) => ({ GSI2PK: `TYPE#${entity}`, GSI2SK: `${createdAt}#${id}` });
@@ -98,6 +99,11 @@ export const channelRepo = createRepository({ entityType: 'Channel', schema: Cha
 export const fieldOptionRepo = createRepository({ entityType: 'FieldOption', schema: FieldOption, metaKey: config('FIELDOPT'), table: () => tables.settings, keys: cfgKeys('FIELDOPT') });
 export const savedFilterRepo = createRepository({ entityType: 'SavedFilter', schema: SavedFilter, metaKey: config('FILTER'), table: () => tables.settings, keys: cfgKeys('FILTER') });
 export const roleRepo = createRepository({ entityType: 'Role', schema: Role, metaKey: config('ROLE'), table: () => tables.settings, keys: cfgKeys('ROLE') });
+export const duplicateRuleRepo = createRepository({
+  entityType: 'DuplicateRuleSet', schema: DuplicateRuleSet, table: () => tables.settings,
+  metaKey: (id) => ({ PK: 'CONFIG#DUPLICATE_RULES', SK: id }),
+  keys: (rules) => ({ PK: 'CONFIG#DUPLICATE_RULES', SK: rules.id }),
+});
 export const boardColumnRepo = createRepository({ entityType: 'BoardColumn', schema: BoardColumn, metaKey: config('BOARDCOL'), table: () => tables.settings, keys: cfgKeys('BOARDCOL') });
 export const canvasFolderRepo = createRepository({ entityType: 'CanvasFolder', schema: CanvasFolder, metaKey: meta('CANVASFOLDER'), table: () => tables.canvases, keys: (f) => ({ PK: `CANVASFOLDER#${f.id}`, SK: 'META', GSI2PK: 'TYPE#CANVAS_FOLDER', GSI2SK: `${f.rank}#${f.id}` }) });
 export const templateRepo = createRepository({ entityType: 'EmailTemplate', schema: EmailTemplate, metaKey: meta('TEMPLATE'), table: () => tables.emailTemplates, keys: (t) => ({ PK: `TEMPLATE#${t.id}`, SK: 'META', ...byType('TEMPLATE', t.createdAt, t.id) }) });

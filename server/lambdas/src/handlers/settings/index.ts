@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { createRouter, withAuth, NoBody, type Req } from '../../shared/http/router';
-import { channelRepo, fieldOptionRepo, labelRepo, savedFilterRepo, viewPrefRepo, userRepo } from '../../shared/db/repos';
+import { channelRepo, duplicateRuleRepo, fieldOptionRepo, labelRepo, savedFilterRepo, viewPrefRepo, userRepo } from '../../shared/db/repos';
 import { newId, nowIso } from '../../shared/db/util';
 import { badRequest, duplicate, forbidden } from '../../shared/http/errors';
 import { CreateChannelInput, CreateFieldOptionInput, CreateLabelInput, CreateSavedFilterInput, PutViewPreferenceInput, ViewPreference, Channel, FieldOption, Label, SavedFilter } from '../../shared/types/config';
 import { transact, type TxItem } from '../../shared/db/tx';
+import { DUPLICATE_FIELDS, defaultDuplicateRules, validateDuplicateRules } from '../../shared/domain/duplicates';
+import { DuplicateEntityType, DuplicateRuleSet, PutDuplicateRulesInput } from '../../shared/types/duplicate-rules';
 
 const router = createRouter();
 const audit = (req: Req) => { const now = nowIso(); return { id: newId(), createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null }; };
@@ -49,6 +51,32 @@ crud('field-options', fieldOptionRepo, 'CONFIG#FIELDOPT', CreateFieldOptionInput
   const same = (await fieldOptionRepo.all('CONFIG#FIELDOPT')).filter((o) => o.fieldKey === b.fieldKey);
   return FieldOption.parse({ ...audit(req), fieldKey: b.fieldKey, label: b.label, color: b.color ?? '#64748b', order: b.order ?? same.length, isActive: b.isActive ?? true });
 }, byOrder);
+
+const duplicateEntity = (raw?: string) => {
+  const parsed = DuplicateEntityType.safeParse(raw);
+  if (!parsed.success) throw badRequest('entityType must be contact or organization');
+  return parsed.data;
+};
+
+router.get('/duplicate-rules/fields', withAuth('settings:read', NoBody, async (req) => {
+  const entityType = duplicateEntity(req.query.entityType);
+  return { entityType, items: DUPLICATE_FIELDS[entityType] };
+}));
+router.get('/duplicate-rules', withAuth('settings:read', NoBody, async (req) => {
+  const entityType = duplicateEntity(req.query.entityType);
+  return await duplicateRuleRepo.get(entityType) ?? defaultDuplicateRules(entityType);
+}));
+router.put('/duplicate-rules', withAuth('settings:manage', PutDuplicateRulesInput, async (req, body) => {
+  const entityType = duplicateEntity(req.query.entityType);
+  validateDuplicateRules(entityType, body.rules);
+  const existing = await duplicateRuleRepo.get(entityType);
+  const now = nowIso();
+  if (existing) return duplicateRuleRepo.update(entityType, { skipEmptyFields: body.skipEmptyFields, rules: body.rules });
+  return duplicateRuleRepo.create(DuplicateRuleSet.parse({
+    id: entityType, entityType, skipEmptyFields: body.skipEmptyFields, rules: body.rules,
+    createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null,
+  }));
+}));
 
                                                                                         
                                                                               

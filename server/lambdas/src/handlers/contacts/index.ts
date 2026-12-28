@@ -1,15 +1,15 @@
 import { z } from 'zod';
-import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { createRouter, withAuth, NoBody, type Req } from '../../shared/http/router';
-import { orgRepo, contactRepo, leadRepo, dealRepo, searchPk } from '../../shared/db/repos';
-import { doc, tables, tableForEntityKey } from '../../shared/db/client';
+import { orgRepo, contactRepo, leadRepo, dealRepo, activityRepo, noteRepo, fileRepo, threadRepo, duplicateRuleRepo, searchPk } from '../../shared/db/repos';
+import { doc, tables } from '../../shared/db/client';
 import { listChildIds, relDelete, relPut } from '../../shared/db/relations';
 import { eventItem, transact, bump, diffChanges, type TxItem } from '../../shared/db/tx';
 import { newId, nowIso, normalize } from '../../shared/db/util';
 import { pageLimit } from '../../shared/http/list';
 import { resolveFilter } from '../../shared/http/with-saved-filter';
 import { assertCanDelete } from '../../shared/http/permissions';
-import { badRequest, notFound } from '../../shared/http/errors';
+import { badRequest, forbidden, notFound } from '../../shared/http/errors';
 import { CreateContactInput, UpdateContactInput, type Contact } from '../../shared/types/contact';
 import { CreateOrganizationInput, UpdateOrganizationInput, type Organization } from '../../shared/types/organization';
 import { CreateImportInput, ImportJob } from '../../shared/types/import';
@@ -17,6 +17,9 @@ import { createContact, deleteContact, updateContact, cleanPoints } from '../../
 import { createLead } from '../../shared/domain/leads';
 import { Id, Money } from '../../shared/types/primitives';
 import { presignUpload } from '../../shared/services';
+import { defaultDuplicateRules, previewDuplicates } from '../../shared/domain/duplicates';
+import { DuplicateEntityType, PutDuplicateRulesInput, type DuplicateEntityType as DuplicateEntity } from '../../shared/types/duplicate-rules';
+import { validateDuplicateRules } from '../../shared/domain/duplicates';
 
 const router = createRouter();
 const CONTACT_FILTERS = { ownerId: 'ownerId', statusId: 'statusId', labelId: 'labelIds', organizationId: 'organizationId', sourceChannelId: 'sourceChannelId' };
@@ -47,23 +50,28 @@ async function listEntities<T extends { id: string }>(req: Req, cfg: {
 router.get('/contacts', withAuth('contacts:read', NoBody, (req) => listEntities<Contact>(req, { entity: 'CONTACT', repo: contactRepo as never, filters: CONTACT_FILTERS })));
 router.post('/contacts', withAuth('contacts:write', CreateContactInput, (req, body) => createContact(body, req.ctx.userId), { status: 201 }));
 
+async function runDuplicatePreview(entityType: DuplicateEntityType) {
+  const rules = await duplicateRuleRepo.get(entityType) ?? defaultDuplicateRules(entityType);
+  return { rules, ...(await previewDuplicates(entityType, rules)) };
+}
+
 router.get('/contacts/duplicates', withAuth('contacts:read', NoBody, async () => {
-  const groups = new Map<string, Contact[]>();
-  let cursor: string | undefined;
-  let scanned = 0;
-  do {
-    const page = await contactRepo.query({ index: 'GSI2', pk: 'TYPE#CONTACT', limit: 100, cursor });
-    for (const p of page.items) {
-      for (const key of [normalize(p.name), ...(p.linkedinUrl ? [`li:${p.linkedinUrl.toLowerCase().replace(/\/$/, '')}`] : [])]) {
-        groups.set(key, [...(groups.get(key) ?? []), p]);
-      }
-    }
-    scanned += page.items.length; cursor = page.nextCursor;
-  } while (cursor && scanned < 20_000);
-  const seen = new Set<string>();
-  const items = [...groups.values()].filter((g) => g.length > 1).map((g) => [...new Map(g.map((p) => [p.id, p])).values()])
-    .filter((g) => g.length > 1).filter((g) => { const k = g.map((p) => p.id).sort().join(); if (seen.has(k)) return false; seen.add(k); return true; });
-  return { items };
+  const preview = await runDuplicatePreview('contact');
+  return { items: preview.groups.map((group) => group.items), configured: preview.rules.rules.length > 0, scanned: preview.scanned, truncated: preview.truncated };
+}));
+router.get('/contacts/duplicates/preview', withAuth('contacts:read', NoBody, async () => {
+  const preview = await runDuplicatePreview('contact');
+  return { items: preview.groups, configured: preview.rules.rules.length > 0, scanned: preview.scanned, truncated: preview.truncated };
+}));
+router.post('/duplicate-rules/preview', withAuth(null, PutDuplicateRulesInput, async (req, body) => {
+  const parsedType = DuplicateEntityType.safeParse(req.query.entityType);
+  if (!parsedType.success) throw badRequest('entityType must be contact or organization');
+  const entityType: DuplicateEntity = parsedType.data;
+  const readPermission = entityType === 'contact' ? 'contacts:read' : 'organizations:read';
+  if (!req.can('settings:read') || !req.can(readPermission)) throw forbidden();
+  validateDuplicateRules(entityType, body.rules);
+  const preview = await previewDuplicates(entityType, body);
+  return { items: preview.groups, configured: body.rules.length > 0, scanned: preview.scanned, truncated: preview.truncated };
 }));
 
 const MergeInput = z.object({ targetId: Id, sourceId: Id });
@@ -95,34 +103,71 @@ router.post('/contacts/merge', withAuth('contacts:write', MergeInput, async (req
   }
   items.push(eventItem({ entityType: 'contact', entityId: target.id, actorId: req.ctx.userId, type: 'updated', ownerId: target.ownerId, channelId: target.sourceChannelId, meta: { mergedFrom: source.id } }));
   items.push(eventItem({ entityType: 'contact', entityId: source.id, actorId: req.ctx.userId, type: 'deleted', ownerId: source.ownerId, channelId: source.sourceChannelId, meta: { mergedInto: target.id } }));
+  const childKeys = await contactChildKeys(source.id);
+  const childMoves = await Promise.all(childKeys.map((key) => contactChildMove(key, source.id, target.id)));
+  for (const move of childMoves) items.push(...move);
+  if (items.length > 100) throw badRequest('This contact has too many linked records to merge atomically. No records were changed.');
   await transact(items);
-  await repointChildren(source.id, target.id);
   return next;
 }));
 
                                                                                                                          
-async function repointChildren(sourceId: string, targetId: string) {
-  const rows = await doc.send(new QueryCommand({
-    TableName: tables.relationships, IndexName: 'GSI3', KeyConditionExpression: 'GSI3PK = :p', ExpressionAttributeValues: { ':p': `REL#CONTACT#${sourceId}` },
-  }));
-  for (const row of rows.Items ?? []) {
-    const childPk = String(row.GSI3SK);
-    const key = { PK: childPk, SK: 'META' };
-    const prefix = childPk.split('#')[0];
-    const got = await doc.send(new GetCommand({ TableName: tableForEntityKey(childPk), Key: key }));
-    if (!got.Item) continue;
-    const swap = (ids: string[]) => [...new Set(ids.map((i) => (i === sourceId ? targetId : i)))];
-    const sets: Record<string, unknown> = {};
-    if (prefix === 'DEAL') { if (got.Item.contactId === sourceId) sets.contactId = targetId; sets.participantIds = swap((got.Item.participantIds as string[]) ?? []); }
-    else if (prefix === 'LEAD' || prefix === 'ACT') { if (got.Item.contactId === sourceId) sets.contactId = targetId; }
-    else if (got.Item.links) sets.links = { ...(got.Item.links as object), contactIds: swap(((got.Item.links as { contactIds: string[] }).contactIds) ?? []) };
-    const names: Record<string, string> = {}; const values: Record<string, unknown> = {};
-    const expr = Object.entries(sets).map(([k, v], i) => { names[`#k${i}`] = k; values[`:v${i}`] = v; return `#k${i} = :v${i}`; });
-    if (expr.length) await doc.send(new UpdateCommand({ TableName: tableForEntityKey(childPk), Key: key, UpdateExpression: `SET ${expr.join(', ')}`, ExpressionAttributeNames: names, ExpressionAttributeValues: values }));
-    await transact([relDelete(childPk, { type: 'CONTACT', id: sourceId }), relPut(childPk, { type: 'CONTACT', id: targetId })]);
-  }
+async function contactChildKeys(sourceId: string): Promise<string[]> {
+  const keys = new Set<string>();
+  let cursor: Record<string, unknown> | undefined;
+  do {
+    const page = await doc.send(new QueryCommand({
+      TableName: tables.relationships,
+      IndexName: 'GSI3',
+      KeyConditionExpression: 'GSI3PK = :pk',
+      ExpressionAttributeValues: { ':pk': `REL#CONTACT#${sourceId}` },
+      ExclusiveStartKey: cursor,
+    }));
+    for (const row of page.Items ?? []) if (typeof row.GSI3SK === 'string') keys.add(row.GSI3SK);
+    cursor = page.LastEvaluatedKey as Record<string, unknown> | undefined;
+  } while (cursor);
+  return [...keys];
 }
 
+function replaceContactIds(ids: string[], sourceId: string, targetId: string): string[] {
+  return [...new Set(ids.map((id) => id === sourceId ? targetId : id))];
+}
+
+async function contactChildMove(childPk: string, sourceId: string, targetId: string): Promise<TxItem[]> {
+  const [prefix, id] = childPk.split('#');
+  if (!prefix || !id) throw badRequest('A linked record has an invalid relationship key. No records were changed.');
+  let update: TxItem | undefined;
+  if (prefix === 'DEAL') {
+    const deal = await dealRepo.get(id);
+    if (deal && (deal.contactId === sourceId || deal.participantIds.includes(sourceId))) {
+      const contactId = deal.contactId === sourceId ? targetId : deal.contactId;
+      const participantIds = replaceContactIds(deal.participantIds, sourceId, targetId).filter((participantId) => participantId !== contactId);
+      update = dealRepo.buildUpdate(deal, { contactId, participantIds }).item;
+    }
+  } else if (prefix === 'LEAD') {
+    const lead = await leadRepo.get(id);
+    if (lead?.contactId === sourceId) update = leadRepo.buildUpdate(lead, { contactId: targetId }).item;
+  } else if (prefix === 'ACT') {
+    const activity = await activityRepo.get(id);
+    if (activity?.contactId === sourceId) update = activityRepo.buildUpdate(activity, { contactId: targetId }).item;
+  } else if (prefix === 'NOTE') {
+    const note = await noteRepo.get(id);
+    if (note?.links.contactIds.includes(sourceId)) update = noteRepo.buildUpdate(note, { links: { ...note.links, contactIds: replaceContactIds(note.links.contactIds, sourceId, targetId) } }).item;
+  } else if (prefix === 'FILE') {
+    const file = await fileRepo.get(id);
+    if (file?.links.contactIds.includes(sourceId)) update = fileRepo.buildUpdate(file, { links: { ...file.links, contactIds: replaceContactIds(file.links.contactIds, sourceId, targetId) } }).item;
+  } else if (prefix === 'THREAD') {
+    const thread = await threadRepo.get(id);
+    if (thread?.links.contactIds.includes(sourceId)) update = threadRepo.buildUpdate(thread, { links: { ...thread.links, contactIds: replaceContactIds(thread.links.contactIds, sourceId, targetId) } }).item;
+  } else {
+    throw badRequest(`Cannot safely merge a contact linked to ${prefix}. No records were changed.`);
+  }
+  return [
+    ...(update ? [update] : []),
+    relDelete(childPk, { type: 'CONTACT', id: sourceId }),
+    ...(update ? [relPut(childPk, { type: 'CONTACT', id: targetId })] : []),
+  ];
+}
 router.get('/contacts/{id}', withAuth('contacts:read', NoBody, async (req) => {
   const contact = await contactRepo.require(req.params.id!, 'contact');
   const organization = contact.organizationId ? await orgRepo.get(contact.organizationId) : null;
@@ -159,6 +204,14 @@ router.post('/organizations', withAuth('organizations:write', CreateOrganization
   await transact([orgRepo.buildPut(org), eventItem({ entityType: 'organization', entityId: org.id, actorId: req.ctx.userId, type: 'created', ownerId: org.ownerId, meta: { name: org.name } })]);
   return org;
 }, { status: 201 }));
+router.get('/organizations/duplicates', withAuth('organizations:read', NoBody, async () => {
+  const preview = await runDuplicatePreview('organization');
+  return { items: preview.groups.map((group) => group.items), configured: preview.rules.rules.length > 0, scanned: preview.scanned, truncated: preview.truncated };
+}));
+router.get('/organizations/duplicates/preview', withAuth('organizations:read', NoBody, async () => {
+  const preview = await runDuplicatePreview('organization');
+  return { items: preview.groups, configured: preview.rules.rules.length > 0, scanned: preview.scanned, truncated: preview.truncated };
+}));
 router.get('/organizations/{id}', withAuth('organizations:read', NoBody, async (req) => {
   const org = await orgRepo.require(req.params.id!, 'organization');
   const ids = await listChildIds({ type: 'ORG', id: org.id }, 'CONTACT#', { limit: 100 });

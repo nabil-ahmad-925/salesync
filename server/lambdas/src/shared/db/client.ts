@@ -76,7 +76,6 @@ function itemWithTenant(table: string, source: Record<string, unknown>): Record<
     item.GSI6PK = `TENANT#${tenantId}#${source.PK}`;
     item.GSI6SK = source.SK;
   }
-  // PK/SK are repository-level logical keys. DynamoDB stores only pk/sk.
   delete item.PK;
   delete item.SK;
   for (const attr of ['GSI1PK', 'GSI2PK', 'GSI3PK', 'GSI4PK', 'GSI5PK']) {
@@ -93,15 +92,20 @@ function updateWithTenant(table: string, source: Record<string, unknown>): Recor
   const logicalPk = String(key.PK); const logicalSk = String(key.SK);
   const names = { ...((out.ExpressionAttributeNames ?? {}) as Record<string, string>) };
   const values = { ...((out.ExpressionAttributeValues ?? {}) as Record<string, unknown>) };
-  Object.assign(names, { '#tenantGsi6Pk': 'GSI6PK', '#tenantGsi6Sk': 'GSI6SK' });
-  Object.assign(values, { ':tenantGsi6Pk': `TENANT#${tenantId}#${logicalPk}`, ':tenantGsi6Sk': logicalSk });
-  const setClause = '#tenantGsi6Pk = :tenantGsi6Pk, #tenantGsi6Sk = :tenantGsi6Sk';
   let expression = String(out.UpdateExpression ?? '');
-  if (/^SET\s/i.test(expression)) {
-    const nextClause = expression.match(/\s+(?:REMOVE|ADD|DELETE)\s+/i);
-    if (nextClause?.index !== undefined) expression = `${expression.slice(0, nextClause.index)}, ${setClause}${expression.slice(nextClause.index)}`;
-    else expression = `${expression}, ${setClause}`;
-  } else expression = `SET ${setClause} ${expression}`;
+  const removeClause = expression.match(/\bREMOVE\b([\s\S]*?)(?=\b(?:ADD|DELETE)\b|$)/i)?.[1] ?? '';
+  const removed = new Set(Object.entries(names).filter(([alias]) => removeClause.split(/[^#A-Za-z0-9_]+/).includes(alias)).map(([, attr]) => attr));
+  const setClauses: string[] = [];
+  if (!removed.has('GSI6PK')) { names['#tenantGsi6Pk'] = 'GSI6PK'; values[':tenantGsi6Pk'] = `TENANT#${tenantId}#${logicalPk}`; setClauses.push('#tenantGsi6Pk = :tenantGsi6Pk'); }
+  if (!removed.has('GSI6SK')) { names['#tenantGsi6Sk'] = 'GSI6SK'; values[':tenantGsi6Sk'] = logicalSk; setClauses.push('#tenantGsi6Sk = :tenantGsi6Sk'); }
+  if (setClauses.length) {
+    const setClause = setClauses.join(', ');
+    if (/^SET\s/i.test(expression)) {
+      const nextClause = expression.match(/\s+(?:REMOVE|ADD|DELETE)\s+/i);
+      if (nextClause?.index !== undefined) expression = `${expression.slice(0, nextClause.index)}, ${setClause}${expression.slice(nextClause.index)}`;
+      else expression = `${expression}, ${setClause}`;
+    } else expression = `SET ${setClause} ${expression}`;
+  }
   out.UpdateExpression = expression;
   out.ExpressionAttributeNames = names;
   out.ExpressionAttributeValues = values;
@@ -112,8 +116,10 @@ function transformQuery(input: Record<string, unknown>, table: string): void {
   const tenantId = currentTenantId();
   const names = (input.ExpressionAttributeNames ?? {}) as Record<string, string>;
   const values = (input.ExpressionAttributeValues ?? {}) as Record<string, unknown>;
-  input.ExpressionAttributeNames = names;
-  input.ExpressionAttributeValues = values;
+  if (Object.keys(names).length) input.ExpressionAttributeNames = names;
+  else delete input.ExpressionAttributeNames;
+  if (Object.keys(values).length) input.ExpressionAttributeValues = values;
+  else delete input.ExpressionAttributeValues;
   if (input.IndexName) {
     const idx = String(input.IndexName);
     const pkAlias = Object.entries(names).find(([, attr]) => attr === `${idx}PK`)?.[0] ?? `${idx}PK`;
@@ -235,8 +241,6 @@ function transform(input: Record<string, unknown>): Record<string, unknown> {
     }
     out.ExclusiveStartKey = exclusiveStartKey;
   }
-  // Rewrite any expression-level primary-key names and aliases to the physical
-  // lowercase attributes. GSI names such as GSI1PK are deliberately untouched.
   const rewritePrimaryKeyExpressions = (target: Record<string, unknown>, fields: string[]) => {
     const names = target.ExpressionAttributeNames as Record<string, string> | undefined;
     if (names) for (const [alias, attr] of Object.entries(names)) {
