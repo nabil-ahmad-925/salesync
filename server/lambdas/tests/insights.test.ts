@@ -41,9 +41,6 @@ describe('pipeline filtering', () => {
 
     const li = (await call(insights, admin, 'GET', '/insights/overview', undefined, { pipelineId: linkedin.id })).body;
     const uw = (await call(insights, admin, 'GET', '/insights/overview', undefined, { pipelineId: upwork.id })).body;
-    // A LinkedIn-pipeline filter must only ever show LinkedIn-pipeline deals, never the Upwork
-    // deal, even though Upwork has no defaultChannelId (so the old bug's fallback was 'ALL',
-    // which would have let the Upwork deal leak into every pipeline filter, including LinkedIn's).
     expect(li.totals.dealsCreated).toBe(1);
     expect(li.totals.dealsWon).toBe(1);
     expect(li.totals.wonValue).toBe(100);
@@ -68,10 +65,7 @@ describe('pipeline filtering', () => {
   it('scopes meetings_booked by pipeline only when the meeting is linked to a deal in that pipeline', async () => {
     const contact = (await call(contacts, admin, 'POST', '/contacts', { firstName: 'Meeting', lastName: 'Contact' })).body;
     const liDeal = (await call(deals, admin, 'POST', '/deals', { title: 'LI meeting deal', pipelineId: linkedin.id, stageId: stagesOf(linkedin)[0]!.id, contactId: contact.id })).body;
-    // meetings_booked is counted on the booking date (today, when the event is written), not the
-    // meeting's own future dueDate, so the overview is read for today's window.
     await call(activities, admin, 'POST', '/activities', { type: 'meeting', subject: 'Discovery call', dueDate: '2026-06-01', dealId: liDeal.id, contactId: contact.id });
-    // A meeting with no deal link carries no pipelineId and must not count toward any pipeline filter.
     await call(activities, admin, 'POST', '/activities', { type: 'meeting', subject: 'Unlinked call', dueDate: '2026-06-01', contactId: contact.id });
     for (const e of await allEventsSorted()) await apply(e);
 
@@ -210,8 +204,6 @@ describe('metric semantics', () => {
     for (const e of await allEventsSorted()) await apply(e);
     const reachedWindow = (await call(insights, admin, 'GET', '/insights/overview', undefined, { from: '2020-01-01', to: '2020-01-01' })).body;
     const leadWindow = (await call(insights, admin, 'GET', '/insights/overview', undefined, { from: new Date(lead.createdAt).toISOString().slice(0, 10), to: new Date(lead.createdAt).toISOString().slice(0, 10) })).body;
-    // Both windows show period totals for their own stage; the funnel does not track this one
-    // contact across stages or claim a cohort conversion rate between them.
     expect(reachedWindow.totals.reached).toBeGreaterThanOrEqual(1);
     expect(leadWindow.totals.leadsCreated).toBeGreaterThanOrEqual(1);
   });
@@ -225,11 +217,9 @@ describe('metric semantics', () => {
     for (const e of await allEventsSorted()) await apply(e);
     const byChannel = (await call(insights, admin, 'GET', '/insights/overview', undefined, { channelId: ch2 })).body;
     const byOwner = (await call(insights, admin, 'GET', '/insights/overview', undefined, { ownerId: rep.user.id })).body;
-    // Filtered by the new channel: only contact b's outreach counts, not a's (a different channel).
     expect(byChannel.totals.reached).toBe(1);
     expect(byChannel.perChannel.map((row: { channel: { id: string } }) => row.channel.id)).toEqual([ch2]);
     expect(byChannel.perChannel[0].reached).toBe(1);
-    // Filtered by rep as owner: only contact b's outreach counts (its owner is rep).
     expect(byOwner.totals.reached).toBeGreaterThanOrEqual(1);
   });
 });

@@ -16,8 +16,6 @@ type Series = Record<string, { count: number; valueSum: number }>;
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 function* eachDay(from: string, to: string) { for (let d = from; d <= to; d = addDays(d, 1)) yield d; }
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-// Date.parse accepts out-of-range calendar dates (e.g. 2026-02-30) by rolling them into the
-// next month, so a regex match alone is not enough: reformatting the parsed date must round-trip.
 function isValidCalendarDate(s: string): boolean {
   if (!DATE_RE.test(s)) return false;
   const ms = Date.parse(`${s}T00:00:00Z`);
@@ -25,9 +23,6 @@ function isValidCalendarDate(s: string): boolean {
   return new Date(ms).toISOString().slice(0, 10) === s;
 }
 
-// Non-pipeline-scoped metrics (reached, replies, leads_created) have no pipelineId on their
-// events, so a pipeline filter never narrows them: querying with pipeline fixed at ALL returns
-// the unfiltered total for those metrics specifically, which read() below does.
 async function series(metric: StatMetric, channelId: string, ownerId: string, pipelineId: string, from: string, to: string): Promise<Series> {
   const pk = PIPELINE_SCOPED_METRICS.has(metric) ? pipelineId : 'ALL';
   const res = await doc.send(new QueryCommand({
@@ -38,7 +33,6 @@ async function series(metric: StatMetric, channelId: string, ownerId: string, pi
 }
 const total = (s: Series) => Object.values(s).reduce((a, d) => ({ count: a.count + d.count, valueSum: a.valueSum + d.valueSum }), { count: 0, valueSum: 0 });
 const rate = (replies: number, reached: number) => (reached ? Math.round((replies / reached) * 1000) / 10 : 0);
-
 
 router.get('/insights/overview', withAuth('insights:read', NoBody, async (req) => {
   const to = req.query.to ?? today();
@@ -57,7 +51,6 @@ router.get('/insights/overview', withAuth('insights:read', NoBody, async (req) =
   const read = (m: StatMetric, from_ = from, to_ = to) => series(m, channelId, ownerId, pipelineId, from_, to_);
   const main = Object.fromEntries(await Promise.all(METRICS.map(async (m) => [m, await read(m)] as const))) as Record<StatMetric, Series>;
   const totals = Object.fromEntries(METRICS.map((m) => [m, total(main[m])])) as Record<StatMetric, { count: number; valueSum: number }>;
-
 
   const t = today();
   const [m7, m30] = await Promise.all([read('meetings_booked', addDays(t, -6), t), read('meetings_booked', addDays(t, -29), t)]);
@@ -81,9 +74,6 @@ router.get('/insights/overview', withAuth('insights:read', NoBody, async (req) =
       wonValue: totals.won_value.valueSum, meetingsBooked: totals.meetings_booked.count,
       meetingsLast7Days: total(m7).count, meetingsLast30Days: total(m30).count,
     },
-    // Each stage is this period's independent total for that event type, not a per-visitor
-    // conversion funnel: a contact reached last month and converted this month is counted in
-    // both periods' totals, and nothing here tracks the same person across stages.
     funnel: [
       { stage: 'Reached', count: totals.reached.count }, { stage: 'Replies', count: totals.replies.count }, { stage: 'Leads', count: totals.leads_created.count },
       { stage: 'Meetings', count: totals.meetings_booked.count }, { stage: 'Deals won', count: totals.deals_won.count },

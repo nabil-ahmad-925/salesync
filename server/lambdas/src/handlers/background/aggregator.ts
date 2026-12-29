@@ -13,12 +13,6 @@ const WEEK = 7 * 86_400;
                                                                                                   
                                                                                         
    
-// DEDUP is always TransactItems[0]: a condition failure there, and only there, means this
-// event/metric pair was already applied (replayed stream record or duplicate delivery), which
-// is expected and must stay idempotent. Any other cancellation reason (a genuine condition
-// failure on one of the counter updates, a throttling reason, etc.) is a real failure: it must
-// be thrown so the stream event source sees a batch item failure and retries instead of the
-// counts being silently dropped.
 export function isExpectedDedupCancellation(err: TransactionCanceledException): boolean {
   const reasons = err.CancellationReasons ?? [];
   return reasons[0]?.Code === 'ConditionalCheckFailed' && reasons.slice(1).every((r) => !r.Code || r.Code === 'None');

@@ -40,7 +40,6 @@ describe('stats mapping', () => {
   it('updates four counters when channel and owner are known, and only the totals otherwise; reached has no pipeline dimension', () => {
     expect(statKeys('reached', 'c1', 'o1').sort()).toEqual(['reached#ALL#ALL#ALL', 'reached#ALL#o1#ALL', 'reached#c1#ALL#ALL', 'reached#c1#o1#ALL']);
     expect(statKeys('reached', null, null)).toEqual(['reached#ALL#ALL#ALL']);
-    // reached is not pipeline-scoped, so a pipelineId is ignored and every combo still falls back to ALL.
     expect(statKeys('reached', 'c1', 'o1', 'p1').sort()).toEqual(['reached#ALL#ALL#ALL', 'reached#ALL#o1#ALL', 'reached#c1#ALL#ALL', 'reached#c1#o1#ALL']);
   });
   it('splits the eight counters by pipeline too for a pipeline-scoped metric like deals_created', () => {
