@@ -66,7 +66,7 @@ function Editor({ id }: { id: string }) {
       for (const n of r.nodes) versions.current.set(n.id, n.version);
       setStatus(dirtyNodes.current.size || dirtyEdges.current.size || delNodes.current.size ? 'unsaved' : 'saved');
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) { setError(new Error('Someone else changed this canvas. Your last edit was not saved; the latest version has been loaded.')); await load(); }
+      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) { setError(new Error('Someone else changed this canvas. Your last edit was not saved; the latest version has been loaded.')); await load(); }
       else { setError(e); for (const n of upsertNodes) dirtyNodes.current.add(n.id); for (const x of upsertEdges) dirtyEdges.current.add(x.id); body.deleteNodeIds.forEach((x) => delNodes.current.add(x)); body.deleteEdgeIds.forEach((x) => delEdges.current.add(x)); setStatus('unsaved'); }
     }
   }, [id, load]);

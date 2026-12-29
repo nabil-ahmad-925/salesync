@@ -28,6 +28,8 @@ export class EventsStack extends cdk.Stack {
                                                                                                                   
     new events.Rule(this, 'MailSync', { schedule: events.Schedule.rate(cdk.Duration.minutes(2)), targets: [new targets.LambdaFunction(functions.mailSync, { retryAttempts: 0 })] });
     new events.Rule(this, 'CalendarSync', { schedule: events.Schedule.rate(cdk.Duration.minutes(5)), targets: [new targets.LambdaFunction(functions.calendarSync, { retryAttempts: 0 })] });
+    // Bounded purge of the nodes/edges of soft-deleted canvases (work queue: CANVAS#CLEANUP marker items).
+    new events.Rule(this, 'CanvasCleanup', { schedule: events.Schedule.rate(cdk.Duration.minutes(10)), targets: [new targets.LambdaFunction(functions.canvasCleanup, { retryAttempts: 0 })] });
 
                                                                                                                          
     (functions.aggregator as lambda.Function).addEventSource(new sources.DynamoEventSource(props.eventsTable as dynamodb.Table, {
