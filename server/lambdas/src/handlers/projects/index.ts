@@ -1,25 +1,46 @@
 import { createRouter, withAuth, NoBody } from '../../shared/http/router';
-import { boardColumnRepo, projectCommentRepo, projectRepo } from '../../shared/db/repos';
-import { eventItem, transact } from '../../shared/db/tx';
-import { newId, nowIso } from '../../shared/db/util';
+import { ARCHIVED_PK, boardColumnRepo, projectColumnPk, projectCommentRepo, projectRepo, searchPk } from '../../shared/db/repos';
+import { eventItem, diffChanges } from '../../shared/db/tx';
+import { newId, nowIso, normalize } from '../../shared/db/util';
 import { rankBetween } from '../../shared/db/rank';
 import { pagedQuery } from '../../shared/db/repository';
 import { tables } from '../../shared/db/client';
 import { pageLimit } from '../../shared/http/list';
 import { badRequest, conflict, forbidden, notFound } from '../../shared/http/errors';
 import {
-  BoardColumn, CreateColumnInput, CreateProjectCommentInput, CreateProjectInput, MoveProjectInput, PortfolioProject, ProjectComment, UpdateColumnInput,
+  ArchiveProjectInput, UnarchiveProjectInput, BoardColumn, CreateColumnInput, CreateProjectCommentInput, CreateProjectInput, MoveProjectInput, PortfolioProject, ProjectComment, UpdateColumnInput,
   UpdateProjectInput, type CredentialEntry,
 } from '../../shared/types/project-board';
 import { decryptSecret, encryptSecret } from '../../shared/services';
 import { z } from 'zod';
+import { appendRank, assertDateRange, assertDealsExist, computeProgress, PROJECT_LIVE, rankBefore, requireColumn, requireLiveProject, transactRetrying as transact } from '../../shared/domain/projects';
+import { createTask, deleteProject, deleteTask, getTask, listTasks, updateTask } from '../../shared/domain/project-tasks';
+import { CreateProjectTaskInput, SetTaskDoneInput, UpdateProjectTaskInput } from '../../shared/types/project-task';
+import { CalendarDate } from '../../shared/types/project-board';
+import { Id } from '../../shared/types/primitives';
 
 const router = createRouter();
+const LIVE = { expr: PROJECT_LIVE.expr, values: PROJECT_LIVE.values };
 
-                                          
+
 const toPublic = (p: PortfolioProject) => ({ ...p, credentials: p.credentials.map(({ secretCipher: _s, ...c }) => { void _s; return c; }) });
 const columnsSorted = async () => (await boardColumnRepo.all('CONFIG#BOARDCOL')).sort((a, b) => a.rank.localeCompare(b.rank));
-const cards = (columnId: string, cursor?: string) => projectRepo.query({ index: 'GSI4', pk: `PROJECT#COL#${columnId}`, limit: 100, cursor });
+
+const notDeleting = (p: PortfolioProject) => !p.deleteStartedAt;
+const cardsPage = (columnId: string, limit: number, cursor?: string, includeDeleting = false) =>
+  projectRepo.query({ index: 'GSI4', pk: projectColumnPk(columnId), limit, cursor, ...(includeDeleting ? {} : { filter: notDeleting }) });
+
+const BOARD = { id: 'default', name: 'Projects' };
+type Column = { id: string; name: string; color: string };
+const present = (p: PortfolioProject, cols: Map<string, Column>) => {
+  const c = cols.get(p.columnId);
+  return { ...toPublic(p), progress: computeProgress(p), board: BOARD, phase: c ? { id: c.id, name: c.name, color: c.color } : null };
+};
+async function presentAll(ps: PortfolioProject[]) {
+  const cols = new Map((await columnsSorted()).map((c) => [c.id, c]));
+  return ps.map((p) => present(p, cols));
+}
+const PROJECT_EVENT_FIELDS = ['title', 'summary', 'clientName', 'liveUrl', 'repoUrl', 'completedOn', 'techStack', 'tags', 'startDate', 'endDate', 'linkedDealIds', 'progressSource', 'memberIds', 'coverFileId'] as const;
 
 async function buildCredentials(input: { id?: string; label: string; username: string | null; notes: string | null; secret?: string }[] | undefined, existing: CredentialEntry[] = []): Promise<CredentialEntry[]> {
   const byId = new Map(existing.map((c) => [c.id, c]));
@@ -31,9 +52,20 @@ async function buildCredentials(input: { id?: string; label: string; username: s
 }
 const withIds = <T extends { id?: string }>(xs: T[] | undefined) => (xs ?? []).map((x) => ({ ...x, id: x.id ?? newId() })) as (Omit<T, 'id'> & { id: string })[];
 
-router.get('/project-board', withAuth('projects:read', NoBody, async () => {
-  const columns = await columnsSorted();
-  return { columns: await Promise.all(columns.map(async (c) => ({ ...c, cards: (await cards(c.id)).items.map(toPublic) }))) };
+router.get('/project-board', withAuth('projects:read', NoBody, async (req) => {
+  const limit = pageLimit(req.query, 25);
+  const only = req.query.columnId;
+  const columns = (await columnsSorted()).filter((c) => !only || c.id === only);
+  return { columns: await Promise.all(columns.map(async (c) => {
+    const page = await cardsPage(c.id, limit);
+    const cols = new Map([[c.id, c]]);
+    return { ...c, cards: page.items.map((p) => present(p, cols)), nextCursor: page.nextCursor ?? null };
+  })) };
+}));
+router.get('/project-columns/{id}/projects', withAuth('projects:read', NoBody, async (req) => {
+  const col = await requireColumn(req.params.id!);
+  const page = await cardsPage(col.id, pageLimit(req.query, 25), req.query.cursor);
+  return { items: page.items.map((p) => present(p, new Map([[col.id, col]]))), nextCursor: page.nextCursor ?? null };
 }));
 
 router.post('/project-columns', withAuth('projects:write', CreateColumnInput, async (req, body) => {
@@ -50,78 +82,150 @@ router.patch('/project-columns/{id}', withAuth('projects:write', UpdateColumnInp
 }));
 router.delete('/project-columns/{id}', withAuth('projects:delete', NoBody, async (req) => {
   const col = await boardColumnRepo.require(req.params.id!, 'column');
-  if ((await cards(col.id)).items.length) throw conflict('Move or delete the cards in this column first');
+  if ((await cardsPage(col.id, 1, undefined, true)).items.length) throw conflict('Move or delete the cards in this column first');
   await transact([boardColumnRepo.buildSoftDelete(col)]);
   return { ok: true };
 }));
 
+async function listProjects(req: { query: Record<string, string> }, archived: boolean) {
+  const limit = pageLimit(req.query);
+  const { cursor, q, columnId, dealId, tag } = req.query;
+  const match = (p: PortfolioProject) => notDeleting(p) && p.isArchived === archived && (!dealId || p.linkedDealIds.includes(dealId)) && (!tag || p.tags.includes(tag)) && (!columnId || p.columnId === columnId);
+  let page;
+  if (q && q.trim().length >= 2) page = await projectRepo.query({ index: 'GSI5', pk: searchPk('PROJECT', q), skBegins: normalize(q), limit, cursor, filter: match });
+  else if (archived) page = await projectRepo.query({ index: 'GSI4', pk: ARCHIVED_PK, forward: false, limit, cursor, filter: match });
+  else if (columnId) page = await projectRepo.query({ index: 'GSI4', pk: projectColumnPk(columnId), limit, cursor, filter: match });
+  else page = await projectRepo.query({ index: 'GSI2', pk: 'TYPE#PROJECT', forward: false, limit, cursor, filter: match });
+  return { items: await presentAll(page.items), nextCursor: page.nextCursor ?? null };
+}
+router.get('/projects', withAuth('projects:read', NoBody, (req) => listProjects(req, false)));
+
+router.get('/projects/archived', withAuth('projects:read', NoBody, (req) => listProjects(req, true)));
+
 router.post('/projects', withAuth('projects:write', CreateProjectInput, async (req, body) => {
-  await boardColumnRepo.require(body.columnId, 'column');
+  await requireColumn(body.columnId);
   if (body.credentials?.length && !req.can('projects:credentials')) throw forbidden('You cannot store credentials');
-  const last = (await cards(body.columnId)).items.at(-1);
+  assertDateRange(body.startDate, body.endDate);
+  await assertDealsExist(body.linkedDealIds);
+  const rank = await appendRank(body.columnId);
   const now = nowIso();
   const project = PortfolioProject.parse({
-    id: newId(), columnId: body.columnId, rank: rankBetween(last?.rank ?? null, null), title: body.title, summary: body.summary ?? '', descriptionHtml: body.descriptionHtml ?? '',
+    id: newId(), columnId: body.columnId, rank, title: body.title, summary: body.summary ?? '', descriptionHtml: body.descriptionHtml ?? '',
     clientName: body.clientName ?? null, liveUrl: body.liveUrl ?? null, repoUrl: body.repoUrl ?? null, completedOn: body.completedOn ?? null,
     techStack: body.techStack ?? [], tags: body.tags ?? [], looms: withIds(body.looms), links: withIds(body.links), credentials: await buildCredentials(body.credentials),
     checklist: withIds(body.checklist), attachmentFileIds: body.attachmentFileIds ?? [], coverFileId: body.coverFileId ?? null, memberIds: body.memberIds ?? [],
+    startDate: body.startDate ?? null, endDate: body.endDate ?? null, linkedDealIds: [...new Set(body.linkedDealIds ?? [])], progressSource: body.progressSource ?? 'tasks',
+    taskCount: 0, doneTaskCount: 0, archivedAt: null,
     isArchived: false, version: 0, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null,
   });
   await transact([projectRepo.buildPut(project), eventItem({ entityType: 'project', entityId: project.id, actorId: req.ctx.userId, type: 'created', meta: { title: project.title } })]);
-  return toPublic(project);
+  return (await presentAll([project]))[0];
 }, { status: 201 }));
 
-router.get('/projects/{id}', withAuth('projects:read', NoBody, async (req) => toPublic(await projectRepo.require(req.params.id!, 'project'))));
+router.get('/projects/{id}', withAuth('projects:read', NoBody, async (req) => (await presentAll([await requireLiveProject(req.params.id!)]))[0]));
 
 router.patch('/projects/{id}', withAuth('projects:write', UpdateProjectInput, async (req, body) => {
-  const existing = await projectRepo.require(req.params.id!, 'project');
+  const existing = await requireLiveProject(req.params.id!);
   const { version, credentials, looms, links, checklist, ...rest } = body;
   const patch: Record<string, unknown> = { ...rest };
   if (looms) patch.looms = withIds(looms);
   if (links) patch.links = withIds(links);
   if (checklist) patch.checklist = withIds(checklist);
+  if (rest.linkedDealIds) { patch.linkedDealIds = [...new Set(rest.linkedDealIds)]; await assertDealsExist(rest.linkedDealIds); }
+  assertDateRange(rest.startDate !== undefined ? rest.startDate : existing.startDate, rest.endDate !== undefined ? rest.endDate : existing.endDate);
   if (credentials) {
     if (!req.can('projects:credentials')) throw forbidden('You cannot change credentials');
     patch.credentials = await buildCredentials(credentials, existing.credentials);
   }
-  const { item, next } = projectRepo.buildUpdate(existing, patch, { expectedVersion: version });
-  await transact([item]);
-  return toPublic(next);
+  const { item, next } = projectRepo.buildUpdate(existing, patch, { expectedVersion: version, condition: LIVE });
+  const changes = diffChanges(existing, next, PROJECT_EVENT_FIELDS);
+  await transact([item, ...(changes.length ? [eventItem({ entityType: 'project', entityId: existing.id, actorId: req.ctx.userId, type: 'updated', changes })] : [])]);
+  return (await presentAll([next]))[0];
 }));
 
 router.delete('/projects/{id}', withAuth('projects:delete', NoBody, async (req) => {
-  const p = await projectRepo.require(req.params.id!, 'project');
-  await transact([projectRepo.buildSoftDelete(p), eventItem({ entityType: 'project', entityId: p.id, actorId: req.ctx.userId, type: 'deleted', meta: { title: p.title } })]);
+
+  await deleteProject(await projectRepo.require(req.params.id!, 'project'), req.ctx.userId);
   return { ok: true };
 }));
 
-                                                                                         
+
 router.post('/projects/{id}/move', withAuth('projects:write', MoveProjectInput, async (req, body) => {
-  const p = await projectRepo.require(req.params.id!, 'project');
-  await boardColumnRepo.require(body.columnId, 'column');
-  const siblings = (await cards(body.columnId)).items.filter((c) => c.id !== p.id);
-  const idx = body.beforeId ? siblings.findIndex((c) => c.id === body.beforeId) : -1;
-  if (body.beforeId && idx < 0) throw badRequest('beforeId is not in that column');
-  const rank = idx >= 0 ? rankBetween(siblings[idx - 1]?.rank ?? null, siblings[idx]!.rank) : rankBetween(siblings.at(-1)?.rank ?? null, null);
-  const { item, next } = projectRepo.buildUpdate(p, { columnId: body.columnId, rank }, { expectedVersion: body.version });
-  await transact([item]);
-  return toPublic(next);
+  const p = await requireLiveProject(req.params.id!);
+  if (p.isArchived) throw conflict('Unarchive the project before moving it');
+  await requireColumn(body.columnId);
+  const rank = body.beforeId ? await rankBefore(body.columnId, body.beforeId, p.id) : await appendRank(body.columnId, p.id);
+  const { item, next } = projectRepo.buildUpdate(p, { columnId: body.columnId, rank }, { expectedVersion: body.version, condition: LIVE });
+  await transact([item, eventItem({ entityType: 'project', entityId: p.id, actorId: req.ctx.userId, type: 'moved',
+    changes: p.columnId === body.columnId ? [] : [{ field: 'columnId', from: p.columnId, to: body.columnId }], meta: { fromColumnId: p.columnId, toColumnId: body.columnId, beforeId: body.beforeId ?? null } })]);
+  return (await presentAll([next]))[0];
 }));
 
-router.get('/projects/{id}/comments', withAuth('projects:read', NoBody, async (req) =>
-  pagedQuery({ pk: `PROJECT#${req.params.id}`, skBegins: 'COMMENT#', limit: pageLimit(req.query), cursor: req.query.cursor }, (r) => ProjectComment.parse(r), tables.projects)));
+router.post('/projects/{id}/archive', withAuth('projects:write', ArchiveProjectInput, async (req, body) => {
+  const p = await requireLiveProject(req.params.id!);
+  if (p.isArchived) return (await presentAll([p]))[0];
+  const { item, next } = projectRepo.buildUpdate(p, { isArchived: true, archivedAt: nowIso() }, { expectedVersion: body.version, condition: LIVE });
+  await transact([item, eventItem({ entityType: 'project', entityId: p.id, actorId: req.ctx.userId, type: 'archived', changes: [{ field: 'isArchived', from: false, to: true }], meta: { title: p.title } })]);
+  return (await presentAll([next]))[0];
+}));
+router.post('/projects/{id}/unarchive', withAuth('projects:write', UnarchiveProjectInput, async (req, body) => {
+  const p = await requireLiveProject(req.params.id!);
+  if (!p.isArchived) return (await presentAll([p]))[0];
+  const columnId = body.columnId ?? p.columnId;
+  if (!(await boardColumnRepo.get(columnId))) {
+    if (body.columnId) throw notFound('column');
+    throw conflict('The original column no longer exists; pass a columnId to restore the project into');
+  }
+  const rank = await appendRank(columnId, p.id);
+  const { item, next } = projectRepo.buildUpdate(p, { isArchived: false, archivedAt: null, columnId, rank }, { expectedVersion: body.version, condition: LIVE });
+  await transact([item, eventItem({ entityType: 'project', entityId: p.id, actorId: req.ctx.userId, type: 'unarchived', changes: [{ field: 'isArchived', from: true, to: false }], meta: { title: p.title, columnId } })]);
+  return (await presentAll([next]))[0];
+}));
+
+router.get('/projects/{id}/comments', withAuth('projects:read', NoBody, async (req) => {
+  await requireLiveProject(req.params.id!);
+  return pagedQuery({ pk: `PROJECT#${req.params.id}`, skBegins: 'COMMENT#', limit: pageLimit(req.query), cursor: req.query.cursor }, (r) => ProjectComment.parse(r), tables.projects);
+}));
 router.post('/projects/{id}/comments', withAuth('projects:write', CreateProjectCommentInput, async (req, body) => {
-  await projectRepo.require(req.params.id!, 'project');
+  await requireLiveProject(req.params.id!);
   return projectCommentRepo.create({ id: newId(), projectId: req.params.id!, authorId: req.ctx.userId, content: body.content, createdAt: nowIso() });
 }, { status: 201 }));
 
-                                                                                                                 
+
 router.post('/projects/{id}/credentials/{credId}/reveal', withAuth('projects:credentials', z.unknown(), async (req) => {
-  const p = await projectRepo.require(req.params.id!, 'project');
+  const p = await requireLiveProject(req.params.id!);
   const cred = p.credentials.find((c) => c.id === req.params.credId);
   if (!cred) throw notFound('credential');
   await transact([eventItem({ entityType: 'project', entityId: p.id, actorId: req.ctx.userId, type: 'credential_revealed', meta: { credentialId: cred.id, label: cred.label } })]);
   return { id: cred.id, label: cred.label, username: cred.username, secret: await decryptSecret(cred.secretCipher) };
+}));
+
+
+const TaskQuery = z.object({
+  status: z.enum(['open', 'done', 'all']).default('open'), priority: z.enum(['low', 'medium', 'high']).optional(),
+  assigneeId: Id.optional(), projectId: Id.optional(), phaseId: Id.optional(), dueFrom: CalendarDate.optional(), dueTo: CalendarDate.optional(),
+});
+router.get('/project-tasks', withAuth('projects:read', NoBody, async (req) => {
+  const q = { ...req.query }; if (q.assigneeId === 'me') q.assigneeId = req.ctx.userId;
+  const parsed = TaskQuery.safeParse(q);
+  if (!parsed.success) throw badRequest(`Invalid filter: ${parsed.error.issues.map((i) => i.path.join('.')).join(', ')}`);
+  const f = parsed.data;
+  if (f.dueFrom && f.dueTo && f.dueFrom > f.dueTo) throw badRequest('dueFrom must not be after dueTo');
+  if (f.projectId && (await requireLiveProject(f.projectId)).isArchived) throw conflict('Project is archived; unarchive it to access its tasks');
+  const page = await listTasks(f, pageLimit(req.query), req.query.cursor);
+  return { items: page.items, nextCursor: page.nextCursor ?? null };
+}));
+router.post('/project-tasks', withAuth('projects:write', CreateProjectTaskInput, (req, body) => createTask(body, req.ctx.userId), { status: 201 }));
+router.get('/project-tasks/{id}', withAuth('projects:read', NoBody, (req) => getTask(req.params.id!)));
+router.patch('/project-tasks/{id}', withAuth('projects:write', UpdateProjectTaskInput, async (req, body) => updateTask(await getTask(req.params.id!), body, req.ctx.userId)));
+router.delete('/project-tasks/{id}', withAuth('projects:delete', NoBody, async (req) => { await deleteTask(await getTask(req.params.id!), req.ctx.userId); return { ok: true }; }));
+router.post('/project-tasks/{id}/done', withAuth('projects:write', SetTaskDoneInput, async (req, body) => {
+  const t = await getTask(req.params.id!);
+  return t.done ? t : updateTask(t, { done: true, version: body.version }, req.ctx.userId);
+}));
+router.post('/project-tasks/{id}/undone', withAuth('projects:write', SetTaskDoneInput, async (req, body) => {
+  const t = await getTask(req.params.id!);
+  return !t.done ? t : updateTask(t, { done: false, version: body.version }, req.ctx.userId);
 }));
 
 export const handler = router.handle;
