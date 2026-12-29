@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-export const Id = z.string().length(26);        
+// Cognito sub: the full 36-character ID Cognito gives each user. It is stored exactly as Cognito returns it.
+export const CognitoSub = z.guid();
+// Records we create use 26-character ULIDs; fields that point to a user (createdBy, ownerId, ...) hold the Cognito sub.
+export const Id = z.union([z.string().length(26), CognitoSub]);        
 export const IsoTimestamp = z.string().datetime();
 export const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const Money = z.object({ amount: z.number().finite(), currency: z.string().length(3) });

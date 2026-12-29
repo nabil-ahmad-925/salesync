@@ -5,7 +5,7 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "synth": "cdk synth",
-    "deploy": "cdk deploy --all --require-approval never",
+    "deploy": "cdk deploy --all --require-approval never --profile salesync",
     "typecheck": "tsc --noEmit"
   },
   "keywords": [],

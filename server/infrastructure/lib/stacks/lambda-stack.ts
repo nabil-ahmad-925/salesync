@@ -76,6 +76,7 @@ export class LambdaStack extends cdk.Stack {
                                                                     
     this.authorizerFunction = make('Authorizer', 'authorizer/index.ts', { memory: 256, timeout: 10 });
     tables.settings.grantReadData(this.authorizerFunction);
+    tables.users.grantReadData(this.authorizerFunction); // the authorizer looks up the signed-in user here
 
     const modules = {} as Record<ModuleName, nodejs.NodejsFunction>;
     for (const name of MODULE_NAMES) {
