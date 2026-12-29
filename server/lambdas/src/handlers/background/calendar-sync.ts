@@ -1,8 +1,9 @@
 import { activityRepo, calendarAccountRepo, userRepo } from '../../shared/db/repos';
 import { nowIso } from '../../shared/db/util';
 import { calendarProviderFor } from '../../shared/integrations';
-import { activityIdForExternal, toLocalParts } from '../../shared/domain/calendar-sync';
+import { activityIdForExternal, pushToCalendar, repairPendingLookup, runAccountSwitch, toLocalParts } from '../../shared/domain/calendar-sync';
 import { runWithTenant } from '../../shared/db/tenant-context';
+import type { Activity } from '../../shared/types/activity';
 
                                                                                                                              
 export const handler = async (): Promise<{ accounts: number; updated: number; failed: number }> => {
@@ -26,9 +27,29 @@ export const handler = async (): Promise<{ accounts: number; updated: number; fa
       }
       for (const externalId of changes.deletedIds) {
         const id = await activityIdForExternal(account.id, externalId);
-        if (id) await activityRepo.update(id, { externalEventId: null }).catch(() => undefined);                                                   
+        if (id) await activityRepo.update(id, { externalEventId: null, calendarEventRemoved: true }).catch(() => undefined);
       }
       await calendarAccountRepo.update(account.id, { syncToken: changes.nextSyncToken ?? account.syncToken, lastSyncAt: nowIso(), status: 'connected', statusMessage: null });
+      const { items: pending } = await activityRepo.query({ index: 'GSI1', pk: `OWNER#${account.ownerId}#ACT`, limit: 50, filter: (a: Activity) => !!a.calendarSyncPending && (a.calendarAccountId === account.id || a.pendingOldCalendarAccountId === account.id) });
+      for (const activity of pending) {
+        try {
+          if (activity.calendarSyncAction === 'delete_old' || activity.calendarSyncAction === 'create_new') {
+            await runAccountSwitch(activity, activity.pendingOldCalendarAccountId, activity.pendingOldExternalEventId);
+            updated++;
+            continue;
+          }
+          if (activity.calendarSyncAction === 'repair_lookup') {
+            await repairPendingLookup(activity);
+            updated++;
+            continue;
+          }
+          const pushed = await pushToCalendar(activity);
+          if (pushed) { await activityRepo.update(activity.id, { externalEventId: pushed.externalEventId, videoLink: activity.videoLink ?? pushed.videoLink, calendarSyncPending: false, calendarSyncError: null, calendarEventRemoved: false }); updated++; }
+        } catch (e) {
+          console.error('calendar push retry failed', activity.id, e);
+          await activityRepo.update(activity.id, { calendarSyncError: String((e as Error).message).slice(0, 300) }).catch(() => undefined);
+        }
+      }
     } catch (err) {
       failed++;
       console.error('calendar sync failed', account.id, err);

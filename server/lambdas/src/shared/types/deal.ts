@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { Id, IsoTimestamp, IsoDate, Money, Audit, SourceOrigin, count } from './primitives';
-import { DealProduct } from './product';
 
 export const DealStatus = z.enum(['open', 'won', 'lost']);
 
@@ -28,7 +27,6 @@ export const Deal = z.object({
   sourceOrigin: SourceOrigin,
   sourceChannelId: Id.nullable(),
   sourceChannelRef: z.string().nullable(),
-  products: z.array(DealProduct),
   totalActivities: count,
   doneActivities: count,
   undoneActivities: count,
@@ -40,7 +38,7 @@ export const Deal = z.object({
 
 const serverOwned = {
   id: true, createdAt: true, updatedAt: true, createdBy: true, deletedAt: true, stageChangedAt: true, status: true,
-  wonAt: true, lostAt: true, lostReason: true, originLeadId: true, products: true,
+  wonAt: true, lostAt: true, lostReason: true, originLeadId: true,
   totalActivities: true, doneActivities: true, undoneActivities: true, lastActivityAt: true, nextActivityAt: true,
   emailMessagesCount: true, version: true,
 } as const;
@@ -51,9 +49,9 @@ export const CreateDealInput = Deal.omit(serverOwned).partial({
 });
                                                    
 export const UpdateDealInput = CreateDealInput.omit({ pipelineId: true, stageId: true }).partial().extend({ version: z.number().int().optional() });
-export const MoveDealInput = z.object({ stageId: Id, pipelineId: Id.optional() });
-export const LostDealInput = z.object({ reason: z.string().max(500).optional() });
-export const SetProductsInput = z.object({ products: z.array(DealProduct).max(100) });
+export const MoveDealInput = z.object({ stageId: Id, pipelineId: Id.optional(), version: z.number().int().optional() });
+export const LostDealInput = z.object({ reason: z.string().max(500).optional(), version: z.number().int().optional() });
+export const StatusInput = z.object({ version: z.number().int().optional() });
 export type Deal = z.infer<typeof Deal>;
 export type CreateDealInput = z.infer<typeof CreateDealInput>;
 export type UpdateDealInput = z.infer<typeof UpdateDealInput>;

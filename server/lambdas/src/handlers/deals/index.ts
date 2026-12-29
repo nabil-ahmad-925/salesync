@@ -9,10 +9,10 @@ import { pageLimit } from '../../shared/http/list';
 import { resolveFilter } from '../../shared/http/with-saved-filter';
 import { assertCanDelete } from '../../shared/http/permissions';
 import { badRequest, conflict, notFound } from '../../shared/http/errors';
-import { CreateDealInput, UpdateDealInput, MoveDealInput, LostDealInput, SetProductsInput, type Deal } from '../../shared/types/deal';
+import { CreateDealInput, UpdateDealInput, MoveDealInput, LostDealInput, StatusInput, Deal } from '../../shared/types/deal';
 import { CreatePipelineInput, Pipeline, PutStagesInput, ReorderPipelinesInput, UpdatePipelineInput, type Stage } from '../../shared/types/pipeline';
 import {
-  countDealsInStage, createDeal, dealCounter, dealParents, getPipeline, listPipelines, moveDeal, pipelineStages, productsTotal, stageDelete, stagePut,
+  countDealsInStage, createDeal, dealCounter, dealParents, getPipeline, listPipelines, moveDeal, pipelineStages, putStages, stageDelete, stagePut,
 } from '../../shared/domain/deals';
 
 const router = createRouter();
@@ -20,15 +20,19 @@ const FILTERS = { ownerId: 'ownerId', labelId: 'labelIds', sourceChannelId: 'sou
 
                          
 interface Totals { count: number; byCurrency: Record<string, number> }
-async function stageTotals(partition: string): Promise<Totals> {
+
+async function stageTotals(partition: string, filter?: (item: Deal) => boolean): Promise<Totals> {
   const totals: Totals = { count: 0, byCurrency: {} };
   let start: Record<string, unknown> | undefined;
   do {
-    const res = await doc.send(new QueryCommand({
-      TableName: tables.deals, IndexName: 'GSI4', KeyConditionExpression: 'GSI4PK = :p', ExpressionAttributeValues: { ':p': partition },
-      ProjectionExpression: '#v', ExpressionAttributeNames: { '#v': 'value' }, ExclusiveStartKey: start,
-    }));
+    const res = await doc.send(new QueryCommand(filter
+      ? { TableName: tables.deals, IndexName: 'GSI4', KeyConditionExpression: 'GSI4PK = :p', ExpressionAttributeValues: { ':p': partition }, ExclusiveStartKey: start }
+      : {
+        TableName: tables.deals, IndexName: 'GSI4', KeyConditionExpression: 'GSI4PK = :p', ExpressionAttributeValues: { ':p': partition },
+        ProjectionExpression: '#v', ExpressionAttributeNames: { '#v': 'value' }, ExclusiveStartKey: start,
+      }));
     for (const i of res.Items ?? []) {
+      if (filter && !filter(Deal.parse(i))) continue;
       const v = i.value as { amount: number; currency: string };
       totals.count++; totals.byCurrency[v.currency] = round2((totals.byCurrency[v.currency] ?? 0) + v.amount);
     }
@@ -70,7 +74,7 @@ router.get('/deals/board', withAuth('deals:read', NoBody, async (req) => {
     const partition = `DEAL#STAGE#${pipelineId}#${stage.id}`;
     const [page, totals] = await Promise.all([
       dealRepo.query({ index: 'GSI4', pk: partition, limit, cursor: stageFilter ? req.query.cursor : undefined, filter, forward: false }),
-      stageTotals(partition),
+      stageTotals(partition, filter),
     ]);
     return { stage, deals: await decorate(page.items, stages), nextCursor: page.nextCursor, totals };
   }));
@@ -181,10 +185,9 @@ router.delete('/deals/{id}', withAuth('deals:read', NoBody, async (req) => {
 }));
 
 router.post('/deals/{id}/move', withAuth('deals:write', MoveDealInput, async (req, body) =>
-  moveDeal(await dealRepo.require(req.params.id!, 'deal'), body.stageId, req.ctx.userId, body.pipelineId)));
+  moveDeal(await dealRepo.require(req.params.id!, 'deal'), body.stageId, req.ctx.userId, body.pipelineId, body.version)));
 
-                                                                                                        
-async function setStatus(req: { params: Record<string, string>; ctx: { userId: string } }, to: 'won' | 'lost' | 'open', reason?: string) {
+async function setStatus(req: { params: Record<string, string>; ctx: { userId: string } }, to: 'won' | 'lost' | 'open', reason?: string, expectedVersion?: number) {
   const deal = await dealRepo.require(req.params.id!, 'deal');
   if (deal.status === to) return deal;
   if (to !== 'open' && deal.status !== 'open') throw conflict(`This deal is already ${deal.status}`);
@@ -192,7 +195,7 @@ async function setStatus(req: { params: Record<string, string>; ctx: { userId: s
   const patch = to === 'won' ? { status: 'won', wonAt: now, lostAt: null, lostReason: null }
     : to === 'lost' ? { status: 'lost', lostAt: now, lostReason: reason ?? null, wonAt: null }
       : { status: 'open', wonAt: null, lostAt: null, lostReason: null, stageChangedAt: now };
-  const { item, next } = dealRepo.buildUpdate(deal, patch);
+  const { item, next } = dealRepo.buildUpdate(deal, patch, { expectedVersion });
   const from = dealCounter(deal.status); const into = dealCounter(next.status);
   const move = from === into ? [] : [{ [from]: -1, [into]: 1 }];
   const type = to === 'won' ? 'deal_won' : to === 'lost' ? 'deal_lost' : 'status_changed';
@@ -206,18 +209,9 @@ async function setStatus(req: { params: Record<string, string>; ctx: { userId: s
   ]);
   return next;
 }
-router.post('/deals/{id}/won', withAuth('deals:write', NoBody, (req) => setStatus(req, 'won')));
-router.post('/deals/{id}/lost', withAuth('deals:write', LostDealInput, (req, body) => setStatus(req, 'lost', body.reason)));
-router.post('/deals/{id}/reopen', withAuth('deals:write', NoBody, (req) => setStatus(req, 'open')));
-
-router.put('/deals/{id}/products', withAuth('deals:write', SetProductsInput, async (req, body) => {
-  const deal = await dealRepo.require(req.params.id!, 'deal');
-  const patch: Record<string, unknown> = { products: body.products };
-  if (body.products.length) patch.value = productsTotal(body.products, deal.value.currency);
-  const { item, next } = dealRepo.buildUpdate(deal, patch);
-  await transact([item, eventItem({ entityType: 'deal', entityId: deal.id, actorId: req.ctx.userId, type: 'updated', channelId: deal.sourceChannelId, ownerId: deal.ownerId, pipelineId: deal.pipelineId, changes: diffChanges(deal, next, ['value', 'products']) })]);
-  return next;
-}));
+router.post('/deals/{id}/won', withAuth('deals:write', StatusInput, (req, body) => setStatus(req, 'won', undefined, body.version)));
+router.post('/deals/{id}/lost', withAuth('deals:write', LostDealInput, (req, body) => setStatus(req, 'lost', body.reason, body.version)));
+router.post('/deals/{id}/reopen', withAuth('deals:write', StatusInput, (req, body) => setStatus(req, 'open', undefined, body.version)));
 
                              
 router.get('/pipelines', withAuth('pipelines:read', NoBody, async () => ({ items: await listPipelines() })));
@@ -266,28 +260,18 @@ router.post('/pipelines/reorder', withAuth('pipelines:manage', ReorderPipelinesI
                                                                                                 
                                                                                    
    
+
 router.put('/pipelines/{id}/stages', withAuth('pipelines:manage', PutStagesInput, async (req, body) => {
   const { stages: current, ...pipeline } = await getPipeline(req.params.id!);
-  const currentById = new Map(current.map((s) => [s.id, s]));
-  for (const s of body.stages) if (s.id && !currentById.has(s.id)) throw badRequest(`Unknown stage ${s.id}`);
-  const next: Stage[] = body.stages.map((s, order) => ({ id: s.id ?? newId(), pipelineId: pipeline.id, name: s.name, order, probability: s.probability, rottenAfterDays: s.rottenAfterDays }));
-  const kept = new Set(next.map((s) => s.id));
-  const removed = current.filter((s) => !kept.has(s.id));
-  for (const gone of removed) {
-    if ((await countDealsInStage(pipeline.id, gone.id)) === 0) continue;
-    const target = body.moveDealsTo?.[gone.id];
-    if (!target || !kept.has(target)) throw conflict(`Stage "${gone.name}" still holds deals. Move them to another stage of this pipeline first`);
-    let cursor: string | undefined;
-    do {
-      const page = await dealRepo.query({ index: 'GSI4', pk: `DEAL#STAGE#${pipeline.id}#${gone.id}`, limit: 100, cursor });
-      for (const d of page.items) await moveDeal(d, target, req.ctx.userId);
-      cursor = page.nextCursor;
-    } while (cursor);
+  const result = await putStages({ pipelineId: pipeline.id, current, desired: body.stages, moveDealsTo: body.moveDealsTo, actorId: req.ctx.userId });
+  if (result.status === 'pending') {
+    return {
+      ...pipeline, stages: result.stages, status: 'pending',
+      message: `Moved ${result.movedCount} of ${(result.movedCount ?? 0) + (result.remainingCount ?? 0)} deals out of the removed stage(s) so far. The stage list was not changed yet because the remaining moves did not fit in one transaction. Retry this request to resume.`,
+      pendingStageIds: result.pendingStageIds,
+    };
   }
-                                                                                                                
-  const nextKeys = new Set(next.map((s) => stageSk(s)));
-  await transact([...current.filter((s) => !nextKeys.has(stageSk(s))).map(stageDelete), ...next.map(stagePut)]);
-  return { ...pipeline, stages: next };
+  return { ...pipeline, stages: result.stages, status: 'complete' };
 }));
 
 export const handler = router.handle;

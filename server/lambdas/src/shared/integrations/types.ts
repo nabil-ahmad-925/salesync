@@ -25,9 +25,11 @@ export interface CalendarChanges { events: RemoteEvent[]; deletedIds: string[]; 
 
 export interface CalendarProvider {
   listChanges(calendarId: string, syncToken: string | null): Promise<CalendarChanges>;
+  listBusy(calendarId: string, startIso: string, endIso: string): Promise<{ startIso: string; endIso: string }[]>;
   createEvent(calendarId: string, input: CalendarEventInput): Promise<{ externalId: string; videoLink: string | null }>;
   updateEvent(calendarId: string, externalId: string, input: CalendarEventInput): Promise<void>;
   deleteEvent(calendarId: string, externalId: string): Promise<void>;
+  createEventIdempotent(calendarId: string, input: CalendarEventInput, operationId: string): Promise<{ externalId: string; videoLink: string | null; recoverable: boolean }>;
 }
 
                                                         

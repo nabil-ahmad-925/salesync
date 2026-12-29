@@ -15,7 +15,7 @@ export interface IndexKeys {
   GSI5PK?: string; GSI5SK?: string;
   GSI6PK?: string; GSI6SK?: string;
 }
-type LogicalItem<T> = T & IndexKeys & { entityType: string; schemaVersion: 1 };
+type LogicalItem<T> = T & IndexKeys & { _entityType: string; schemaVersion: 1 };
 export type IndexName = 'GSI1' | 'GSI2' | 'GSI3' | 'GSI4' | 'GSI5';
 
 const GSI_ATTRS = ['GSI1PK', 'GSI1SK', 'GSI2PK', 'GSI2SK', 'GSI3PK', 'GSI3SK', 'GSI4PK', 'GSI4SK', 'GSI5PK', 'GSI5SK'] as const;
@@ -117,12 +117,12 @@ export function createRepository<S extends z.ZodType<{ id: string }>>(cfg: RepoC
 
     buildPut(entity: T, condition = 'attribute_not_exists(pk)'): TxItem {
       const valid = cfg.schema.parse(entity);
-      const item: LogicalItem<T> = { ...valid, ...cfg.keys(valid), entityType: cfg.entityType, schemaVersion: 1 };
+      const item: LogicalItem<T> = { ...valid, ...cfg.keys(valid), _entityType: cfg.entityType, schemaVersion: 1 };
       return { Put: { TableName: table(), Item: item, ConditionExpression: condition } };
     },
     async create(entity: T): Promise<T> {
       const valid = cfg.schema.parse(entity);
-      const item: LogicalItem<T> = { ...valid, ...cfg.keys(valid), entityType: cfg.entityType, schemaVersion: 1 };
+      const item: LogicalItem<T> = { ...valid, ...cfg.keys(valid), _entityType: cfg.entityType, schemaVersion: 1 };
       await doc.send(new PutCommand({ TableName: table(), Item: item, ConditionExpression: 'attribute_not_exists(pk)' }));
       return valid;
     },

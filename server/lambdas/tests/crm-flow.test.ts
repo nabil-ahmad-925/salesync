@@ -1,12 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/shared/services', () => ({
-  encryptSecret: async (s: string) => `enc:${Buffer.from(s).toString('base64')}`,
-  decryptSecret: async (s: string) => Buffer.from(s.replace('enc:', ''), 'base64').toString(),
-  presignUpload: async () => 'https://s3.test/upload', presignDownload: async () => 'https://s3.test/download',
-  putObject: async () => undefined, deleteObject: async () => undefined, getObjectText: async () => '', enqueueSend: async () => undefined,
-  oauthClient: async () => ({ clientId: 'x', clientSecret: 'y' }),
-}));
+vi.mock('../src/shared/services', async () => (await import('./mock-services')).makeServicesMock());
 
 import { call, createTables, dropTables, makeUser, scanAll, type TestUser } from './helpers';
 import { runWithTenant } from '../src/shared/db/tenant-context';
@@ -133,10 +127,6 @@ describe('leads to deals', () => {
     const stale = await call(deals, admin, 'PATCH', `/deals/${deal.id}`, { title: 'Edit 2', version: cur.version });
     expect(stale.status).toBe(409); expect(stale.body.error).toBe('conflict');
   });
-  it('totals products into the deal value', async () => {
-    const res = await call(deals, admin, 'PUT', `/deals/${deal.id}/products`, { products: [{ productId: newId(), name: 'Site', price: { amount: 100, currency: 'PKR' }, quantity: 2, discountPercent: 0, taxPercent: 10 }] });
-    expect(res.body.value).toEqual({ amount: 220, currency: 'PKR' });
-  });
   it('closes a deal as won, updating counters, and reopens it', async () => {
     const won = await call(deals, admin, 'POST', `/deals/${deal.id}/won`);
     expect(won.body).toMatchObject({ status: 'won' });
@@ -175,9 +165,15 @@ describe('leads to deals', () => {
 describe('activities and notes', () => {
   it('keeps activity counters and next activity in step, and books a meeting', async () => {
     const contact = (await call(contacts, admin, 'POST', '/contacts', { firstName: 'Act', sourceChannelId: channelId })).body;
+    const participant = (await call(contacts, admin, 'POST', '/contacts', { firstName: 'Activity guest' })).body;
+    const missingContactId = '0'.repeat(26);
     const deal = (await call(deals, admin, 'POST', '/deals', { title: 'Act deal', pipelineId: linkedin.id, stageId: stagesOf(linkedin)[0]!.id, contactId: contact.id })).body;
-    const a1 = (await call(activities, admin, 'POST', '/activities', { type: 'meeting', subject: 'Intro call', dueDate: '2030-01-10', dueTime: '10:00', dealId: deal.id })).body;
-    await call(activities, admin, 'POST', '/activities', { type: 'task', subject: 'Send deck', dueDate: '2030-01-05', dealId: deal.id });
+    const a1 = (await call(activities, admin, 'POST', '/activities', { type: 'meeting', subject: 'Intro call', dueDate: '2030-01-10', dueTime: '10:00', dealId: deal.id, participantIds: [participant.id] })).body;
+    const a2 = (await call(activities, admin, 'POST', '/activities', { type: 'task', subject: 'Send deck', dueDate: '2030-01-05', dealId: deal.id })).body;
+    expect((await call(activities, admin, 'POST', '/activities', { type: 'task', subject: 'Invalid contact', dueDate: '2030-01-05', contactId: missingContactId })).status).toBe(404);
+    expect((await call(activities, admin, 'PATCH', `/activities/${a1.id}`, { participantIds: [missingContactId] })).status).toBe(404);
+    expect((await call(activities, admin, 'GET', '/activities', undefined, { contactId: participant.id })).body.items.map((a: any) => a.id)).toContain(a1.id);
+    expect((await call(contacts, admin, 'GET', `/contacts/${participant.id}`)).body.totalActivities).toBe(1);
     let d = (await call(deals, admin, 'GET', `/deals/${deal.id}`)).body;
     expect(d).toMatchObject({ totalActivities: 2, undoneActivities: 2, doneActivities: 0, nextActivityAt: '2030-01-05T23:59:00.000Z' });
     expect((await call(contacts, admin, 'GET', `/contacts/${contact.id}`)).body.totalActivities).toBe(2);
@@ -186,6 +182,7 @@ describe('activities and notes', () => {
     expect(d).toMatchObject({ totalActivities: 2, undoneActivities: 1, doneActivities: 1 });
     expect((await call(activities, admin, 'GET', '/activities', undefined, { dealId: deal.id })).body.items).toHaveLength(2);
     expect((await call(activities, admin, 'GET', '/activities', undefined, { done: 'true' })).body.items.map((a: any) => a.id)).toEqual([a1.id]);
+    expect((await call(activities, admin, 'GET', '/activities', undefined, { done: 'all', from: '2030-01-05', to: '2030-01-10' })).body.items.map((a: any) => a.id)).toEqual([a2.id, a1.id]);
     await call(activities, admin, 'DELETE', `/activities/${a1.id}`);
     expect((await call(deals, admin, 'GET', `/deals/${deal.id}`)).body).toMatchObject({ totalActivities: 1, doneActivities: 0, undoneActivities: 1 });
     const events = await scanAll(tables.events);
@@ -224,7 +221,7 @@ describe('insights', () => {
     const li = (await call(insights, admin, 'GET', '/insights/overview', undefined, { channelId })).body;
     expect(li.totals).toMatchObject({ reached: 2, replies: 1, responseRate: 50 });
     const byPipeline = (await call(insights, admin, 'GET', '/insights/overview', undefined, { pipelineId: linkedin.id })).body;
-    expect(byPipeline.totals.reached).toBe(2);                                                     
+    expect(byPipeline.totals.reached).toBe(3);
     expect(all.perChannel.find((c: any) => c.channel.name === 'LinkedIn')).toMatchObject({ reached: 2, replies: 1, responseRate: 50 });
     const byOwner = (await call(insights, admin, 'GET', '/insights/overview', undefined, { ownerId: rep.user.id })).body;
     expect(byOwner.totals.reached).toBe(0);

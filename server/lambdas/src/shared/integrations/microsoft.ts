@@ -52,7 +52,56 @@ const mEvent = (i: CalendarEventInput) => ({
   attendees: i.attendees.map((address) => ({ emailAddress: { address }, type: 'required' })),
 });
 interface MEvent { id: string; subject?: string; location?: { displayName?: string }; start?: { dateTime: string; timeZone?: string }; end?: { dateTime: string; timeZone?: string }; onlineMeeting?: { joinUrl?: string }; '@removed'?: unknown }
-const utc = (d?: { dateTime: string }) => (d ? (d.dateTime.endsWith('Z') ? d.dateTime : `${d.dateTime}Z`) : new Date().toISOString());
+
+const WINDOWS_TO_IANA: Record<string, string> = {
+  'UTC': 'UTC',
+  'Pacific Standard Time': 'America/Los_Angeles',
+  'Mountain Standard Time': 'America/Denver',
+  'Central Standard Time': 'America/Chicago',
+  'Eastern Standard Time': 'America/New_York',
+  'Atlantic Standard Time': 'America/Halifax',
+  'GMT Standard Time': 'Europe/London',
+  'Greenwich Standard Time': 'Atlantic/Reykjavik',
+  'W. Europe Standard Time': 'Europe/Berlin',
+  'Central Europe Standard Time': 'Europe/Budapest',
+  'Romance Standard Time': 'Europe/Paris',
+  'Central European Standard Time': 'Europe/Warsaw',
+  'E. Europe Standard Time': 'Europe/Chisinau',
+  'Russian Standard Time': 'Europe/Moscow',
+  'Pakistan Standard Time': 'Asia/Karachi',
+  'India Standard Time': 'Asia/Kolkata',
+  'China Standard Time': 'Asia/Shanghai',
+  'Tokyo Standard Time': 'Asia/Tokyo',
+  'AUS Eastern Standard Time': 'Australia/Sydney',
+  'New Zealand Standard Time': 'Pacific/Auckland',
+};
+const ianaZone = (timeZone: string): string => WINDOWS_TO_IANA[timeZone] ?? timeZone;
+
+function localToUtcIso(dateTime: string, timeZone: string): string | null {
+  const tz = ianaZone(timeZone);
+  const target = dateTime.endsWith('Z') ? dateTime.slice(0, -1) : dateTime;
+  const targetAsUtcMs = Date.parse(`${target}Z`);
+  let candidate = targetAsUtcMs;
+  try {
+    for (let i = 0; i < 3; i++) {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+      }).formatToParts(new Date(candidate));
+      const get = (t: string) => parts.find((p) => p.type === t)!.value;
+      const formattedAsUtcMs = Date.parse(`${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}:${get('second')}Z`);
+      const next = candidate + (targetAsUtcMs - formattedAsUtcMs);
+      if (next === candidate) break;
+      candidate = next;
+    }
+  } catch { return null; }
+  return new Date(candidate).toISOString();
+}
+const utc = (d?: { dateTime: string; timeZone?: string }) => {
+  if (!d) return new Date().toISOString();
+  const withZ = d.dateTime.endsWith('Z') ? d.dateTime : `${d.dateTime}Z`;
+  if (!d.timeZone || d.timeZone === 'UTC' || d.dateTime.endsWith('Z')) return withZ;
+  return localToUtcIso(d.dateTime, d.timeZone) ?? withZ;
+};
 
 export class GraphCalendarProvider implements CalendarProvider {
   constructor(private readonly refreshToken: string) {}
@@ -73,10 +122,34 @@ export class GraphCalendarProvider implements CalendarProvider {
     }
     return { events, deletedIds, nextSyncToken: delta };
   }
+  async listBusy(_calendarId: string, startIso: string, endIso: string): Promise<{ startIso: string; endIso: string }[]> {
+    const t = await this.token();
+    const start = startIso.replace(/Z$/, '');
+    const end = endIso.replace(/Z$/, '');
+    const busy: { startIso: string; endIso: string }[] = [];
+    let url: string | undefined = `${G}/me/calendarView?startDateTime=${encodeURIComponent(start)}&endDateTime=${encodeURIComponent(end)}&$select=start,end,showAs&$top=100`;
+    while (url) {
+      const res: { value?: (MEvent & { showAs?: string })[]; '@odata.nextLink'?: string } | null = await api(t, url);
+      for (const e of res?.value ?? []) if (!e['@removed'] && e.showAs !== 'free') busy.push({ startIso: utc(e.start), endIso: utc(e.end) });
+      url = res?.['@odata.nextLink'];
+    }
+    return busy;
+  }
   async createEvent(_c: string, input: CalendarEventInput) {
     const e = await api<MEvent>(await this.token(), `${G}/me/events`, { method: 'POST', body: mEvent(input) });
     return { externalId: e!.id, videoLink: e!.onlineMeeting?.joinUrl ?? null };
   }
   async updateEvent(_c: string, id: string, input: CalendarEventInput) { await api(await this.token(), `${G}/me/events/${id}`, { method: 'PATCH', body: mEvent(input) }); }
   async deleteEvent(_c: string, id: string) { await api(await this.token(), `${G}/me/events/${id}`, { method: 'DELETE', allow: [404] }); }
+
+  private static readonly MARKER_PROP_ID = 'String {66f5a359-4659-4830-9070-00047ec6ac6e} Name salesyncOperationId';
+  async createEventIdempotent(_c: string, input: CalendarEventInput, operationId: string) {
+    const token = await this.token();
+    const filter = encodeURIComponent(`singleValueExtendedProperties/Any(ep: ep/id eq '${GraphCalendarProvider.MARKER_PROP_ID}' and ep/value eq '${operationId}')`);
+    const found = await api<{ value: MEvent[] }>(token, `${G}/me/events?$filter=${filter}&$select=id,onlineMeeting`);
+    if (found?.value?.[0]) return { externalId: found.value[0].id, videoLink: found.value[0].onlineMeeting?.joinUrl ?? null, recoverable: false };
+    const body = { ...mEvent(input), singleValueExtendedProperties: [{ id: GraphCalendarProvider.MARKER_PROP_ID, value: operationId }] };
+    const e = await api<MEvent>(token, `${G}/me/events`, { method: 'POST', body });
+    return { externalId: e!.id, videoLink: e!.onlineMeeting?.joinUrl ?? null, recoverable: false };
+  }
 }

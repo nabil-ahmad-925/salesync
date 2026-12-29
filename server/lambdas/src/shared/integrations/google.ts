@@ -69,12 +69,19 @@ export class GmailProvider implements MailProvider {
   }
 }
 
-const gEvent = (i: CalendarEventInput) => ({
+const gEvent = (i: CalendarEventInput, withMeet: boolean) => ({
   summary: i.subject, location: i.location ?? undefined, description: i.description ?? undefined,
   start: { dateTime: i.startIso, timeZone: i.timezone }, end: { dateTime: i.endIso, timeZone: i.timezone },
   attendees: i.attendees.map((email) => ({ email })),
+  ...(withMeet ? { conferenceData: { createRequest: { requestId: crypto.randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } } } : {}),
 });
-interface GEvent { id: string; status?: string; summary?: string; location?: string; hangoutLink?: string; start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string } }
+interface GEvent {
+  id: string; status?: string; summary?: string; location?: string; hangoutLink?: string;
+  start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string };
+  conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string }[] };
+}
+const videoLinkOf = (e: GEvent): string | null =>
+  e.conferenceData?.entryPoints?.find((p) => p.entryPointType === 'video')?.uri ?? e.hangoutLink ?? null;
 
 export class GoogleCalendarProvider implements CalendarProvider {
   constructor(private readonly refreshToken: string) {}
@@ -98,12 +105,28 @@ export class GoogleCalendarProvider implements CalendarProvider {
     }
     return { events, deletedIds, nextSyncToken: next };
   }
+  async listBusy(calendarId: string, startIso: string, endIso: string): Promise<{ startIso: string; endIso: string }[]> {
+    const t = await this.token();
+    const res = await api<{ calendars?: Record<string, { busy?: { start: string; end: string }[] }> }>(
+      t, 'https://www.googleapis.com/calendar/v3/freeBusy',
+      { method: 'POST', body: { timeMin: startIso, timeMax: endIso, items: [{ id: calendarId }] } },
+    );
+    return (res?.calendars?.[calendarId]?.busy ?? []).map((b) => ({ startIso: b.start, endIso: b.end }));
+  }
   async createEvent(calendarId: string, input: CalendarEventInput) {
-    const e = await api<GEvent>(await this.token(), this.url(calendarId, '?sendUpdates=all'), { method: 'POST', body: gEvent(input) });
-    return { externalId: e!.id, videoLink: e!.hangoutLink ?? null };
+    const e = await api<GEvent>(await this.token(), this.url(calendarId, '?sendUpdates=all&conferenceDataVersion=1'), { method: 'POST', body: gEvent(input, true) });
+    return { externalId: e!.id, videoLink: videoLinkOf(e!) };
+  }
+  async createEventIdempotent(calendarId: string, input: CalendarEventInput, operationId: string) {
+    const id = operationId.toLowerCase().replace(/[^a-v0-9]/g, '').slice(0, 1024) || 'a';
+    const token = await this.token();
+    const created = await api<GEvent>(token, this.url(calendarId, '?sendUpdates=all&conferenceDataVersion=1'), { method: 'POST', body: { ...gEvent(input, true), id }, allow: [409] });
+    if (created) return { externalId: created.id, videoLink: videoLinkOf(created), recoverable: true };
+    const existing = await api<GEvent>(token, this.url(calendarId, `/${id}`));
+    return { externalId: existing!.id, videoLink: videoLinkOf(existing!), recoverable: true };
   }
   async updateEvent(calendarId: string, id: string, input: CalendarEventInput) {
-    await api(await this.token(), this.url(calendarId, `/${id}?sendUpdates=all`), { method: 'PATCH', body: gEvent(input) });
+    await api(await this.token(), this.url(calendarId, `/${id}?sendUpdates=all`), { method: 'PATCH', body: gEvent(input, false) });
   }
   async deleteEvent(calendarId: string, id: string) {
     await api(await this.token(), this.url(calendarId, `/${id}?sendUpdates=all`), { method: 'DELETE', allow: [404, 410] });

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { GetCommand, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { createRouter, withAuth, NoBody, type Req } from '../../shared/http/router';
-import { orgRepo, contactRepo, leadRepo, dealRepo, activityRepo, noteRepo, fileRepo, threadRepo, duplicateRuleRepo, searchPk } from '../../shared/db/repos';
+import { orgRepo, contactRepo, leadRepo, dealRepo, activityRepo, noteRepo, fileRepo, threadRepo, duplicateRuleRepo, searchPk, userRepo, channelRepo } from '../../shared/db/repos';
 import { doc, tables } from '../../shared/db/client';
 import { listChildIds, relDelete, relPut } from '../../shared/db/relations';
 import { eventItem, transact, bump, diffChanges, type TxItem } from '../../shared/db/tx';
@@ -232,18 +232,26 @@ router.delete('/organizations/{id}', withAuth('organizations:read', NoBody, asyn
 }));
 
                                                                                           
-router.post('/imports', withAuth('contacts:write', CreateImportInput, async (req, body) => {
+router.post('/imports', withAuth(null, CreateImportInput, async (req, body) => {
+  if (!req.can(body.kind === 'lead' ? 'leads:write' : 'contacts:write')) throw forbidden();
+  if (body.defaultOwnerId) {
+    const owner = await userRepo.get(body.defaultOwnerId);
+    if (!owner || owner.tenantId !== req.ctx.tenantId || !owner.isActive) throw badRequest('Unknown or inactive defaultOwnerId');
+  }
+  if (body.defaultChannelId && !(await channelRepo.get(body.defaultChannelId))) throw badRequest('Unknown defaultChannelId');
   const id = newId();
   const s3Key = `imports/${req.ctx.tenantId}/${id}.csv`;
   const now = nowIso();
-  const job: ImportJob = { id, fileName: body.fileName, s3Key, status: 'pending', total: 0, created: 0, skipped: 0, errors: [], createdBy: req.ctx.userId, createdAt: now, updatedAt: now };
-  await doc.send(new PutCommand({ TableName: tables.imports, Item: { PK: `IMPORT#${id}`, SK: 'META', entityType: 'Import', schemaVersion: 1, defaultChannelId: body.defaultChannelId, ...job } }));
+  const job: ImportJob = { id, kind: body.kind, fileName: body.fileName, s3Key, status: 'pending', total: 0, created: 0, skipped: 0, errors: [], createdBy: req.ctx.userId, createdAt: now, updatedAt: now };
+  await doc.send(new PutCommand({ TableName: tables.imports, Item: { PK: `IMPORT#${id}`, SK: 'META', entityType: 'Import', schemaVersion: 1, defaultChannelId: body.defaultChannelId, defaultOwnerId: body.defaultOwnerId, ...job } }));
   return { id, uploadUrl: await presignUpload(s3Key, 'text/csv'), s3Key };
 }, { status: 201 }));
-router.get('/imports/{id}', withAuth('contacts:write', NoBody, async (req) => {
+router.get('/imports/{id}', withAuth(null, NoBody, async (req) => {
   const res = await doc.send(new GetCommand({ TableName: tables.imports, Key: { PK: `IMPORT#${req.params.id}`, SK: 'META' } }));
   if (!res.Item) throw notFound('import');
-  return ImportJob.parse(res.Item);
+  const job = ImportJob.parse(res.Item);
+  if (!req.can(job.kind === 'lead' ? 'leads:read' : 'contacts:read')) throw forbidden();
+  return job;
 }));
 
                                                       

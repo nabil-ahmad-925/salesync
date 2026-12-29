@@ -90,7 +90,7 @@ function ListView({ users, mine, showDone, onCount, tick }: { users: { id: strin
   const [items, setItems] = useState<Activity[]>([]); const [error, setError] = useState<unknown>(); const [loading, setLoading] = useState(true); const [sel, setSel] = useState<Set<string>>(new Set());
   const load = useCallback(async () => {
     setLoading(true);
-    try { const r = await get<Page<Activity>>('/activities', { ...range(period, custom), done: showDone ? undefined : 'false', mine: mine || undefined, limit: 100 }); setItems(r.items); setError(undefined); } catch (e) { setError(e); } finally { setLoading(false); }
+    try { const r = await get<Page<Activity>>('/activities', { ...range(period, custom), done: showDone ? 'all' : 'false', mine: mine || undefined, limit: 100 }); setItems(r.items); setError(undefined); } catch (e) { setError(e); } finally { setLoading(false); }
   }, [period, custom, mine, showDone, tick]);                                                   
   useEffect(() => { void load(); }, [load]);
   const names = useLinkedNames(items);

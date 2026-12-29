@@ -3,7 +3,8 @@ import type { StatMetric } from '../types/stats';
 
 export interface MetricHit { metric: StatMetric; valueSum: number }
 
-                                                                                  
+export const PIPELINE_SCOPED_METRICS: ReadonlySet<StatMetric> = new Set(['meetings_booked', 'deals_created', 'deals_won', 'deals_lost', 'won_value']);
+
 export function metricsFor(e: Pick<CrmEvent, 'type' | 'meta'>): MetricHit[] {
   if (e.meta?.mirror === true) return [];
   const value = typeof e.meta?.value === 'number' ? e.meta.value : 0;
@@ -19,9 +20,9 @@ export function metricsFor(e: Pick<CrmEvent, 'type' | 'meta'>): MetricHit[] {
   }
 }
 
-                                                                                                     
-export function statKeys(metric: StatMetric, channelId: string | null, ownerId: string | null): string[] {
+export function statKeys(metric: StatMetric, channelId: string | null, ownerId: string | null, pipelineId: string | null = null): string[] {
   const combos = new Set<string>();
-  for (const c of [channelId, 'ALL']) for (const o of [ownerId, 'ALL']) if (c && o) combos.add(`${metric}#${c}#${o}`);
+  const pipelineValues = PIPELINE_SCOPED_METRICS.has(metric) ? [pipelineId, 'ALL'] : ['ALL'];
+  for (const c of [channelId, 'ALL']) for (const o of [ownerId, 'ALL']) for (const p of pipelineValues) if (c && o && p) combos.add(`${metric}#${c}#${o}#${p}`);
   return [...combos];
 }

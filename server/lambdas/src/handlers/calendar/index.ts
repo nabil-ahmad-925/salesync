@@ -1,11 +1,13 @@
 import { createRouter, withAuth, NoBody, type Req } from '../../shared/http/router';
-import { activityRepo, calendarAccountRepo, emailAccountRepo, schedulingRepo } from '../../shared/db/repos';
+import { activityRepo, calendarAccountRepo, emailAccountRepo, schedulingRepo, userRepo } from '../../shared/db/repos';
 import { transact } from '../../shared/db/tx';
 import { newId, nowIso } from '../../shared/db/util';
 import { badRequest, forbidden, HttpError, notFound } from '../../shared/http/errors';
 import { ConnectUrlInput, ImapConnectInput, OAuthCallbackInput, PublicCalendarAccount, PublicEmailAccount, type CalendarAccount, type EmailAccount } from '../../shared/types/accounts';
 import { CreateSchedulingLinkInput, SchedulingLink } from '../../shared/types/scheduling';
 import { buildConnectUrl, exchangeCode, scopesFor, type OAuthProvider } from '../../shared/integrations/oauth';
+import { calendarProviderFor } from '../../shared/integrations';
+import { toLocalParts } from '../../shared/domain/calendar-sync';
 import { encryptSecret } from '../../shared/services';
 import type { StoredCredentials } from '../../shared/integrations/types';
 
@@ -79,7 +81,7 @@ router.delete('/integrations/accounts/{id}', withAuth([...anyOwn], NoBody, async
 router.get('/calendar/events', withAuth('calendar:own', NoBody, async (req) => {
   const { from, to } = req.query;
   if (!from || !to) throw badRequest('from and to are required (YYYY-MM-DD)');
-  return activityRepo.query({ index: 'GSI1', pk: `OWNER#${req.ctx.userId}#ACT`, skBetween: [from, `${to}~`], limit: 100, cursor: req.query.cursor });
+  return activityRepo.query({ index: 'GSI1', pk: `OWNER#${req.ctx.userId}#ACT`, skBetween: [from, `${to}~`], limit: 100, cursor: req.query.cursor, filter: (a) => !a.calendarEventRemoved });
 }));
 
                                                                                                       
@@ -99,6 +101,101 @@ router.delete('/scheduling-links/{id}', withAuth('calendar:own', NoBody, async (
   if (s.ownerId !== req.ctx.userId) throw forbidden();
   await transact([schedulingRepo.buildSoftDelete(s)]);
   return { ok: true };
+}));
+
+function localToUtcMs(dateStr: string, timeStr: string, tz: string): number {
+  const targetMs = Date.parse(`${dateStr}T${timeStr}:00Z`);
+  let candidate = targetMs;
+  for (let i = 0; i < 3; i++) {
+    const local = toLocalParts(new Date(candidate).toISOString(), tz);
+    const localMs = Date.parse(`${local.date}T${local.time}:00Z`);
+    const next = candidate + (targetMs - localMs);
+    if (next === candidate) break;
+    candidate = next;
+  }
+  return candidate;
+}
+
+function generateSlots(date: string, link: SchedulingLink, busyPeriods: { startIso: string; endIso: string }[]): string[] {
+  const tz = link.timezone;
+  const duration = link.durationOptions[0] ?? 30;
+  const buffer = link.bufferMinutes;
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  const dayKey = (['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const)[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  const windows = link.weeklyHours[dayKey] ?? [];
+  const now = Date.now();
+  const minNoticeMs = link.minNoticeHours * 60 * 60 * 1000;
+  const earliestStart = now + minNoticeMs;
+  const busyMs = busyPeriods.map((b) => ({ start: Date.parse(b.startIso), end: Date.parse(b.endIso) }));
+  const slots: string[] = [];
+  for (const window of windows) {
+    const windowStart = localToUtcMs(date, window.start, tz);
+    const windowEnd = localToUtcMs(date, window.end, tz);
+    let cur = windowStart;
+    while (cur + duration * 60_000 <= windowEnd) {
+      const slotEnd = cur + duration * 60_000;
+      if (cur >= earliestStart && !busyMs.some((b) => cur < b.end && slotEnd > b.start)) {
+        const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(cur));
+        const get = (t: string) => parts.find((p) => p.type === t)!.value;
+        slots.push(`${get('hour')}:${get('minute')}`);
+      }
+      cur += (duration + buffer) * 60_000;
+    }
+  }
+  return slots;
+}
+
+function isValidCalendarDate(date: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function shiftDate(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+
+router.get('/scheduling-links/{id}/slots', withAuth('calendar:own', NoBody, async (req) => {
+  const link = await schedulingRepo.require(req.params.id!, 'scheduling link');
+  if (link.ownerId !== req.ctx.userId) throw forbidden();
+  if (!link.isActive) throw badRequest('This scheduling link is not active');
+  const { date } = req.query;
+  if (!date || !isValidCalendarDate(date)) throw badRequest('date is required (YYYY-MM-DD)');
+  const dateMs = Date.parse(date + 'T00:00:00Z');
+  const nowMs = Date.now();
+  if (dateMs < nowMs - 86_400_000) throw badRequest('date is in the past');
+  if (dateMs > nowMs + link.maxDaysAhead * 86_400_000) throw badRequest('date is too far ahead');
+  const accounts = (await calendarAccountRepo.all('TYPE#CALENDAR_ACCOUNT', { index: 'GSI2' })).filter((a) => a.ownerId === req.ctx.userId && a.status !== 'disconnected');
+  if (!accounts.length) throw badRequest('No connected calendar account found');
+  const account = accounts[0]!;
+  const calendarId = account.calendarId ?? 'primary';
+  const provider = await calendarProviderFor(account);
+  const dayStartIso = new Date(localToUtcMs(date, '00:00', link.timezone)).toISOString();
+  const dayEndIso = new Date(localToUtcMs(date, '23:59', link.timezone) + 60_000).toISOString();
+  const prevDate = shiftDate(date, -1);
+  const nextDate = shiftDate(date, 1);
+  const [providerBusy, ownerActivities, owner] = await Promise.all([
+    provider.listBusy(calendarId, dayStartIso, dayEndIso),
+    activityRepo.query({ index: 'GSI1', pk: `OWNER#${req.ctx.userId}#ACT`, skBetween: [prevDate, `${nextDate}~`], limit: 300 }),
+    userRepo.get(req.ctx.userId),
+  ]);
+  const ownerTz = owner?.timezone ?? 'UTC';
+  const dayStartMs = Date.parse(dayStartIso);
+  const dayEndMs = Date.parse(dayEndIso);
+  const activityBusy = ownerActivities.items
+    .filter((a) => !a.done)
+    .map((a) => {
+      const startMs = localToUtcMs(a.dueDate, a.dueTime ?? '09:00', ownerTz);
+      const endMs = startMs + (a.durationMinutes ?? 30) * 60_000;
+      return { startIso: new Date(startMs).toISOString(), endIso: new Date(endMs).toISOString(), startMs, endMs };
+    })
+    .filter((r) => r.startMs < dayEndMs && r.endMs > dayStartMs);
+  const busyPeriods = [...providerBusy, ...activityBusy];
+  const duration = link.durationOptions[0] ?? 30;
+  return { calendarAccountId: account.id, timezone: link.timezone, duration, slots: generateSlots(date, link, busyPeriods) };
 }));
 
 export const handler = router.handle;
