@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { Id, IsoTimestamp, IsoDate, Html, Audit, count } from './primitives';
 
-/** A real calendar date (YYYY-MM-DD); the shared IsoDate only checks the shape. */
+
 export const CalendarDate = IsoDate.refine((v) => { const d = new Date(`${v}T00:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v; }, 'Not a real calendar date');
-/** Projects "labels" are the established `tags` field: short free-text chips. */
+
 export const ProjectTag = z.string().trim().min(1).max(40);
 export const PROGRESS_SOURCES = ['tasks', 'checklist'] as const;
 
@@ -18,12 +18,12 @@ export const PortfolioProject = z.object({
   completedOn: IsoDate.nullable(), techStack: z.array(z.string()), tags: z.array(ProjectTag).max(20),
   startDate: CalendarDate.nullable().default(null), endDate: CalendarDate.nullable().default(null),
   linkedDealIds: z.array(Id).max(50).default([]),
-  /** Which collection drives `progress`: project tasks (default) or the inline checklist. */
+
   progressSource: z.enum(PROGRESS_SOURCES).default('tasks'),
-  /** Server-owned counters, kept in the same transaction as every task write. */
+
   taskCount: count.default(0), doneTaskCount: count.default(0),
   archivedAt: IsoTimestamp.nullable().default(null),
-  /** Set (server-owned) when deletion begins; from then on no task or project mutation may commit. */
+
   deleteStartedAt: IsoTimestamp.nullable().default(null),
   looms: z.array(z.object({ id: Id, title: z.string(), url: z.string().url() })),
   links: z.array(z.object({ id: Id, label: z.string(), url: z.string().url() })),
@@ -41,7 +41,7 @@ const projectEditable = PortfolioProject.omit({
   id: true, columnId: true, rank: true, credentials: true, createdAt: true, updatedAt: true, createdBy: true, deletedAt: true, version: true, isArchived: true,
   taskCount: true, doneTaskCount: true, archivedAt: true, deleteStartedAt: true,
 }).extend({
-  // Re-declared without defaults so `.partial()` in UpdateProjectInput never overwrites fields a PATCH did not send.
+
   startDate: CalendarDate.nullable(), endDate: CalendarDate.nullable(), linkedDealIds: z.array(Id).max(50), progressSource: z.enum(PROGRESS_SOURCES),
   looms: z.array(z.object({ id: Id.optional(), title: z.string(), url: z.string().url() })), links: z.array(z.object({ id: Id.optional(), label: z.string(), url: z.string().url() })), checklist: z.array(z.object({ id: Id.optional(), text: z.string(), done: z.boolean() })) });
 export const CreateProjectInput = projectEditable.partial().extend({ title: z.string().min(1).max(200), columnId: Id, credentials: z.array(CredentialInput).optional() });

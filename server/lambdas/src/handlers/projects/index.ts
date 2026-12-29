@@ -22,14 +22,14 @@ import { Id } from '../../shared/types/primitives';
 const router = createRouter();
 const LIVE = { expr: PROJECT_LIVE.expr, values: PROJECT_LIVE.values };
 
-                                          
+
 const toPublic = (p: PortfolioProject) => ({ ...p, credentials: p.credentials.map(({ secretCipher: _s, ...c }) => { void _s; return c; }) });
 const columnsSorted = async () => (await boardColumnRepo.all('CONFIG#BOARDCOL')).sort((a, b) => a.rank.localeCompare(b.rank));
-// Projects whose deletion has started are hidden from every collection (their index keys stay until the final soft delete).
+
 const notDeleting = (p: PortfolioProject) => !p.deleteStartedAt;
 const cardsPage = (columnId: string, limit: number, cursor?: string, includeDeleting = false) =>
   projectRepo.query({ index: 'GSI4', pk: projectColumnPk(columnId), limit, cursor, ...(includeDeleting ? {} : { filter: notDeleting }) });
-/** The single board has phases = board columns, so a project's phase is its column. */
+
 const BOARD = { id: 'default', name: 'Projects' };
 type Column = { id: string; name: string; color: string };
 const present = (p: PortfolioProject, cols: Map<string, Column>) => {
@@ -99,7 +99,7 @@ async function listProjects(req: { query: Record<string, string> }, archived: bo
   return { items: await presentAll(page.items), nextCursor: page.nextCursor ?? null };
 }
 router.get('/projects', withAuth('projects:read', NoBody, (req) => listProjects(req, false)));
-// Registered before /projects/{id} so "archived" is not read as an id.
+
 router.get('/projects/archived', withAuth('projects:read', NoBody, (req) => listProjects(req, true)));
 
 router.post('/projects', withAuth('projects:write', CreateProjectInput, async (req, body) => {
@@ -144,12 +144,12 @@ router.patch('/projects/{id}', withAuth('projects:write', UpdateProjectInput, as
 }));
 
 router.delete('/projects/{id}', withAuth('projects:delete', NoBody, async (req) => {
-  // Not requireLiveProject: a retry must be able to resume a deletion that already started.
+
   await deleteProject(await projectRepo.require(req.params.id!, 'project'), req.ctx.userId);
   return { ok: true };
 }));
 
-// Move/reorder: a card goes to the end of the column, or directly before `beforeId`.
+
 router.post('/projects/{id}/move', withAuth('projects:write', MoveProjectInput, async (req, body) => {
   const p = await requireLiveProject(req.params.id!);
   if (p.isArchived) throw conflict('Unarchive the project before moving it');
@@ -172,7 +172,7 @@ router.post('/projects/{id}/unarchive', withAuth('projects:write', UnarchiveProj
   const p = await requireLiveProject(req.params.id!);
   if (!p.isArchived) return (await presentAll([p]))[0];
   const columnId = body.columnId ?? p.columnId;
-  if (!(await boardColumnRepo.get(columnId))) { // tenant-scoped read: a foreign column id is simply absent
+  if (!(await boardColumnRepo.get(columnId))) {
     if (body.columnId) throw notFound('column');
     throw conflict('The original column no longer exists; pass a columnId to restore the project into');
   }
@@ -191,7 +191,7 @@ router.post('/projects/{id}/comments', withAuth('projects:write', CreateProjectC
   return projectCommentRepo.create({ id: newId(), projectId: req.params.id!, authorId: req.ctx.userId, content: body.content, createdAt: nowIso() });
 }, { status: 201 }));
 
-                                                                                                                 
+
 router.post('/projects/{id}/credentials/{credId}/reveal', withAuth('projects:credentials', z.unknown(), async (req) => {
   const p = await requireLiveProject(req.params.id!);
   const cred = p.credentials.find((c) => c.id === req.params.credId);
@@ -200,7 +200,7 @@ router.post('/projects/{id}/credentials/{credId}/reveal', withAuth('projects:cre
   return { id: cred.id, label: cred.label, username: cred.username, secret: await decryptSecret(cred.secretCipher) };
 }));
 
-// ---- Project tasks -------------------------------------------------------------------------------------------------
+
 const TaskQuery = z.object({
   status: z.enum(['open', 'done', 'all']).default('open'), priority: z.enum(['low', 'medium', 'high']).optional(),
   assigneeId: Id.optional(), projectId: Id.optional(), phaseId: Id.optional(), dueFrom: CalendarDate.optional(), dueTo: CalendarDate.optional(),

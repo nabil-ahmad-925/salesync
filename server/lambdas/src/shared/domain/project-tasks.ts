@@ -12,7 +12,7 @@ import { assertDateRange, assertTxSize, PROJECT_LIVE, requireColumn, requireLive
 
 const TASK_EVENT_FIELDS = ['subject', 'phaseId', 'groupId', 'startDate', 'dueDate', 'assigneeIds', 'priority', 'done'] as const;
 
-/** One link item per assignee, written under the task's own partition so it can be indexed by GSI1. */
+
 const AssigneeLink = z.object({ taskId: Id, userId: Id, projectId: Id, phaseId: Id.nullable(), priority: z.string().nullable() });
 const linkPut = (t: ProjectTask, userId: string): TxItem => ({
   Put: {
@@ -25,14 +25,14 @@ const linkPut = (t: ProjectTask, userId: string): TxItem => ({
 });
 const linkDelete = (taskId: string, userId: string): TxItem => ({ Delete: { TableName: tables.projectTasks, Key: { PK: `PTASK#${taskId}`, SK: `ASSIGNEE#${userId}` } } });
 
-/**
- * Lifecycle guard on the project row, included in EVERY task transaction (create, update, done/undone, delete) so DynamoDB
- * evaluates it atomically with the task write. It fails if the project is archived, soft-deleted, or has started deletion.
- * Project archive and delete-begin are writes to that same row, so DynamoDB serialises them against this guard: a task
- * write either commits before the project change (and is then visible to the delete cascade) or is rejected.
- * With deltas it is also the counter update (ADD), otherwise a ConditionCheck. `bypass` (delete cascade only) just
- * requires the row to exist.
- */
+
+
+
+
+
+
+
+
 function projectGuard(projectId: string, deltas: { total: number; done: number } | null, bypass = false): TxItem {
   const names: Record<string, string> = {};
   const values: Record<string, unknown> = {};
@@ -86,11 +86,11 @@ export async function createTask(input: CreateProjectTaskInput, actorId: string)
   return task;
 }
 
-/**
- * Which assignee link rows an update must write. Links are denormalised (done partition, due-date sort key, priority, phase),
- * so existing links are refreshed only when the assignee SET changed or one of those indexed values changed; sets are compared
- * as sets, so reordering or duplicates never cause writes. A plain edit (e.g. the subject) writes no link rows at all.
- */
+
+
+
+
+
 export function planAssigneeLinks(existing: ProjectTask, next: ProjectTask): { put: string[]; remove: string[] } {
   const before = new Set(existing.assigneeIds);
   const after = new Set(next.assigneeIds);
@@ -109,8 +109,8 @@ export async function updateTask(existing: ProjectTask, input: UpdateProjectTask
   const fields: Record<string, unknown> = { ...patch };
   if (patch.assigneeIds) fields.assigneeIds = [...new Set(patch.assigneeIds)];
   if (patch.done !== undefined) fields.doneAt = patch.done ? (existing.done ? existing.doneAt : nowIso()) : null;
-  // The version condition also rejects a task that was soft-deleted after we read it (soft delete bumps the version),
-  // so an update can never resurrect a deleted task's index keys.
+
+
   const { item, next } = projectTaskRepo.buildUpdate(existing, fields, { expectedVersion: version });
   const plan = planAssigneeLinks(existing, next);
   const links: TxItem[] = [...plan.put.map((u) => linkPut(next, u)), ...plan.remove.map((u) => linkDelete(existing.id, u))];
@@ -125,7 +125,7 @@ export async function updateTask(existing: ProjectTask, input: UpdateProjectTask
   return next;
 }
 
-/** Soft delete that also requires the exact version we read and bumps it, so racing updates/deletes of the same task conflict. */
+
 function softDeleteTask(existing: ProjectTask): TxItem {
   const item = projectTaskRepo.buildSoftDelete(existing);
   const u = item.Update!;
@@ -155,11 +155,11 @@ export async function getTask(id: string): Promise<ProjectTask> {
 }
 
 export interface CascadeOpts { maxPages?: number; pageSize?: number }
-/**
- * Soft-delete every remaining task of a project. Only called after delete has begun, so no task write can race it.
- * Throws a retryable 409 if the page budget runs out while tasks remain, so the caller never finalises a project that
- * still has tasks; the next DELETE resumes from the remaining tasks.
- */
+
+
+
+
+
 export async function deleteTasksOfProject(projectId: string, actorId: string, opts: CascadeOpts = {}): Promise<void> {
   const maxPages = opts.maxPages ?? 10_000;
   const pageSize = opts.pageSize ?? 25;
@@ -176,37 +176,37 @@ export async function deleteTasksOfProject(projectId: string, actorId: string, o
       if (!page.items.length) break;
       for (const t of page.items) {
         try { await deleteTask(t, actorId, { cascade: true }); }
-        catch (e) { if (!(e instanceof HttpError && e.status === 409)) throw e; /* changed or already removed: the next page read sees the truth */ }
+        catch (e) { if (!(e instanceof HttpError && e.status === 409)) throw e;   }
       }
     }
   }
 }
 
-/**
- * Step 1 of project deletion: atomically mark the project as deleting. It is a normal versioned project write guarded by
- * PROJECT_LIVE, and every task transaction guards on the same row, so once this commits no task create/update/delete can
- * commit. Idempotent: a retry after a partial failure finds the marker already set and skips it.
- */
+
+
+
+
+
 export async function beginProjectDelete(p: PortfolioProject): Promise<PortfolioProject> {
   if (p.deleteStartedAt) return p;
   const { item, next } = projectRepo.buildUpdate(p, { deleteStartedAt: nowIso() }, { condition: { expr: PROJECT_LIVE.expr, values: PROJECT_LIVE.values } });
   try { await transactRetrying([item]); }
   catch (e) {
     if (!(e instanceof HttpError && e.status === 409)) throw e;
-    // Lost a race (another delete, an archive, an edit). Decide from the persisted row, never from our stale copy.
+
     const fresh = await projectRepo.get(p.id);
     if (!fresh) throw notFound('project');
-    if (fresh.deleteStartedAt) return fresh;       // someone else already began deleting: join them
+    if (fresh.deleteStartedAt) return fresh;
     throw e;
   }
   return next;
 }
 
-/**
- * Final step: soft-delete + `deleted` event in ONE transaction, and only if the persisted row is still live AND marked
- * deleting. The condition is what makes it exactly-once: of any number of concurrent/repeated final attempts only the first
- * can satisfy it, so the event is written once; the rest see the project as gone.
- */
+
+
+
+
+
 function finalizeProjectDeleteItem(p: PortfolioProject): TxItem {
   const item = projectRepo.buildSoftDelete(p);
   const u = item.Update!;
@@ -216,15 +216,15 @@ function finalizeProjectDeleteItem(p: PortfolioProject): TxItem {
   return item;
 }
 
-/**
- * Retryable project deletion: mark -> cascade tasks -> finalize. Each step is safe to repeat, and a retry always works from
- * the persisted project (not the caller's copy). If finalize fails for any reason the project stays "deleting" (hidden,
- * write-locked, not soft-deleted) and the next DELETE resumes; a project that was completed meanwhile is "not found".
- */
+
+
+
+
+
 export async function deleteProject(p: PortfolioProject, actorId: string, cascade: CascadeOpts = {}): Promise<void> {
   await beginProjectDelete(p);
   await deleteTasksOfProject(p.id, actorId, cascade);
-  const current = await projectRepo.get(p.id);          // soft-deleted -> null
+  const current = await projectRepo.get(p.id);
   if (!current || !current.deleteStartedAt) throw notFound('project');
   await transactRetrying(
     [finalizeProjectDeleteItem(current), eventItem({ entityType: 'project', entityId: current.id, actorId, type: 'deleted', meta: { title: current.title } })],
@@ -232,9 +232,9 @@ export async function deleteProject(p: PortfolioProject, actorId: string, cascad
   );
 }
 
-/** Max extra index reads a single list call makes to refill a page after skipping tasks of non-live projects. */
+
 const MAX_FILL_ROUNDS = 20;
-/** Drops tasks whose project is archived, deleting or soft-deleted. One batched read per index page, never per task. */
+
 async function withLiveParents(tasks: ProjectTask[]): Promise<ProjectTask[]> {
   if (!tasks.length) return tasks;
   const live = new Set((await projectRepo.getMany(tasks.map((t) => t.projectId))).filter((p) => !p.isArchived && !p.deleteStartedAt).map((p) => p.id));
@@ -244,14 +244,14 @@ async function withLiveParents(tasks: ProjectTask[]): Promise<ProjectTask[]> {
 export interface TaskFilters {
   status: 'open' | 'done' | 'all'; priority?: string; assigneeId?: string; projectId?: string; phaseId?: string; dueFrom?: string; dueTo?: string;
 }
-/**
- * Task list. Always an index query (never a scan):
- *  - assignee given  -> GSI1 link partition for that user
- *  - project given   -> GSI4 project partition
- *  - otherwise       -> GSI2 tenant partition
- * Each partition is split by done flag, ordered by due date (undated last) then id. status=all reads the open
- * partition first and then the done partition. A due window becomes a sort-key range. The cursor is opaque.
- */
+
+
+
+
+
+
+
+
 export async function listTasks(f: TaskFilters, limit: number, cursor: string | undefined): Promise<{ items: ProjectTask[]; nextCursor?: string }> {
   const streams = f.status === 'all' ? [false, true] : [f.status === 'done'];
   const start = decodeCursor(cursor) as { s?: boolean; c?: string } | undefined;
@@ -275,8 +275,8 @@ export async function listTasks(f: TaskFilters, limit: number, cursor: string | 
           ? { index: 'GSI4', pk: taskIndexPk.project(f.projectId, done), skBetween: window, limit: want, cursor: inner, filter: match }
           : { index: 'GSI2', pk: taskIndexPk.all(done), skBetween: window, limit: want, cursor: inner, filter: match });
       }
-      // The whole underlying page is consumed here, so page.nextCursor is the position after the last index row we looked at:
-      // rows dropped because their parent is not live can never cause a gap or a repeat on the next page.
+
+
       out.push(...(f.projectId ? page.items : await withLiveParents(page.items)));
       inner = page.nextCursor;
       if (!inner) break;
