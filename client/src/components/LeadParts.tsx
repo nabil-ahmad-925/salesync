@@ -54,7 +54,6 @@ export function ConvertModal({ lead, onClose }: { lead: Lead; onClose: () => voi
   );
 }
 
-
                                                                                                                             
 export function LeadSections({ l }: { l: LeadFull }) {
   const ref = useRef_();

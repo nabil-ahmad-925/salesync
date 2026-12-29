@@ -5,54 +5,69 @@ import { channelRepo, contactRepo, pipelineRepo } from '../../shared/db/repos';
 import { doc, tables } from '../../shared/db/client';
 import { eventItem, transact, type TxItem } from '../../shared/db/tx';
 import { nowIso, today } from '../../shared/db/util';
-import { badRequest } from '../../shared/http/errors';
+import { badRequest, notFound } from '../../shared/http/errors';
 import { Id } from '../../shared/types/primitives';
 import { METRICS, type StatMetric } from '../../shared/types/stats';
+import { PIPELINE_SCOPED_METRICS } from '../../shared/domain/stats';
 
 const router = createRouter();
 type Series = Record<string, { count: number; valueSum: number }>;
 
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 function* eachDay(from: string, to: string) { for (let d = from; d <= to; d = addDays(d, 1)) yield d; }
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function isValidCalendarDate(s: string): boolean {
+  if (!DATE_RE.test(s)) return false;
+  const ms = Date.parse(`${s}T00:00:00Z`);
+  if (Number.isNaN(ms)) return false;
+  return new Date(ms).toISOString().slice(0, 10) === s;
+}
 
-async function series(metric: StatMetric, channelId: string, ownerId: string, from: string, to: string): Promise<Series> {
+async function series(metric: StatMetric, channelId: string, ownerId: string, pipelineId: string, from: string, to: string): Promise<Series> {
+  const pk = PIPELINE_SCOPED_METRICS.has(metric) ? pipelineId : 'ALL';
   const res = await doc.send(new QueryCommand({
     TableName: tables.stats, KeyConditionExpression: 'PK = :p AND SK BETWEEN :a AND :b',
-    ExpressionAttributeValues: { ':p': `${metric}#${channelId}#${ownerId}`, ':a': from, ':b': to },
+    ExpressionAttributeValues: { ':p': `${metric}#${channelId}#${ownerId}#${pk}`, ':a': from, ':b': to },
   }));
   return Object.fromEntries((res.Items ?? []).map((i) => [String(i.GSI6SK), { count: Number(i.count ?? 0), valueSum: Number(i.valueSum ?? 0) }]));
 }
 const total = (s: Series) => Object.values(s).reduce((a, d) => ({ count: a.count + d.count, valueSum: a.valueSum + d.valueSum }), { count: 0, valueSum: 0 });
 const rate = (replies: number, reached: number) => (reached ? Math.round((replies / reached) * 1000) / 10 : 0);
 
-                                                                                                
 router.get('/insights/overview', withAuth('insights:read', NoBody, async (req) => {
   const to = req.query.to ?? today();
   const from = req.query.from ?? addDays(to, -29);
-  if (from > to || !/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw badRequest('from and to must be YYYY-MM-DD with from <= to');
+  if (!isValidCalendarDate(from) || !isValidCalendarDate(to)) throw badRequest('from and to must be real calendar dates in YYYY-MM-DD form');
+  if (from > to) throw badRequest('from and to must be YYYY-MM-DD with from <= to');
   if (Date.parse(to) - Date.parse(from) > 366 * 86_400_000) throw badRequest('The range is limited to one year');
-  let channelId = req.query.channelId || 'ALL';
-  if (req.query.pipelineId && channelId === 'ALL') channelId = (await pipelineRepo.get(req.query.pipelineId))?.defaultChannelId ?? 'ALL';
+  const channelId = req.query.channelId || 'ALL';
   const ownerId = req.query.ownerId || 'ALL';
+  let pipelineId = 'ALL';
+  if (req.query.pipelineId) {
+    if (!(await pipelineRepo.get(req.query.pipelineId))) throw notFound('pipeline');
+    pipelineId = req.query.pipelineId;
+  }
 
-  const read = (m: StatMetric, ch = channelId, from_ = from, to_ = to) => series(m, ch, ownerId, from_, to_);
+  const read = (m: StatMetric, from_ = from, to_ = to) => series(m, channelId, ownerId, pipelineId, from_, to_);
   const main = Object.fromEntries(await Promise.all(METRICS.map(async (m) => [m, await read(m)] as const))) as Record<StatMetric, Series>;
   const totals = Object.fromEntries(METRICS.map((m) => [m, total(main[m])])) as Record<StatMetric, { count: number; valueSum: number }>;
 
-                                                                                   
   const t = today();
-  const [m7, m30] = await Promise.all([read('meetings_booked', channelId, addDays(t, -6), t), read('meetings_booked', channelId, addDays(t, -29), t)]);
+  const [m7, m30] = await Promise.all([read('meetings_booked', addDays(t, -6), t), read('meetings_booked', addDays(t, -29), t)]);
 
   const channels = (await channelRepo.all('CONFIG#CHANNEL')).filter((c) => c.isActive).sort((a, b) => a.order - b.order);
-  const perChannel = await Promise.all(channels.map(async (c) => {
-    const [reached, replies, leads, meetings, won] = await Promise.all((['reached', 'replies', 'leads_created', 'meetings_booked', 'deals_won'] as const).map((m) => read(m, c.id)));
+  const visibleChannels = channelId === 'ALL' ? channels : channels.filter((c) => c.id === channelId);
+  const perChannel = await Promise.all(visibleChannels.map(async (c) => {
+    const [reached, replies, leads, meetings, won] = await Promise.all(
+      (['reached', 'replies', 'leads_created', 'meetings_booked', 'deals_won'] as const).map((m) => series(m, c.id, ownerId, pipelineId, from, to)),
+    );
     const r = total(reached).count; const p = total(replies).count;
     return { channel: { id: c.id, name: c.name, color: c.color }, reached: r, replies: p, responseRate: rate(p, r), leads: total(leads).count, meetings: total(meetings).count, dealsWon: total(won).count };
   }));
 
   const daily = [...eachDay(from, to)].map((date) => ({ date, reached: main.reached[date]?.count ?? 0, replies: main.replies[date]?.count ?? 0 }));
   return {
-    range: { from, to }, filters: { channelId, ownerId },
+    range: { from, to }, filters: { channelId, ownerId, pipelineId },
     totals: {
       reached: totals.reached.count, replies: totals.replies.count, responseRate: rate(totals.replies.count, totals.reached.count),
       leadsCreated: totals.leads_created.count, dealsCreated: totals.deals_created.count, dealsWon: totals.deals_won.count, dealsLost: totals.deals_lost.count,

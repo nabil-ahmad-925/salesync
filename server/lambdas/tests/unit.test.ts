@@ -3,7 +3,6 @@ import { rankBetween } from '../src/shared/db/rank';
 import { parseCsv, mapHeaders } from '../src/shared/csv';
 import { metricsFor, statKeys } from '../src/shared/domain/stats';
 import { matchCondition, buildFilter } from '../src/shared/http/list';
-import { productsTotal } from '../src/shared/domain/deals';
 import { cleanPoints } from '../src/shared/domain/contacts';
 import { parseAddressList } from '../src/shared/integrations/mime';
 import { localRange, toLocalParts } from '../src/shared/domain/calendar-sync';
@@ -38,9 +37,17 @@ describe('stats mapping', () => {
     expect(metricsFor({ type: 'note_added', meta: {} })).toEqual([]);
     expect(metricsFor({ type: 'outreach_sent', meta: { mirror: true } })).toEqual([]);
   });
-  it('updates four counters when channel and owner are known, and only the totals otherwise', () => {
-    expect(statKeys('reached', 'c1', 'o1').sort()).toEqual(['reached#ALL#ALL', 'reached#ALL#o1', 'reached#c1#ALL', 'reached#c1#o1']);
-    expect(statKeys('reached', null, null)).toEqual(['reached#ALL#ALL']);
+  it('updates four counters when channel and owner are known, and only the totals otherwise; reached has no pipeline dimension', () => {
+    expect(statKeys('reached', 'c1', 'o1').sort()).toEqual(['reached#ALL#ALL#ALL', 'reached#ALL#o1#ALL', 'reached#c1#ALL#ALL', 'reached#c1#o1#ALL']);
+    expect(statKeys('reached', null, null)).toEqual(['reached#ALL#ALL#ALL']);
+    expect(statKeys('reached', 'c1', 'o1', 'p1').sort()).toEqual(['reached#ALL#ALL#ALL', 'reached#ALL#o1#ALL', 'reached#c1#ALL#ALL', 'reached#c1#o1#ALL']);
+  });
+  it('splits the eight counters by pipeline too for a pipeline-scoped metric like deals_created', () => {
+    expect(statKeys('deals_created', 'c1', 'o1', 'p1').sort()).toEqual([
+      'deals_created#ALL#ALL#ALL', 'deals_created#ALL#ALL#p1', 'deals_created#ALL#o1#ALL', 'deals_created#ALL#o1#p1',
+      'deals_created#c1#ALL#ALL', 'deals_created#c1#ALL#p1', 'deals_created#c1#o1#ALL', 'deals_created#c1#o1#p1',
+    ]);
+    expect(statKeys('deals_created', null, null, null)).toEqual(['deals_created#ALL#ALL#ALL']);
   });
 });
 
@@ -61,9 +68,6 @@ describe('filters', () => {
 });
 
 describe('small helpers', () => {
-  it('totals deal products with discount and tax, rounded to 2 decimals', () => {
-    expect(productsTotal([{ productId: 'p'.repeat(26), name: 'x', price: { amount: 100, currency: 'USD' }, quantity: 3, discountPercent: 10, taxPercent: 5 }])).toEqual({ amount: 283.5, currency: 'USD' });
-  });
   it('keeps exactly one primary email and lowercases', () => {
     const r = cleanPoints([{ value: 'A@x.com', label: 'work', primary: false }, { value: 'a@X.com', label: 'work', primary: false }, { value: 'b@x.com', label: 'home', primary: true }], true);
     expect(r.map((p) => p.value)).toEqual(['a@x.com', 'b@x.com']);

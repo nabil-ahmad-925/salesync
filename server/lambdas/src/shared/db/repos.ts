@@ -15,6 +15,7 @@ import { Label, Channel, FieldOption, SavedFilter, ViewPreference } from '../typ
 import { EmailAccount, CalendarAccount } from '../types/accounts';
 import { EmailThread, EmailDraft, EmailTemplate } from '../types/email';
 import { BoardColumn, PortfolioProject, ProjectComment } from '../types/project-board';
+import { ProjectTask } from '../types/project-task';
 import { Canvas, CanvasFolder, CanvasNode, CanvasEdge } from '../types/canvas';
 import { Role } from '../types/role';
 import { User } from '../types/user';
@@ -146,10 +147,25 @@ export const draftRepo = createRepository({
   table: () => tables.emailDrafts,
   keys: (d) => ({ PK: `DRAFT#${d.id}`, SK: 'META', ...owner('DRAFT', d.authorId, `${d.updatedAt}#${d.id}`), ...(d.status === 'queued' && d.scheduledAt ? { GSI2PK: 'DRAFT#SCHEDULED', GSI2SK: `${d.scheduledAt}#${d.id}` } : {}), GSI4PK: `DRAFT#${d.authorId}#${d.status}`, GSI4SK: `${d.updatedAt}#${d.id}` }),
 });
+/**
+ * Project index layout (projects table):
+ *  - GSI4  `PROJECT#COL#{columnId}` / `{rank}#{id}`           board column, rank order (active projects only)
+ *  - GSI4  `PROJECT#COL#archived` / `{archivedAt}#{id}`        archive listing (newest archived last; query backwards)
+ *  - GSI2  `TYPE#PROJECT` / `{createdAt}#{id}`                 active-project list (archived projects have no GSI2 keys)
+ *  - GSI5  `SEARCH#PROJECT#{xx}` / `{title}#{id}`              title prefix search
+ */
+export const ARCHIVED_PK = 'PROJECT#COL#archived';
+export const projectColumnPk = (columnId: string) => `PROJECT#COL#${columnId}`;
 export const projectRepo = createRepository({
   entityType: 'PortfolioProject', schema: PortfolioProject, metaKey: meta('PROJECT'),
   table: () => tables.projects,
-  keys: (p) => ({ PK: `PROJECT#${p.id}`, SK: 'META', GSI4PK: `PROJECT#COL#${p.isArchived ? 'archived' : p.columnId}`, GSI4SK: `${p.rank}#${p.id}`, ...searchKeys('PROJECT', p.title, p.id) }),
+  keys: (p) => ({
+    PK: `PROJECT#${p.id}`, SK: 'META',
+    ...(p.isArchived
+      ? { GSI4PK: ARCHIVED_PK, GSI4SK: `${p.archivedAt ?? p.updatedAt}#${p.id}` }
+      : { GSI4PK: projectColumnPk(p.columnId), GSI4SK: `${p.rank}#${p.id}`, ...byType('PROJECT', p.createdAt, p.id) }),
+    ...searchKeys('PROJECT', p.title, p.id),
+  }),
 });
 export const projectCommentRepo = createRepository({
   entityType: 'ProjectComment', schema: ProjectComment, metaKey: (id) => ({ PK: 'PROJECT#unknown', SK: `COMMENT#${id}` }),
@@ -169,4 +185,28 @@ export const canvasNodeRepo = createRepository({
 export const canvasEdgeRepo = createRepository({
   entityType: 'CanvasEdge', schema: CanvasEdge, metaKey: (id) => ({ PK: 'CANVAS#unknown', SK: `EDGE#${id}` }), keys: (e) => ({ PK: `CANVAS#${e.canvasId}`, SK: `EDGE#${e.id}` }),
   table: () => tables.canvases,
+});
+
+/**
+ * Project task index layout (project-tasks table). `d` is the done flag (0/1) and `due` is the due date or the
+ * `9999-99-99` sentinel so undated tasks sort last. Sort keys are `{due}#{id}`, which gives date-window range queries.
+ *  - GSI2  `PTASK#DONE#{d}` / `{due}#{id}`                                tenant-wide task list
+ *  - GSI4  `PTASK#PROJECT#{projectId}#DONE#{d}` / `{due}#{id}`            tasks of one project
+ *  - GSI1  `PTASK#ASSIGNEE#{userId}#DONE#{d}` / `{due}#{id}`              one link item per assignee (SK `ASSIGNEE#{userId}` under the task's PK)
+ */
+export const NO_DUE_DATE = '9999-99-99';
+export const taskSortKey = (t: { dueDate: string | null; id: string }) => `${t.dueDate ?? NO_DUE_DATE}#${t.id}`;
+export const taskIndexPk = {
+  all: (done: boolean) => `PTASK#DONE#${done ? 1 : 0}`,
+  project: (projectId: string, done: boolean) => `PTASK#PROJECT#${projectId}#DONE#${done ? 1 : 0}`,
+  assignee: (userId: string, done: boolean) => `PTASK#ASSIGNEE#${userId}#DONE#${done ? 1 : 0}`,
+};
+export const projectTaskRepo = createRepository({
+  entityType: 'ProjectTask', schema: ProjectTask, metaKey: meta('PTASK'),
+  table: () => tables.projectTasks,
+  keys: (t) => ({
+    PK: `PTASK#${t.id}`, SK: 'META',
+    GSI2PK: taskIndexPk.all(t.done), GSI2SK: taskSortKey(t),
+    GSI4PK: taskIndexPk.project(t.projectId, t.done), GSI4SK: taskSortKey(t),
+  }),
 });

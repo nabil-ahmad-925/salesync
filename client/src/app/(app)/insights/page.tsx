@@ -18,11 +18,11 @@ const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86_400_000));
 
 export default function Insights() {
-  const { channels, users, pipelines } = useRef_();
+  const { channels, pipelines } = useRef_();
   const [section, setSection] = useState<'overview' | 'channels'>('overview'); useCrumbs('Insights', section === 'overview' ? 'Outreach overview' : 'Channels');
   const [from, setFrom] = useState(daysAgo(29)); const [to, setTo] = useState(daysAgo(0));
-  const [channelId, setChannel] = useState(''); const [ownerId, setOwner] = useState(''); const [pipelineId, setPipeline] = useState('');
-  const { data, error, loading } = useFetch(() => get<Overview>('/insights/overview', { from, to, channelId, ownerId, pipelineId }), [from, to, channelId, ownerId, pipelineId]);
+  const [channelId, setChannel] = useState(''); const [pipelineId, setPipeline] = useState('');
+  const { data, error, loading } = useFetch(() => get<Overview>('/insights/overview', { from, to, channelId, pipelineId }), [from, to, channelId, pipelineId]);
   const kpi = (label: string, value: string | number, hint?: string) => <div className="kpi" title={hint}><div className="v">{value}</div><div className="l">{label}</div></div>;
   return (
     <SubLayout nav={<><div className="ins-side"><h4><Icon name="insights" size={18} /> Reports <Icon name="chevronDown" size={14} /></h4></div><SubItem icon="insights" on={section === 'overview'} onClick={() => setSection('overview')}>Outreach overview</SubItem><SubItem icon="board" on={section === 'channels'} onClick={() => setSection('channels')}>Channels</SubItem></>}>
@@ -32,7 +32,7 @@ export default function Insights() {
         <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} aria-label="From" /><span className="muted">to</span><input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} aria-label="To" />
         <select value={channelId} onChange={(e) => { setChannel(e.target.value); setPipeline(''); }} aria-label="Channel"><option value="">All channels</option>{channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         <select value={pipelineId} onChange={(e) => { setPipeline(e.target.value); setChannel(''); }} aria-label="Pipeline"><option value="">All pipelines</option>{pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-        <select value={ownerId} onChange={(e) => setOwner(e.target.value)} aria-label="Owner"><option value="">All owners</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></div>
+      </div>
       <ErrorBox error={error} />
       {!data ? (loading ? <Loading /> : null) : <>
         {section === 'overview' && <><div className="kpis">

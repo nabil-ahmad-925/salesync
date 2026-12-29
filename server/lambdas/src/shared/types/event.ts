@@ -5,6 +5,7 @@ export const EVENT_TYPES = [
   'created', 'updated', 'deleted', 'stage_changed', 'status_changed', 'outreach_sent', 'reply_received',
   'lead_created', 'lead_converted', 'deal_created', 'meeting_booked', 'deal_won', 'deal_lost', 'note_added',
   'activity_done', 'email_sent', 'email_received', 'credential_revealed',
+  'moved', 'archived', 'unarchived',
 ] as const;
 export const CrmEvent = z.object({
   id: Id,
