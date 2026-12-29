@@ -27,7 +27,7 @@ async function importContactRow(r: string[], cell: Cell, job: Record<string, unk
   const input = CreateContactInput.parse({
     firstName: first, lastName: last, ownerId: job.createdBy, organizationId: org?.id ?? null, statusId: status?.id ?? null, sourceChannelId: channel?.id ?? null,
     emails: email ? [{ value: email, label: 'work', primary: true }] : [], phones: cell(r, 'phone') ? [{ value: cell(r, 'phone'), label: 'work', primary: true }] : [],
-    linkedinUrl: /^https?:\/\
+    linkedinUrl: /^https?:\/\//.test(cell(r, 'linkedin')) ? cell(r, 'linkedin') : null,
   });
   await createContact(input, job.createdBy as string);
 }
