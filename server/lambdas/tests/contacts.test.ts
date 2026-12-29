@@ -77,6 +77,25 @@ describe('contacts and organizations', () => {
     expect((await call(contacts, admin, 'GET', `/organizations/${second.id}`)).body.contactsCount).toBe(1);
   });
 
+  it('detaches contacts from an organization when it is deleted', async () => {
+    const org = (await call(contacts, admin, 'POST', '/organizations', { name: 'Doomed Org' })).body;
+    const first = (await call(contacts, admin, 'POST', '/contacts', { firstName: 'Detach One', organizationId: org.id })).body;
+    const second = (await call(contacts, admin, 'POST', '/contacts', { firstName: 'Detach Two', organizationId: org.id })).body;
+    const elsewhere = (await call(contacts, admin, 'POST', '/organizations', { name: 'Safe Org' })).body;
+    const bystander = (await call(contacts, admin, 'POST', '/contacts', { firstName: 'Bystander', organizationId: elsewhere.id })).body;
+
+    expect((await call(contacts, admin, 'DELETE', `/organizations/${org.id}`)).status).toBe(200);
+
+    for (const id of [first.id, second.id]) {
+      const after = (await call(contacts, admin, 'GET', `/contacts/${id}`)).body;
+      expect(after.organizationId).toBeNull();
+      expect(after.organization).toBeNull();
+    }
+    expect((await call(contacts, admin, 'GET', `/organizations/${org.id}`)).status).toBe(404);
+    expect((await call(contacts, admin, 'GET', `/contacts/${bystander.id}`)).body.organizationId).toBe(elsewhere.id);
+    expect((await call(contacts, admin, 'GET', `/organizations/${elsewhere.id}`)).body.contactsCount).toBe(1);
+  });
+
   it('applies admin-configured duplicate rules and validates selected fields', async () => {
     const org = (await call(contacts, admin, 'POST', '/organizations', { name: 'Match Org' })).body;
     await call(contacts, admin, 'POST', '/contacts', { firstName: 'Same', lastName: 'Person', organizationId: org.id });

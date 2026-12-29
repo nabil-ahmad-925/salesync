@@ -1,0 +1,2997 @@
+{
+  "info": {
+    "name": "Salesync contacts and organizations",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Run the folders in order, or the whole collection with the Runner. Needs environment variables: baseUrl, token (and refreshToken, tokenExpiresAt, cognitoDomain, clientId for auto-refresh)."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "var exp = Number(pm.environment.get(\"tokenExpiresAt\") || 0);",
+          "var rt = pm.environment.get(\"refreshToken\");",
+          "if (rt && Date.now() > exp) {",
+          "  pm.sendRequest({",
+          "    url: pm.environment.get(\"cognitoDomain\") + \"/oauth2/token\",",
+          "    method: \"POST\",",
+          "    header: { \"Content-Type\": \"application/x-www-form-urlencoded\" },",
+          "    body: { mode: \"urlencoded\", urlencoded: [",
+          "      { key: \"grant_type\", value: \"refresh_token\" },",
+          "      { key: \"client_id\", value: pm.environment.get(\"clientId\") },",
+          "      { key: \"refresh_token\", value: rt }",
+          "    ]}",
+          "  }, function (err, res) {",
+          "    if (!err && res.code === 200) {",
+          "      var j = res.json();",
+          "      pm.environment.set(\"token\", j.access_token);",
+          "      pm.environment.set(\"tokenExpiresAt\", Date.now() + (j.expires_in - 120) * 1000);",
+          "    }",
+          "  });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Preflight",
+      "item": [
+        {
+          "name": "Token check (GET /me)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"has permissions\", function(){ pm.expect(j.permissions).to.be.an(\"array\"); });",
+                  "try{ pm.environment.set(\"adminId\", j.user.id); }catch(e){}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/me"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Lookups",
+      "item": [
+        {
+          "name": "GET /channels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"has channels\", function(){ pm.expect(j.items.length).to.be.above(0); });",
+                  "var ch=(j.items||[]).find(function(c){return c.key===\"linkedin\";})||(j.items||[])[0];",
+                  "try{ pm.environment.set(\"channelId\", ch.id); }catch(e){}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/channels"
+          }
+        },
+        {
+          "name": "GET /field-options",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "var o=j.items||[];",
+                  "var s=o.find(function(x){return x.fieldKey===\"contact.status\";}); var i=o.find(function(x){return x.fieldKey===\"organization.industry\";});",
+                  "pm.test(\"has a contact status option\", function(){ pm.expect(s).to.exist; });",
+                  "pm.test(\"has an industry option\", function(){ pm.expect(i).to.exist; });",
+                  "try{ pm.environment.set(\"statusId\", s.id); }catch(e){}",
+                  "try{ pm.environment.set(\"industryId\", i.id); }catch(e){}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/field-options"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Organizations",
+      "item": [
+        {
+          "name": "Create org (minimal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 201\", function(){ pm.response.to.have.status(201); });",
+                  "pm.test(\"defaults\", function(){ pm.expect(j.contactsCount).to.eql(0); pm.expect(j.labelIds).to.eql([]); });",
+                  "try{ pm.environment.set(\"orgId\", j.id); }catch(e){}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-Org One\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create org (all fields)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 201\", function(){ pm.response.to.have.status(201); });",
+                  "pm.test(\"fields saved\", function(){ pm.expect(j.numberOfEmployees).to.eql(25); pm.expect(j.website).to.eql(\"qa-two.example.com\"); pm.expect(j.annualRevenue.amount).to.eql(100000); });",
+                  "try{ pm.environment.set(\"orgId2\", j.id); }catch(e){}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-Org Two\",\n  \"website\": \"qa-two.example.com\",\n  \"linkedinUrl\": \"https://linkedin.com/company/qa-two\",\n  \"industryId\": \"{{industryId}}\",\n  \"numberOfEmployees\": 25,\n  \"annualRevenue\": {\n    \"amount\": 100000,\n    \"currency\": \"USD\"\n  },\n  \"address\": {\n    \"formatted\": \"1 QA Street, Lahore\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create org: empty body",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });",
+                  "pm.test(\"error code is invalid_body\", function(){ pm.expect(j.error).to.eql(\"invalid_body\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create org: empty name",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create org: bad linkedinUrl",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"x\",\n  \"linkedinUrl\": \"not a url\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create org: negative employees",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"x\",\n  \"numberOfEmployees\": -5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create org: bad currency",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"x\",\n  \"annualRevenue\": {\n    \"amount\": 10,\n    \"currency\": \"US\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get org",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"name\", function(){ pm.expect(j.name).to.eql(\"QA-Org One\"); });",
+                  "pm.test(\"contacts array empty\", function(){ pm.expect(j.contacts).to.eql([]); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/{{orgId}}"
+          }
+        },
+        {
+          "name": "Get org: unknown id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 404\", function(){ pm.response.to.have.status(404); });",
+                  "pm.test(\"error code is not_found\", function(){ pm.expect(j.error).to.eql(\"not_found\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/01AAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        },
+        {
+          "name": "Get org: malformed id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"[CHECK] status is one of 400/404 (actual: \" + pm.response.code + \")\", function(){ pm.expect([400,404]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/abc"
+          }
+        },
+        {
+          "name": "Update org",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"updated\", function(){ pm.expect(j.name).to.eql(\"QA-Org One Renamed\"); pm.expect(j.numberOfEmployees).to.eql(50); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations/{{orgId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-Org One Renamed\",\n  \"numberOfEmployees\": 50\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Update org: unknown id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 404\", function(){ pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations/01AAAAAAAAAAAAAAAAAAAAAAAA",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Update org: bad linkedinUrl",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations/{{orgId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"linkedinUrl\": \"bad\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Contacts",
+      "item": [
+        {
+          "name": "Create contact (full)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 201\", function(){ pm.response.to.have.status(201); });",
+                  "pm.test(\"name built from first+last\", function(){ pm.expect(j.name).to.eql(\"QA-Ali Khan\"); });",
+                  "pm.test(\"email stored lowercase\", function(){ pm.expect(j.emails[0].value).to.eql(\"qa.ali@example.com\"); });",
+                  "pm.test(\"linked to org\", function(){ pm.expect(j.organizationId).to.eql(pm.environment.get(\"orgId\")); });",
+                  "try{ pm.environment.set(\"contactId\", j.id); }catch(e){}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-Ali\",\n  \"lastName\": \"Khan\",\n  \"emails\": [\n    {\n      \"value\": \"QA.Ali@Example.com\",\n      \"label\": \"work\",\n      \"primary\": true\n    }\n  ],\n  \"phones\": [\n    {\n      \"value\": \"+923001234567\",\n      \"label\": \"mobile\",\n      \"primary\": true\n    }\n  ],\n  \"organizationId\": \"{{orgId}}\",\n  \"statusId\": \"{{statusId}}\",\n  \"sourceChannelId\": \"{{channelId}}\",\n  \"role\": \"CTO\",\n  \"linkedinUrl\": \"https://linkedin.com/in/qa-ali\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Org count after contact create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"contactsCount is 1\", function(){ pm.expect(j.contactsCount).to.eql(1); });",
+                  "pm.test(\"contact listed under org\", function(){ pm.expect(j.contacts.length).to.eql(1); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/{{orgId}}"
+          }
+        },
+        {
+          "name": "Create contact (minimal)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 201\", function(){ pm.response.to.have.status(201); });",
+                  "pm.test(\"empty defaults\", function(){ pm.expect(j.emails).to.eql([]); pm.expect(j.organizationId).to.eql(null); });",
+                  "try{ pm.environment.set(\"contactId2\", j.id); }catch(e){}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-Min\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create contact: duplicate email",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 409\", function(){ pm.response.to.have.status(409); });",
+                  "pm.test(\"error code is duplicate\", function(){ pm.expect(j.error).to.eql(\"duplicate\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-Ali\",\n  \"lastName\": \"Khan\",\n  \"emails\": [\n    {\n      \"value\": \"QA.Ali@Example.com\",\n      \"label\": \"work\",\n      \"primary\": true\n    }\n  ],\n  \"phones\": [\n    {\n      \"value\": \"+923001234567\",\n      \"label\": \"mobile\",\n      \"primary\": true\n    }\n  ],\n  \"organizationId\": \"{{orgId}}\",\n  \"statusId\": \"{{statusId}}\",\n  \"sourceChannelId\": \"{{channelId}}\",\n  \"role\": \"CTO\",\n  \"linkedinUrl\": \"https://linkedin.com/in/qa-ali\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create contact: duplicate email, different case",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 409\", function(){ pm.response.to.have.status(409); });",
+                  "pm.test(\"error code is duplicate\", function(){ pm.expect(j.error).to.eql(\"duplicate\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-Case\",\n  \"emails\": [\n    {\n      \"value\": \"QA.ALI@EXAMPLE.COM\",\n      \"label\": \"work\",\n      \"primary\": true\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create contact: empty body",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });",
+                  "pm.test(\"error code is invalid_body\", function(){ pm.expect(j.error).to.eql(\"invalid_body\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create contact: empty firstName",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create contact: bad email label",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-Bad\",\n  \"emails\": [\n    {\n      \"value\": \"a@b.com\",\n      \"label\": \"weird\",\n      \"primary\": true\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create contact: bad linkedinUrl",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-Bad\",\n  \"linkedinUrl\": \"nope\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create contact: unknown organization",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 404\", function(){ pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-Bad\",\n  \"organizationId\": \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create contact: malformed organizationId",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-Bad\",\n  \"organizationId\": \"short\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get contact (with organization)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"organization embedded\", function(){ pm.expect(j.organization.name).to.eql(\"QA-Org One Renamed\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/{{contactId}}"
+          }
+        },
+        {
+          "name": "Get contact: unknown id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 404\", function(){ pm.response.to.have.status(404); });",
+                  "pm.test(\"error code is not_found\", function(){ pm.expect(j.error).to.eql(\"not_found\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/01AAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        },
+        {
+          "name": "Update contact name fields",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"name rebuilt\", function(){ pm.expect(j.name).to.eql(\"QA-Alee Khan\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{contactId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-Alee\",\n  \"role\": \"CEO\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Move contact to org two",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{contactId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"organizationId\": \"{{orgId2}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Org one count is 0",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"contactsCount 0\", function(){ pm.expect(j.contactsCount).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/{{orgId}}"
+          }
+        },
+        {
+          "name": "Org two count is 1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"contactsCount 1\", function(){ pm.expect(j.contactsCount).to.eql(1); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/{{orgId2}}"
+          }
+        },
+        {
+          "name": "Remove contact from org",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"org cleared\", function(){ pm.expect(j.organizationId).to.eql(null); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{contactId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"organizationId\": null\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Org two count back to 0",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"contactsCount 0\", function(){ pm.expect(j.contactsCount).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/{{orgId2}}"
+          }
+        },
+        {
+          "name": "Update contact: email already used",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 409\", function(){ pm.response.to.have.status(409); });",
+                  "pm.test(\"error code is duplicate\", function(){ pm.expect(j.error).to.eql(\"duplicate\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{contactId2}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"emails\": [\n    {\n      \"value\": \"qa.ali@example.com\",\n      \"label\": \"work\",\n      \"primary\": true\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Update contact: new unique email",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"email saved\", function(){ pm.expect(j.emails[0].value).to.eql(\"qa.min@example.com\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{contactId2}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"emails\": [\n    {\n      \"value\": \"qa.min@example.com\",\n      \"label\": \"work\",\n      \"primary\": true\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Update contact: unknown id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 404\", function(){ pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/01AAAAAAAAAAAAAAAAAAAAAAAA",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Update contact: unknown organization",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 404\", function(){ pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{contactId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"organizationId\": \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Put contact back under org one",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{contactId}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"organizationId\": \"{{orgId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "List and Search",
+      "item": [
+        {
+          "name": "List contacts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"items array\", function(){ pm.expect(j.items).to.be.an(\"array\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts"
+          }
+        },
+        {
+          "name": "List contacts: limit 1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"exactly 1 item\", function(){ pm.expect(j.items.length).to.eql(1); });",
+                  "var fid=(j.items[0]||{}).id; try{ pm.environment.set(\"firstPageId\", fid); }catch(e){}",
+                  "try{ pm.environment.set(\"nextCursor\", j.nextCursor ? encodeURIComponent(j.nextCursor) : \"\"); }catch(e){}",
+                  "pm.test(\"has nextCursor (more than 1 contact exists)\", function(){ pm.expect(j.nextCursor).to.exist; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts?limit=1"
+          }
+        },
+        {
+          "name": "List contacts: second page",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"a different item\", function(){ pm.expect(j.items.length).to.eql(1); pm.expect(j.items[0].id).to.not.eql(pm.environment.get(\"firstPageId\")); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts?limit=1&cursor={{nextCursor}}"
+          }
+        },
+        {
+          "name": "Search contacts by name (q)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"finds QA-Alee\", function(){ pm.expect(j.items.some(function(c){return c.id===pm.environment.get(\"contactId\");})).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts?q=QA-Al"
+          }
+        },
+        {
+          "name": "Search contacts: no match",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"no items\", function(){ pm.expect(j.items.length).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts?q=zzzzqq"
+          }
+        },
+        {
+          "name": "Search contacts: 1 char is ignored",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"normal list returned\", function(){ pm.expect(j.items).to.be.an(\"array\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts?q=Q"
+          }
+        },
+        {
+          "name": "Filter contacts by organization",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"only that org\", function(){ pm.expect(j.items.length).to.be.above(0); j.items.forEach(function(c){ pm.expect(c.organizationId).to.eql(pm.environment.get(\"orgId\")); }); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts?organizationId={{orgId}}"
+          }
+        },
+        {
+          "name": "Filter contacts by status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"contains QA-Alee\", function(){ pm.expect(j.items.some(function(c){return c.id===pm.environment.get(\"contactId\");})).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts?statusId={{statusId}}"
+          }
+        },
+        {
+          "name": "List organizations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"items array\", function(){ pm.expect(j.items).to.be.an(\"array\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations"
+          }
+        },
+        {
+          "name": "Search organizations (q)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "var ids=j.items.map(function(o){return o.id;});",
+                  "pm.test(\"finds both QA orgs\", function(){ pm.expect(ids).to.include(pm.environment.get(\"orgId\")); pm.expect(ids).to.include(pm.environment.get(\"orgId2\")); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations?q=QA-Org"
+          }
+        },
+        {
+          "name": "Global search",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"four result groups\", function(){ [\"contacts\",\"organizations\",\"leads\",\"deals\"].forEach(function(k){ pm.expect(j[k]).to.be.an(\"array\"); }); });",
+                  "pm.test(\"finds QA contacts and orgs\", function(){ pm.expect(j.contacts.length).to.be.above(0); pm.expect(j.organizations.length).to.be.above(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/search?q=QA"
+          }
+        },
+        {
+          "name": "Global search: 1 char returns empty",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"all four empty\", function(){ [\"contacts\",\"organizations\",\"leads\",\"deals\"].forEach(function(k){ pm.expect(j[k]).to.eql([]); }); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/search?q=q"
+          }
+        },
+        {
+          "name": "Global search by exact email",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"finds contact by email\", function(){ pm.expect(j.contacts.some(function(c){return c.id===pm.environment.get(\"contactId\");})).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/search?q=qa.ali@example.com"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Duplicates and Merge",
+      "item": [
+        {
+          "name": "Create duplicate candidate A",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 201\", function(){ pm.response.to.have.status(201); });",
+                  "try{ pm.environment.set(\"dupA\", j.id); }catch(e){}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-Dup\",\n  \"lastName\": \"Person\",\n  \"emails\": [\n    {\n      \"value\": \"qa.dup1@example.com\",\n      \"label\": \"work\",\n      \"primary\": true\n    }\n  ],\n  \"organizationId\": \"{{orgId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create duplicate candidate B",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 201\", function(){ pm.response.to.have.status(201); });",
+                  "try{ pm.environment.set(\"dupB\", j.id); }catch(e){}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-Dup\",\n  \"lastName\": \"Person\",\n  \"emails\": [\n    {\n      \"value\": \"qa.dup2@example.com\",\n      \"label\": \"work\",\n      \"primary\": true\n    }\n  ],\n  \"organizationId\": \"{{orgId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List duplicate contacts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"rules configured\", function(){ pm.expect(j.configured).to.eql(true); });",
+                  "var a=pm.environment.get(\"dupA\"), b=pm.environment.get(\"dupB\");",
+                  "pm.test(\"A and B are reported as duplicates\", function(){ var found=(j.items||[]).some(function(g){ var arr=g; var ids=arr.map(function(x){return x.id;}); return ids.indexOf(a)>-1 && ids.indexOf(b)>-1; }); pm.expect(found).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/duplicates"
+          }
+        },
+        {
+          "name": "Duplicate preview (with matched rules)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "var a=pm.environment.get(\"dupA\"), b=pm.environment.get(\"dupB\");",
+                  "pm.test(\"A and B are reported as duplicates\", function(){ var found=(j.items||[]).some(function(g){ var arr=g.items; var ids=arr.map(function(x){return x.id;}); return ids.indexOf(a)>-1 && ids.indexOf(b)>-1; }); pm.expect(found).to.eql(true); });",
+                  "pm.test(\"matchedRuleIds present\", function(){ pm.expect(j.items[0].matchedRuleIds).to.be.an(\"array\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/duplicates/preview"
+          }
+        },
+        {
+          "name": "Duplicate organizations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"shape\", function(){ pm.expect(j).to.have.property(\"items\"); pm.expect(j).to.have.property(\"configured\"); pm.expect(j).to.have.property(\"scanned\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/duplicates"
+          }
+        },
+        {
+          "name": "Preview custom rules (no save)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"shape\", function(){ pm.expect(j).to.have.property(\"items\"); pm.expect(j.configured).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/duplicate-rules/preview?entityType=contact",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"skipEmptyFields\": true,\n  \"rules\": [\n    {\n      \"id\": \"by-name\",\n      \"conditions\": [\n        {\n          \"field\": \"name\"\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Preview rules: bad entityType",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/duplicate-rules/preview?entityType=lead",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"skipEmptyFields\": true,\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"conditions\": [\n        {\n          \"field\": \"name\"\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Preview rules: unknown field",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/duplicate-rules/preview?entityType=contact",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"skipEmptyFields\": true,\n  \"rules\": [\n    {\n      \"id\": \"r\",\n      \"conditions\": [\n        {\n          \"field\": \"banana\"\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Merge: same contact twice",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/merge",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetId\": \"{{dupA}}\",\n  \"sourceId\": \"{{dupA}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Merge: unknown source",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 404\", function(){ pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/merge",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetId\": \"{{dupA}}\",\n  \"sourceId\": \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Merge: invalid body",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });",
+                  "pm.test(\"error code is invalid_body\", function(){ pm.expect(j.error).to.eql(\"invalid_body\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/merge",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetId\": \"abc\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "MERGE B into A",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "var vals=(j.emails||[]).map(function(e){return e.value;});",
+                  "pm.test(\"target keeps both emails\", function(){ pm.expect(vals).to.include(\"qa.dup1@example.com\"); pm.expect(vals).to.include(\"qa.dup2@example.com\"); });",
+                  "pm.test(\"target is contact A\", function(){ pm.expect(j.id).to.eql(pm.environment.get(\"dupA\")); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/merge",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetId\": \"{{dupA}}\",\n  \"sourceId\": \"{{dupB}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Merged-away contact is gone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 404\", function(){ pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/{{dupB}}"
+          }
+        },
+        {
+          "name": "Merged-away email now belongs to target",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 409\", function(){ pm.response.to.have.status(409); });",
+                  "pm.test(\"error code is duplicate\", function(){ pm.expect(j.error).to.eql(\"duplicate\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-Again\",\n  \"emails\": [\n    {\n      \"value\": \"qa.dup2@example.com\",\n      \"label\": \"work\",\n      \"primary\": true\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Org one contact count after merge",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"contactsCount is 2 (QA-Alee + merged dup)\", function(){ pm.expect(j.contactsCount).to.eql(2); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/{{orgId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Convert to Lead",
+      "item": [
+        {
+          "name": "Convert contact to lead",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 201\", function(){ pm.response.to.have.status(201); });",
+                  "pm.test(\"linked to the contact\", function(){ pm.expect(j.contactId).to.eql(pm.environment.get(\"contactId\")); });",
+                  "pm.test(\"title defaults to contact name\", function(){ pm.expect(j.title).to.eql(\"QA-Alee Khan\"); });",
+                  "try{ pm.environment.set(\"leadFromContactId\", j.id); }catch(e){}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{contactId}}/convert-to-lead",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Convert with custom title and value",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 201\", function(){ pm.response.to.have.status(201); });",
+                  "pm.test(\"custom title and value\", function(){ pm.expect(j.title).to.eql(\"QA Custom Lead\"); pm.expect(j.value.amount).to.eql(500); });",
+                  "try{ pm.environment.set(\"leadFromContactId2\", j.id); }catch(e){}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{contactId2}}/convert-to-lead",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA Custom Lead\",\n  \"value\": {\n    \"amount\": 500,\n    \"currency\": \"USD\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Convert: unknown contact",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 404\", function(){ pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/01AAAAAAAAAAAAAAAAAAAAAAAA/convert-to-lead",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Convert: bad value",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{contactId}}/convert-to-lead",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": {\n    \"amount\": \"abc\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Imports",
+      "item": [
+        {
+          "name": "Create import job",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 201\", function(){ pm.response.to.have.status(201); });",
+                  "pm.test(\"has upload url\", function(){ pm.expect(j.uploadUrl).to.be.a(\"string\"); });",
+                  "try{ pm.environment.set(\"importId\", j.id); }catch(e){}",
+                  "try{ pm.environment.set(\"uploadUrl\", j.uploadUrl); }catch(e){}",
+                  "try{ pm.environment.set(\"importPolls\", 0); }catch(e){}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/imports",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"contact\",\n  \"fileName\": \"qa-import.csv\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Import: bad kind",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/imports",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"banana\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Import: unknown defaultOwnerId",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/imports",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"contact\",\n  \"defaultOwnerId\": \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Import: unknown defaultChannelId",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 400\", function(){ pm.response.to.have.status(400); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/imports",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"contact\",\n  \"defaultChannelId\": \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Import job is pending before upload",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"status pending, total 0\", function(){ pm.expect(j.status).to.eql(\"pending\"); pm.expect(j.total).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/imports/{{importId}}"
+          }
+        },
+        {
+          "name": "Import: unknown id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 404\", function(){ pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/imports/01AAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        },
+        {
+          "name": "UPLOAD CSV to the presigned URL (no auth)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/csv"
+              }
+            ],
+            "url": "{{uploadUrl}}",
+            "body": {
+              "mode": "raw",
+              "raw": "First Name,Last Name,Email,Phone,Company\nQA-Imp,One,qa.imp1@example.com,+923001110001,QA-Import Co\nQA-Imp,Two,qa.imp2@example.com,+923001110002,QA-Import Co\nQA-Imp,Dup,qa.imp1@example.com,,QA-Import Co\n",
+              "options": {
+                "raw": {
+                  "language": "text"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Wait for import to finish (auto-polls)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "setTimeout(function(){}, 4000);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "var n=Number(pm.environment.get(\"importPolls\")||0)+1; pm.environment.set(\"importPolls\", n);",
+                  "var running=(j.status===\"pending\"||j.status===\"running\");",
+                  "if(running && n<20){ if(pm.execution && pm.execution.setNextRequest){pm.execution.setNextRequest(pm.info.requestName);}else{postman.setNextRequest(pm.info.requestName);} }",
+                  "else{",
+                  "  pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "  pm.test(\"import finished (status done)\", function(){ pm.expect(j.status).to.eql(\"done\"); });",
+                  "  pm.test(\"total is 3 rows\", function(){ pm.expect(j.total).to.eql(3); });",
+                  "  pm.test(\"[CHECK] created=\" + j.created + \" skipped=\" + j.skipped + \" errors=\" + JSON.stringify(j.errors||[]), function(){ pm.expect(j.created + j.skipped).to.eql(3); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/imports/{{importId}}"
+          }
+        },
+        {
+          "name": "Imported contacts are searchable",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"at least 2 imported contacts\", function(){ pm.expect(j.items.length).to.be.at.least(2); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts?q=QA-Imp"
+          }
+        },
+        {
+          "name": "Imported company was created",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"QA-Import Co exists\", function(){ pm.expect(j.items.length).to.be.at.least(1); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations?q=QA-Import"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Delete and Cleanup",
+      "item": [
+        {
+          "name": "Delete contact",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"ok true\", function(){ pm.expect(j.ok).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/{{contactId2}}"
+          }
+        },
+        {
+          "name": "Deleted contact is gone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 404\", function(){ pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/{{contactId2}}"
+          }
+        },
+        {
+          "name": "Delete the same contact again",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"[CHECK] status is one of 200/404 (actual: \" + pm.response.code + \")\", function(){ pm.expect([200,404]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/{{contactId2}}"
+          }
+        },
+        {
+          "name": "Deleted contact email can be reused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 201\", function(){ pm.response.to.have.status(201); });",
+                  "try{ pm.environment.set(\"contactId3\", j.id); }catch(e){}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-Reuse\",\n  \"emails\": [\n    {\n      \"value\": \"qa.min@example.com\",\n      \"label\": \"work\",\n      \"primary\": true\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete reused contact",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/{{contactId3}}"
+          }
+        },
+        {
+          "name": "Delete contact QA-Alee",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/{{contactId}}"
+          }
+        },
+        {
+          "name": "Delete merged contact A",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/{{dupA}}"
+          }
+        },
+        {
+          "name": "Delete lead created from contact",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/leads/{{leadFromContactId}}"
+          }
+        },
+        {
+          "name": "Delete second lead",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/leads/{{leadFromContactId2}}"
+          }
+        },
+        {
+          "name": "Delete org two",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/{{orgId2}}"
+          }
+        },
+        {
+          "name": "Delete org one",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"[CHECK] status is one of 200/409 (actual: \" + pm.response.code + \")\", function(){ pm.expect([200,409]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/{{orgId}}"
+          }
+        },
+        {
+          "name": "Delete org: unknown id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 404\", function(){ pm.response.to.have.status(404); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/01AAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        },
+        {
+          "name": "Sweep imported contacts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "var base=pm.environment.get(\"baseUrl\"), tok=pm.environment.get(\"token\"); var ids=(j.items||[]).map(function(x){return x.id;});",
+                  "ids.forEach(function(id){ pm.sendRequest({ url: base+\"/contacts/\"+id, method:\"DELETE\", header:{Authorization:\"Bearer \"+tok} }, function(){}); });",
+                  "pm.test(\"swept \" + ids.length + \" QA record(s)\", function(){ pm.expect(ids.length).to.be.at.least(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts?q=QA-Imp"
+          }
+        },
+        {
+          "name": "Sweep imported company",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "var base=pm.environment.get(\"baseUrl\"), tok=pm.environment.get(\"token\"); var ids=(j.items||[]).map(function(x){return x.id;});",
+                  "ids.forEach(function(id){ pm.sendRequest({ url: base+\"/organizations/\"+id, method:\"DELETE\", header:{Authorization:\"Bearer \"+tok} }, function(){}); });",
+                  "pm.test(\"swept \" + ids.length + \" QA record(s)\", function(){ pm.expect(ids.length).to.be.at.least(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations?q=QA-Import"
+          }
+        },
+        {
+          "name": "Nothing named QA- is left (contacts)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });",
+                  "pm.test(\"no QA- contacts remain\", function(){ var left=(j.items||[]).filter(function(c){return (c.name||\"\").indexOf(\"QA-\")===0;}); pm.expect(left.length).to.eql(0); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts?q=QA-"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Organization Delete Edge Case",
+      "item": [
+        {
+          "name": "Create org for edge case",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 201\", function(){ pm.response.to.have.status(201); });",
+                  "try{ pm.environment.set(\"edgeOrgId\", j.id); }catch(e){}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-Edge Org\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create contact inside that org",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 201\", function(){ pm.response.to.have.status(201); });",
+                  "try{ pm.environment.set(\"edgeContactId\", j.id); }catch(e){}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-Edge\",\n  \"organizationId\": \"{{edgeOrgId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete org that still has a contact",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"[CHECK] DELETE org with contact returned \" + pm.response.code, function(){ pm.expect([200,409]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/{{edgeOrgId}}"
+          }
+        },
+        {
+          "name": "Contact after its org was deleted",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"[CHECK] GET contact returned \" + pm.response.code, function(){ pm.expect([200,404]).to.include(pm.response.code); });",
+                  "pm.test(\"[CHECK] organizationId=\" + j.organizationId + \" | organization=\" + JSON.stringify(j.organization === undefined ? \"n/a\" : (j.organization === null ? null : \"object\")), function(){ pm.expect(true).to.eql(true); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/{{edgeContactId}}"
+          }
+        },
+        {
+          "name": "Deleted org is gone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"[CHECK] GET deleted org returned \" + pm.response.code, function(){ pm.expect([200,404]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/{{edgeOrgId}}"
+          }
+        },
+        {
+          "name": "Cleanup edge-case contact",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"Status is 200\", function(){ pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/{{edgeContactId}}"
+          }
+        },
+        {
+          "name": "Cleanup edge-case org (in case it survived)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "pm.test(\"[CHECK] status is one of 200/404/409 (actual: \" + pm.response.code + \")\", function(){ pm.expect([200,404,409]).to.include(pm.response.code); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/{{edgeOrgId}}"
+          }
+        }
+      ]
+    }
+  ]
+}

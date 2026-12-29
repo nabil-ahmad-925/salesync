@@ -9,7 +9,7 @@ import { newId, nowIso, normalize } from '../../shared/db/util';
 import { pageLimit } from '../../shared/http/list';
 import { resolveFilter } from '../../shared/http/with-saved-filter';
 import { assertCanDelete } from '../../shared/http/permissions';
-import { badRequest, forbidden, notFound } from '../../shared/http/errors';
+import { HttpError, badRequest, forbidden, notFound } from '../../shared/http/errors';
 import { CreateContactInput, UpdateContactInput, type Contact } from '../../shared/types/contact';
 import { CreateOrganizationInput, UpdateOrganizationInput, type Organization } from '../../shared/types/organization';
 import { CreateImportInput, ImportJob } from '../../shared/types/import';
@@ -224,9 +224,24 @@ router.patch('/organizations/{id}', withAuth('organizations:write', UpdateOrgani
   await transact([item, ...(changes.length ? [eventItem({ entityType: 'organization', entityId: existing.id, actorId: req.ctx.userId, type: 'updated', ownerId: next.ownerId, changes })] : [])]);
   return next;
 }));
+// Contacts keep an organizationId, so deleting an organization must first detach them. Otherwise they point at a deleted record.
+async function detachContactsFromOrg(orgId: string, actorId: string): Promise<void> {
+  const ids: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await listChildIds({ type: 'ORG', id: orgId }, 'CONTACT#', { limit: 100, cursor });
+    ids.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  for (let i = 0; i < ids.length; i += 10) {
+    await Promise.all(ids.slice(i, i + 10).map((id) =>
+      updateContact(id, { organizationId: null }, actorId).catch((e: unknown) => { if (!(e instanceof HttpError && e.status === 404)) throw e; })));
+  }
+}
 router.delete('/organizations/{id}', withAuth('organizations:read', NoBody, async (req) => {
   const org = await orgRepo.require(req.params.id!, 'organization');
   assertCanDelete(req, 'organizations', org.ownerId);
+  await detachContactsFromOrg(org.id, req.ctx.userId);
   await transact([orgRepo.buildSoftDelete(org), eventItem({ entityType: 'organization', entityId: org.id, actorId: req.ctx.userId, type: 'deleted', ownerId: org.ownerId, meta: { name: org.name } })]);
   return { ok: true };
 }));
