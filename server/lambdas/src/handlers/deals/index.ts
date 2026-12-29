@@ -187,7 +187,6 @@ router.delete('/deals/{id}', withAuth('deals:read', NoBody, async (req) => {
 router.post('/deals/{id}/move', withAuth('deals:write', MoveDealInput, async (req, body) =>
   moveDeal(await dealRepo.require(req.params.id!, 'deal'), body.stageId, req.ctx.userId, body.pipelineId, body.version)));
 
-
 async function setStatus(req: { params: Record<string, string>; ctx: { userId: string } }, to: 'won' | 'lost' | 'open', reason?: string, expectedVersion?: number) {
   const deal = await dealRepo.require(req.params.id!, 'deal');
   if (deal.status === to) return deal;
@@ -261,9 +260,6 @@ router.post('/pipelines/reorder', withAuth('pipelines:manage', ReorderPipelinesI
                                                                                                 
                                                                                    
    
-
-
-
 
 router.put('/pipelines/{id}/stages', withAuth('pipelines:manage', PutStagesInput, async (req, body) => {
   const { stages: current, ...pipeline } = await getPipeline(req.params.id!);

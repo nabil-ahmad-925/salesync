@@ -84,7 +84,6 @@ export async function createDeal({ input, actorId, originLeadId = null, extra }:
 }
 export { dealStatePk };
 
-
 export function buildMoveDealTx(deal: Deal, stageId: string, actorId: string, pipelineId = deal.pipelineId, expectedVersion?: number): { items: TxItem[]; next: Deal } {
   const now = nowIso();
   const { item, next } = dealRepo.buildUpdate(deal, { stageId, pipelineId, stageChangedAt: now }, { expectedVersion });
@@ -104,9 +103,6 @@ export async function moveDeal(deal: Deal, stageId: string, actorId: string, pip
   return next;
 }
 
-
-
-
 export const MAX_TX_ITEMS = 100;
 
 const DEALS_PER_BATCH = Math.floor((MAX_TX_ITEMS - 10) / 2);
@@ -120,17 +116,12 @@ export interface PutStagesArgs {
 }
 export interface PutStagesResult { status: 'complete' | 'pending'; stages: Stage[]; pendingStageIds?: string[]; movedCount?: number; remainingCount?: number }
 
-
-
-
-
 export async function putStages({ pipelineId, current, desired, moveDealsTo, actorId }: PutStagesArgs): Promise<PutStagesResult> {
   const currentById = new Map(current.map((s) => [s.id, s]));
   for (const s of desired) if (s.id && !currentById.has(s.id)) throw badRequest(`Unknown stage ${s.id}`);
   const next: Stage[] = desired.map((s, order) => ({ id: s.id ?? newId(), pipelineId, name: s.name, order, probability: s.probability, rottenAfterDays: s.rottenAfterDays }));
   const kept = new Set(next.map((s) => s.id));
   const removed = current.filter((s) => !kept.has(s.id));
-
 
   const plans: { from: string; target: string }[] = [];
   for (const gone of removed) {
@@ -149,7 +140,6 @@ export async function putStages({ pipelineId, current, desired, moveDealsTo, act
     await transact(stageItems);
     return { status: 'complete', stages: next };
   }
-
 
   let totalDeals = 0;
   for (const plan of plans) totalDeals += await countDealsInStage(pipelineId, plan.from);
@@ -174,9 +164,6 @@ export async function putStages({ pipelineId, current, desired, moveDealsTo, act
     }
   }
 
-
-
-
   let moved = 0;
   for (const plan of plans) {
     let cursor: string | undefined;
@@ -190,13 +177,11 @@ export async function putStages({ pipelineId, current, desired, moveDealsTo, act
     } while (cursor);
   }
 
-
   const remaining = (await Promise.all(plans.map((p) => countDealsInStage(pipelineId, p.from)))).reduce((a, b) => a + b, 0);
   if (remaining > 0) {
 
     return { status: 'pending', stages: current, pendingStageIds: plans.map((p) => p.from), movedCount: moved, remainingCount: remaining };
   }
-
 
   await transact(stageItems);
   return { status: 'complete', stages: next, movedCount: moved };
