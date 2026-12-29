@@ -23,7 +23,9 @@ export const CanvasEdge = z.object({
   fromSide: Side.nullable(), toSide: Side.nullable(),
 });
 export const CreateFolderInput = z.object({ name: CanvasFolder.shape.name, parentId: Id.nullable().default(null) });
-export const CreateCanvasInput = z.object({ title: Canvas.shape.title, folderId: Id.nullable().default(null), tags: z.array(z.string()).default([]) });
+// Explicit optional fields: `CreateFolderInput.partial()` would re-apply the `parentId` default (null) on a rename and silently move the folder to the root.
+export const UpdateFolderInput = z.object({ name: CanvasFolder.shape.name.optional(), parentId: Id.nullable().optional() });
+export const CreateCanvasInput =z.object({ title: Canvas.shape.title, folderId: Id.nullable().default(null), tags: z.array(z.string()).default([]) });
 export const UpdateCanvasInput = z.object({
   title: Canvas.shape.title.optional(), folderId: Id.nullable().optional(), tags: z.array(z.string()).optional(),
   isArchived: z.boolean().optional(), viewport: Canvas.shape.viewport.optional(),
