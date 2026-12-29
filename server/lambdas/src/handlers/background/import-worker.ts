@@ -71,7 +71,6 @@ async function importLeadRow(r: string[], cell: Cell, job: Record<string, unknow
   await createLead(input, job.createdBy as string);
 }
 
-
 export const handler = async (event: S3Event): Promise<void> => {
   for (const rec of event.Records) {
     const key = decodeURIComponent(rec.s3.object.key.replace(/\+/g, ' '));

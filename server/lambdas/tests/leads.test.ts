@@ -1,12 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/shared/services', () => ({
-  encryptSecret: async (s: string) => `enc:${Buffer.from(s).toString('base64')}`,
-  decryptSecret: async (s: string) => Buffer.from(s.replace('enc:', ''), 'base64').toString(),
-  presignUpload: async () => 'https://s3.test/upload', presignDownload: async () => 'https://s3.test/download',
-  putObject: async () => undefined, deleteObject: async () => undefined, getObjectText: async () => csvFixture, enqueueSend: async () => undefined,
-  oauthClient: async () => ({ clientId: 'x', clientSecret: 'y' }),
-}));
+vi.mock('../src/shared/services', async () => (await import('./mock-services')).makeServicesMock({ getObjectText: async () => csvFixture }));
 
 import { call, createTables, dropTables, makeUser, scanAll, type TestUser } from './helpers';
 import { handler as leads } from '../src/handlers/leads';
@@ -393,7 +387,7 @@ describe('lead import (reusing the contact import pattern)', () => {
     csvFixture = [
       'title,organization,email,value,currency,expectedCloseDate,label,channel',
       'Valid lead 1,Acme Co,imp@example.com,1500,USD,2030-06-15,Imported,Referral',
-      ',,stray@example.com,,,,,', // malformed: no title, no organization, no name/firstName to fall back on
+      ',,stray@example.com,,,,,',
       'Valid lead 2,,,,,,,',
     ].join('\n');
 

@@ -5,7 +5,6 @@ import { newId, nowIso } from '../db/util';
 import { badRequest, notFound } from '../http/errors';
 import type { CreateLeadInput, Lead } from '../types/lead';
 
-
 export async function createLead(input: CreateLeadInput, actorId: string, defaults: Partial<Lead> = {}): Promise<Lead> {
   const now = nowIso();
   if (input.contactId && !(await contactRepo.get(input.contactId))) throw notFound('contact');
