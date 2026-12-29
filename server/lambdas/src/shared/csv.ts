@@ -31,6 +31,11 @@ const ALIASES: Record<string, string[]> = {
   linkedin: ['linkedin', 'linkedin url', 'linkedin profile', 'linkedin profile url'],
   status: ['status'],
   channel: ['channel', 'source channel', 'source'],
+  title: ['title', 'lead title', 'lead name', 'subject'],
+  value: ['value', 'amount', 'deal value', 'lead value'],
+  currency: ['currency'],
+  expectedCloseDate: ['expected close date', 'close date', 'expectedclosedate'],
+  label: ['label', 'labels'],
 };
 export type ImportField = keyof typeof ALIASES;
 

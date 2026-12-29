@@ -13,11 +13,16 @@ const WEEK = 7 * 86_400;
                                                                                                   
                                                                                         
    
+export function isExpectedDedupCancellation(err: TransactionCanceledException): boolean {
+  const reasons = err.CancellationReasons ?? [];
+  return reasons[0]?.Code === 'ConditionalCheckFailed' && reasons.slice(1).every((r) => !r.Code || r.Code === 'None');
+}
+
 export async function applyEvent(e: CrmEvent): Promise<number> {
   const date = e.at.slice(0, 10);
   let applied = 0;
   for (const hit of metricsFor(e)) {
-    const keys = statKeys(hit.metric, e.channelId, e.ownerId);
+    const keys = statKeys(hit.metric, e.channelId, e.ownerId, e.pipelineId);
     try {
       await doc.send(new TransactWriteCommand({
         TransactItems: [
@@ -32,7 +37,7 @@ export async function applyEvent(e: CrmEvent): Promise<number> {
       }));
       applied++;
     } catch (err) {
-      if (!(err instanceof TransactionCanceledException)) throw err;
+      if (!(err instanceof TransactionCanceledException) || !isExpectedDedupCancellation(err)) throw err;
     }
   }
   return applied;
