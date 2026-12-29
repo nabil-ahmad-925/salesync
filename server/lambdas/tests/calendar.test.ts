@@ -1,16 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/shared/services', () => ({
-  encryptSecret: async (value: string) => `encrypted:${value}`,
-  decryptSecret: async (value: string) => value.replace(/^encrypted:/, ''),
-  oauthClient: async () => ({ clientId: 'test-client', clientSecret: 'test-secret' }),
-  presignUpload: async () => 'https://s3.test/upload',
-  presignDownload: async () => 'https://s3.test/download',
-  putObject: async () => undefined,
-  deleteObject: async () => undefined,
-  getObjectText: async () => '',
-  enqueueSend: async () => undefined,
-}));
+vi.mock('../src/shared/services', async () => (await import('./mock-services')).makeServicesMock({ oauthClient: async () => ({ clientId: 'test-client', clientSecret: 'test-secret' }) }));
 
 import { call, createTables, dropTables, makeUser, type TestUser } from './helpers';
 import { handler as calendar } from '../src/handlers/calendar';
@@ -199,7 +189,6 @@ describe('calendar provider adapters', () => {
       .mockResolvedValueOnce(jsonResponse({ access_token: 'graph-token', expires_in: 3600 }))
       .mockResolvedValueOnce(jsonResponse({
         value: [
-          // US spring-forward 2035: 2nd Sunday of March (Mar 11), clocks jump 2am -> 3am.
           { id: 'before-dst', subject: 'Before transition', start: { dateTime: '2035-03-11T01:30:00', timeZone: 'America/New_York' }, end: { dateTime: '2035-03-11T01:45:00', timeZone: 'America/New_York' } },
           { id: 'after-dst', subject: 'After transition', start: { dateTime: '2035-03-11T03:30:00', timeZone: 'America/New_York' }, end: { dateTime: '2035-03-11T03:45:00', timeZone: 'America/New_York' } },
         ],
@@ -341,11 +330,8 @@ describe('scheduling-link slots', () => {
     const owner = await makeUser('admin');
     await runWithTenant(owner.user.tenantId, () => userRepo.update(owner.user.id, { timezone: 'Asia/Karachi' }));
     await connectGoogleAccount(owner);
-    // Link timezone is UTC, so its 09:00-17:00 Monday window and slot labels are plain UTC times.
     const created = await call(calendar, owner, 'POST', '/scheduling-links', link({ timezone: 'UTC' }));
 
-    // 14:00 in the owner's local Asia/Karachi (UTC+5) is 09:00 UTC on the same date.
-    // Treating dueTime as if it were already UTC would (wrongly) block 14:00 UTC instead, leaving 09:00 free.
     await call(activities, owner, 'POST', '/activities', {
       type: 'call', subject: 'Owner-local booked call', dueDate: '2035-06-18', dueTime: '14:00', durationMinutes: 30,
     });
@@ -366,12 +352,10 @@ describe('scheduling-link slots', () => {
     await runWithTenant(owner.user.tenantId, () => userRepo.update(owner.user.id, { timezone: 'America/New_York' }));
     await connectGoogleAccount(owner);
     const created = await call(calendar, owner, 'POST', '/scheduling-links', link({
-      // 2035-03-11 is the US spring-forward date; clocks jump from 2am to 3am local time.
       weeklyHours: { sun: [{ start: '01:00', end: '04:00' }], mon: [], tue: [], wed: [], thu: [], fri: [], sat: [] },
       timezone: 'America/New_York',
     }));
 
-    // 03:00 America/New_York on the spring-forward date is EDT (UTC-4): 07:00 UTC, aligned to the 03:00 slot boundary.
     await call(activities, owner, 'POST', '/activities', {
       type: 'call', subject: 'Booked after the DST jump', dueDate: '2035-03-11', dueTime: '03:00', durationMinutes: 30,
     });
@@ -391,7 +375,6 @@ describe('scheduling-link slots', () => {
   it('generates slots with the correct UTC offset on each side of a DST spring-forward transition', async () => {
     await connectGoogleAccount(admin);
     const created = await call(calendar, admin, 'POST', '/scheduling-links', link({
-      // 2035-03-11 is the US spring-forward date; clocks jump from 2am to 3am local time.
       weeklyHours: { sun: [{ start: '01:00', end: '04:00' }], mon: [], tue: [], wed: [], thu: [], fri: [], sat: [] },
       timezone: 'America/New_York',
     }));
@@ -403,7 +386,6 @@ describe('scheduling-link slots', () => {
     const result = await call(calendar, admin, 'GET', `/scheduling-links/${created.body.id}/slots`, undefined, { date: '2035-03-11' });
 
     expect(result.status).toBe(200);
-    // Before the jump (EST, UTC-5) and after it (EDT, UTC-4) must both appear as valid local slot labels.
     expect(result.body.slots).toContain('01:00');
     expect(result.body.slots).toContain('03:00');
   });
@@ -531,9 +513,6 @@ describe('calendar account switch and sync retry', () => {
     });
 
     expect(result?.externalEventId).toBe('created-before-index-write');
-    // The Activity's own externalEventId write must happen (and be observable) as soon as the provider
-    // create succeeds, rather than only after the separate EXT# lookup-index write also succeeds — so a
-    // failure in that second write cannot leave the Activity looking like it still needs a create.
     const updateCalls = updateSpy.mock.calls.filter(([id]) => id === activity.id);
     expect(updateCalls.some(([, patch]) => (patch as Record<string, unknown>).externalEventId === 'created-before-index-write')).toBe(true);
     const stored = await call(activities, admin, 'GET', `/activities/${activity.id}`);
@@ -560,18 +539,15 @@ describe('calendar account switch and sync retry', () => {
 
     await runWithTenant(admin.user.tenantId, async () => {
       const withAccount = await activityRepo.update(activity.id, { calendarAccountId: account.id });
-      // Simulate the DynamoDB write that persists externalEventId failing right after the provider create succeeds.
       const updateSpy = vi.spyOn(activityRepo, 'update').mockImplementationOnce(() => Promise.reject(new Error('DynamoDB throttled')));
       const firstResult = await pushToCalendar(withAccount);
       updateSpy.mockRestore();
       expect(firstResult?.externalEventId).toBe('created-1');
     });
 
-    // The caller's own retry of the persist write (mirroring the real create/retry handlers) succeeds this time.
     const afterFirstPush = await runWithTenant(admin.user.tenantId, () => activityRepo.update(activity.id, { externalEventId: 'created-1' }));
     expect(afterFirstPush.externalEventId).toBe('created-1');
 
-    // A later retry (e.g. background sync re-processing a calendarSyncPending Activity) must not create a second event.
     const retryResult = await runWithTenant(admin.user.tenantId, () => pushToCalendar(afterFirstPush));
     expect(retryResult).toBeNull();
     expect(createAttempts).toBe(1);
@@ -604,8 +580,6 @@ describe('calendar account switch and sync retry', () => {
 
     const firstResult = await runWithTenant(admin.user.tenantId, async () => {
       const withAccount = await activityRepo.update(activity.id, { calendarAccountId: account.id });
-      // Simulate the DynamoDB write that persists externalEventId never landing at all (e.g. the process
-      // crashed right after the provider create succeeded, before any persist attempt could run).
       const updateSpy = vi.spyOn(activityRepo, 'update').mockImplementationOnce(() => Promise.reject(new Error('process crashed')));
       const result = await pushToCalendar(withAccount);
       updateSpy.mockRestore();
@@ -614,7 +588,6 @@ describe('calendar account switch and sync retry', () => {
     expect(firstResult).not.toBeNull();
     const firstExternalId = firstResult!.externalEventId;
 
-    // Reload: externalEventId is still null, exactly like after a crash with no successful persist.
     const stillUnpersisted = await runWithTenant(admin.user.tenantId, () => activityRepo.require(activity.id));
     expect(stillUnpersisted.externalEventId).toBeNull();
 
@@ -646,7 +619,6 @@ describe('calendar account switch and sync retry', () => {
     const { pushToCalendar } = await import('../src/shared/domain/calendar-sync');
     const withoutExternalId = { ...(await runWithTenant(admin.user.tenantId, () => activityRepo.require(activity.id))), externalEventId: null };
 
-    // Two "retries" racing for the same Activity+account: only the winner's claim should proceed to create.
     const [a, b] = await runWithTenant(admin.user.tenantId, () => Promise.all([pushToCalendar(withoutExternalId), pushToCalendar(withoutExternalId)]));
 
     expect(createAttempts).toBe(attemptsFromCreate + 1);
@@ -692,7 +664,6 @@ describe('calendar account switch and sync retry', () => {
     expect(afterFailedIndex.calendarSyncAction).toBe('repair_lookup');
     expect(afterFailedIndex.pendingLookupExternalEventId).toBe('lookup-repair-event');
 
-    // Before repair, the reverse lookup used by background sync does not resolve this event.
     const { activityIdForExternal } = await import('../src/shared/domain/calendar-sync');
     expect(await runWithTenant(admin.user.tenantId, () => activityIdForExternal(account.id, 'lookup-repair-event'))).toBeNull();
 
@@ -706,7 +677,6 @@ describe('calendar account switch and sync retry', () => {
     expect(afterRepair.externalEventId).toBe('lookup-repair-event');
     expect(await runWithTenant(admin.user.tenantId, () => activityIdForExternal(account.id, 'lookup-repair-event'))).toBe(activity.id);
 
-    // Running the repair again (e.g. a repeated background invocation) is a no-op, not another provider call.
     await runWithTenant(admin.user.tenantId, () => backgroundSync());
     const afterSecondRun = (await call(activities, admin, 'GET', `/activities/${activity.id}`)).body;
     expect(afterSecondRun.externalEventId).toBe('lookup-repair-event');

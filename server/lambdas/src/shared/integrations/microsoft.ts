@@ -53,7 +53,6 @@ const mEvent = (i: CalendarEventInput) => ({
 });
 interface MEvent { id: string; subject?: string; location?: { displayName?: string }; start?: { dateTime: string; timeZone?: string }; end?: { dateTime: string; timeZone?: string }; onlineMeeting?: { joinUrl?: string }; '@removed'?: unknown }
 
-
 const WINDOWS_TO_IANA: Record<string, string> = {
   'UTC': 'UTC',
   'Pacific Standard Time': 'America/Los_Angeles',
@@ -143,13 +142,6 @@ export class GraphCalendarProvider implements CalendarProvider {
   async updateEvent(_c: string, id: string, input: CalendarEventInput) { await api(await this.token(), `${G}/me/events/${id}`, { method: 'PATCH', body: mEvent(input) }); }
   async deleteEvent(_c: string, id: string) { await api(await this.token(), `${G}/me/events/${id}`, { method: 'DELETE', allow: [404] }); }
 
-  // Microsoft Graph has no supported create-idempotency key or client-supplied event id for /me/events, so a
-  // retry after a crash cannot be made safe the way the Google adapter is. As a best-effort recovery, we tag
-  // the event with a hidden singleValueExtendedProperty carrying our operationId and, before creating, search
-  // for an event already carrying that marker. This narrows the duplicate-create window (a retry after the
-  // marker write succeeded recovers the existing event) but does not eliminate it: if the process crashes
-  // between the provider create and the marker being queryable, a retry can still create a second event.
-  // `recoverable: false` reports that residual risk back to the caller instead of hiding it.
   private static readonly MARKER_PROP_ID = 'String {66f5a359-4659-4830-9070-00047ec6ac6e} Name salesyncOperationId';
   async createEventIdempotent(_c: string, input: CalendarEventInput, operationId: string) {
     const token = await this.token();

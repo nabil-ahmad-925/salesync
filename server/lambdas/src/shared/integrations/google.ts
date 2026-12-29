@@ -117,10 +117,6 @@ export class GoogleCalendarProvider implements CalendarProvider {
     const e = await api<GEvent>(await this.token(), this.url(calendarId, '?sendUpdates=all&conferenceDataVersion=1'), { method: 'POST', body: gEvent(input, true) });
     return { externalId: e!.id, videoLink: videoLinkOf(e!) };
   }
-  // Google Calendar accepts a client-supplied event id on insert (base32hex: digits 0-9 and letters a-v,
-  // 5-1024 chars) and rejects a second insert with the same id (409), so reusing our operationId as the
-  // event id makes create genuinely idempotent: a retry after a crash either creates the event once, or
-  // gets the 409 and recovers the same event by GETing that id.
   async createEventIdempotent(calendarId: string, input: CalendarEventInput, operationId: string) {
     const id = operationId.toLowerCase().replace(/[^a-v0-9]/g, '').slice(0, 1024) || 'a';
     const token = await this.token();

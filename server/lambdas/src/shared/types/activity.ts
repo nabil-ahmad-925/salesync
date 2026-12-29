@@ -31,8 +31,6 @@ export const Activity = z.object({
   pendingOldCalendarAccountId: Id.nullable().default(null),
   pendingOldExternalEventId: z.string().nullable().default(null),
   calendarEventRemoved: z.boolean().default(false),
-  // Set only when a provider event was created and persisted onto this Activity, but writing its EXT#
-  // reverse-lookup index failed. Background sync retries just that index write (never a provider create).
   pendingLookupExternalEventId: z.string().nullable().default(null),
 }).merge(Audit);
 

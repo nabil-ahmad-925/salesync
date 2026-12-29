@@ -40,10 +40,6 @@ export async function activityIdForExternal(accountId: string, externalId: strin
   return (res.Item?.activityId as string | undefined) ?? null;
 }
 
-// Durable create-attempt record. Keyed by activity+account (not just activity id) so switching accounts,
-// which legitimately creates a new event, gets a new operationId rather than colliding with the old attempt.
-// `operationId` is derived deterministically, so every retry of the same logical create recomputes the same
-// value with no extra state to persist.
 const createAttemptKey = (activityId: string, accountId: string) => ({ PK: `ACTCREATE#${activityId}#${accountId}`, SK: 'META' });
 export const operationIdFor = (activityId: string, accountId: string) => `${activityId}-${accountId}`;
 
@@ -68,30 +64,17 @@ export async function pushToCalendar(a: Activity): Promise<{ externalEventId: st
   if (!isCalendarActivity(a) || a.externalEventId) return null;
   const accountId = a.calendarAccountId!;
   const operationId = operationIdFor(a.id, accountId);
-  // Claim this create attempt first so two concurrent/duplicated retries for the same Activity+account
-  // cannot both reach the provider create below. The loser simply returns null: the caller either already
-  // has (or will shortly get, from the winner) a persisted externalEventId.
   if (!(await claimCreateAttempt(a.id, accountId, operationId))) return null;
   try {
     const { input, calendarId } = await eventInput(a);
     const provider = await calendarProviderFor(await calendarAccountRepo.require(accountId));
-    // createEventIdempotent uses operationId as a durable, retry-stable marker: if the provider create
-    // succeeded on an earlier attempt but we crashed before persisting externalEventId below, this call
-    // recovers the already-created event instead of creating a second one, where the provider supports it
-    // (Google: yes, via a client-supplied event id; Microsoft: best-effort only, see its adapter).
     const { externalId, videoLink, recoverable } = await provider.createEventIdempotent(calendarId, input, operationId);
     if (!recoverable) {
       console.warn('provider has no supported create-idempotency mechanism; a crash between this create and the next line could still duplicate the event', a.id, accountId);
     }
-    // Persist externalEventId onto the Activity immediately so the externalEventId guard above blocks a
-    // later retry even if this write's own result is lost to the caller.
     await activityRepo.update(a.id, { externalEventId: externalId, videoLink: a.videoLink ?? videoLink, calendarEventRemoved: false }).catch((e) => {
       console.error('failed to persist externalEventId after provider create; caller will retry this write', a.id, externalId, e);
     });
-    // A lookup-index failure must not drop the externalEventId we already return/persist above: the event
-    // and the Activity's externalEventId both exist either way. Record pending lookup-index work on the
-    // Activity itself (reusing the existing calendarSyncPending retry flow) so background sync can repair
-    // just this index write later, without ever touching the provider again.
     await doc.send(new PutCommand({ TableName: tables.calendarAccounts, Item: { ...extKey(accountId, externalId), activityId: a.id, entityType: 'ExternalLink', schemaVersion: 1 } })).catch(async (e) => {
       console.error('failed to write external-event lookup index; scheduling a background retry of just this index write', a.id, externalId, e);
       await activityRepo.update(a.id, { calendarSyncPending: true, calendarSyncAction: 'repair_lookup', pendingLookupExternalEventId: externalId, calendarSyncError: String((e as Error).message).slice(0, 300) }).catch(() => undefined);
@@ -102,8 +85,6 @@ export async function pushToCalendar(a: Activity): Promise<{ externalEventId: st
   }
 }
 
-// Repairs a lookup-index write that failed after the provider event and Activity.externalEventId both
-// already existed. Never creates or updates a provider event: it only retries the EXT# PutCommand.
 export async function repairPendingLookup(a: Activity): Promise<void> {
   if (!a.calendarAccountId || !a.pendingLookupExternalEventId) return;
   await doc.send(new PutCommand({ TableName: tables.calendarAccounts, Item: { ...extKey(a.calendarAccountId, a.pendingLookupExternalEventId), activityId: a.id, entityType: 'ExternalLink', schemaVersion: 1 } }));
@@ -124,7 +105,6 @@ async function deleteOldEvent(oldAccountId: string, oldExternalId: string): Prom
   const account = await calendarAccountRepo.require(oldAccountId);
   await (await calendarProviderFor(account)).deleteEvent(account.calendarId ?? 'primary', oldExternalId);
 }
-
 
 export async function runAccountSwitch(activity: Activity, oldAccountId: string | null, oldExternalId: string | null): Promise<void> {
   let current = activity;
