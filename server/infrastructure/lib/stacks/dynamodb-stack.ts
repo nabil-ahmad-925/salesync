@@ -293,7 +293,8 @@ export class DynamoDbStack extends cdk.Stack {
     addIndexes(this.tables.emailMessages, [4]);
     addIndexes(this.tables.emailDrafts, [1, 2, 4]);
     addIndexes(this.tables.emailTemplates, [2]);
-    addIndexes(this.tables.projects, [4, 5]);
+    addIndexes(this.tables.projects, [2, 4, 5]);
+    addIndexes(this.tables.projectTasks, [1, 2, 4]);
     addIndexes(this.tables.canvases, [2, 4, 5]);
   }
 }

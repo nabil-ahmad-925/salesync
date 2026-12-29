@@ -62,6 +62,7 @@ function physicalKey(table: string, logical: Record<string, unknown>): Record<st
 function isGlobalIndex(table: string, attr: string, value: unknown): boolean {
   if (table === tableName(tables.users) && attr === 'GSI1PK') return true;
   if ((table === tableName(tables.emailAccounts) || table === tableName(tables.calendarAccounts)) && attr === 'GSI2PK') return true;
+  if (table === tableName(tables.canvases) && attr === 'GSI2PK' && value === 'CANVAS#CLEANUP') return true; // deleted-canvas cleanup queue
   return table === tableName(tables.emailDrafts) && attr === 'GSI2PK' && value === 'DRAFT#SCHEDULED';
 }
 function tenantPrefix(tenantId: string, value: string): string {
@@ -278,9 +279,10 @@ export function tableForEntityKey(pk: string): string {
   if (pk.startsWith('USER#')) return tables.users;
   if (pk.startsWith('PIPELINE#')) return tables.pipelines;
   if (pk.startsWith('PROJECT#')) return tables.projects;
+  if (pk.startsWith('PTASK#')) return tables.projectTasks;
   if (pk.startsWith('CANVAS#')) return tables.canvases;
   if (pk.startsWith('THREAD#')) return tables.emailThreads;
-  if (pk.startsWith('MMAP#') || pk.startsWith('TMAP#')) return tables.emailMessages;
+  if (pk.startsWith('MMAP#') || pk.startsWith('TMAP#') || pk.startsWith('MSGA#')) return tables.emailMessages;
   if (pk.startsWith('DRAFT#')) return tables.emailDrafts;
   if (pk.startsWith('SCHED#')) return tables.schedulingLinks;
   if (pk.startsWith('EMAILACCOUNT#')) return tables.emailAccounts;

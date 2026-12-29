@@ -101,6 +101,7 @@ export class LambdaStack extends cdk.Stack {
       mailSync: { entry: 'background/mail-sync.ts', timeout: 110 },
       calendarSync: { entry: 'background/calendar-sync.ts', timeout: 110 },
       sendMail: { entry: 'background/send-mail.ts', timeout: 60 },
+      canvasCleanup: { entry: 'background/canvas-cleanup.ts', timeout: 110 },
       importWorker: { entry: 'background/import-worker.ts', timeout: 300, memory: 1024 },
     };
     const background = {} as Record<BackgroundName, nodejs.NodejsFunction>;

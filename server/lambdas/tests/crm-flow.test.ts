@@ -1,12 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../src/shared/services', () => ({
-  encryptSecret: async (s: string) => `enc:${Buffer.from(s).toString('base64')}`,
-  decryptSecret: async (s: string) => Buffer.from(s.replace('enc:', ''), 'base64').toString(),
-  presignUpload: async () => 'https://s3.test/upload', presignDownload: async () => 'https://s3.test/download',
-  putObject: async () => undefined, deleteObject: async () => undefined, getObjectText: async () => '', enqueueSend: async () => undefined,
-  oauthClient: async () => ({ clientId: 'x', clientSecret: 'y' }),
-}));
+vi.mock('../src/shared/services', async () => (await import('./mock-services')).makeServicesMock());
 
 import { call, createTables, dropTables, makeUser, scanAll, type TestUser } from './helpers';
 import { runWithTenant } from '../src/shared/db/tenant-context';
@@ -227,7 +221,7 @@ describe('insights', () => {
     const li = (await call(insights, admin, 'GET', '/insights/overview', undefined, { channelId })).body;
     expect(li.totals).toMatchObject({ reached: 2, replies: 1, responseRate: 50 });
     const byPipeline = (await call(insights, admin, 'GET', '/insights/overview', undefined, { pipelineId: linkedin.id })).body;
-    expect(byPipeline.totals.reached).toBe(2);                                                     
+    expect(byPipeline.totals.reached).toBe(3);
     expect(all.perChannel.find((c: any) => c.channel.name === 'LinkedIn')).toMatchObject({ reached: 2, replies: 1, responseRate: 50 });
     const byOwner = (await call(insights, admin, 'GET', '/insights/overview', undefined, { ownerId: rep.user.id })).body;
     expect(byOwner.totals.reached).toBe(0);

@@ -30,7 +30,7 @@ export async function createTables(): Promise<void> {
     ['PIPELINES_TABLE', 'pipelines', [2, 6]], ['SCHEDULING_LINKS_TABLE', 'schedulingLinks', [1, 2, 6]],
     ['EMAIL_ACCOUNTS_TABLE', 'emailAccounts', [1, 2, 6]], ['CALENDAR_ACCOUNTS_TABLE', 'calendarAccounts', [1, 2, 6]],
     ['EMAIL_THREADS_TABLE', 'emailThreads', [1, 4, 6]], ['EMAIL_MESSAGES_TABLE', 'emailMessages', [4, 6]], ['EMAIL_DRAFTS_TABLE', 'emailDrafts', [1, 2, 4, 6]],
-    ['EMAIL_TEMPLATES_TABLE', 'emailTemplates', [2, 6]], ['PROJECTS_TABLE', 'projects', [4, 5, 6]], ['PROJECT_TASKS_TABLE', 'projectTasks', [6]], ['CANVASES_TABLE', 'canvases', [2, 4, 5, 6]],
+    ['EMAIL_TEMPLATES_TABLE', 'emailTemplates', [2, 6]], ['PROJECTS_TABLE', 'projects', [2, 4, 5, 6]], ['PROJECT_TASKS_TABLE', 'projectTasks', [1, 2, 4, 6]], ['CANVASES_TABLE', 'canvases', [2, 4, 5, 6]],
     ['IMPORTS_TABLE', 'imports', [6]],
   ];
   const created: CreateTableCommandInput[] = [];
