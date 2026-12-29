@@ -76,6 +76,7 @@ export class CloudFrontStack extends cdk.Stack {
           }),
           new iam.PolicyStatement({
             sid: 'DenyInsecureTransport', effect: iam.Effect.DENY, actions: ['s3:*'],
+            principals: [new iam.AnyPrincipal()],
             resources: [props.siteBucket.bucketArn, `${props.siteBucket.bucketArn}/*`],
             conditions: { Bool: { 'aws:SecureTransport': 'false' } },
           }),

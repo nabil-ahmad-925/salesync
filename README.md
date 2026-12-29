@@ -26,8 +26,8 @@ Node 22 is the target runtime. The client builds against the shared schemas, so 
 
 ## First deployment
 
-1. `cd server/infrastructure && npx cdk bootstrap aws://<account>/us-east-1` (once).
-2. Create an IAM role GitHub can assume through OIDC (trust `token.actions.githubusercontent.com`, restricted to this repo and the `prod` environment). Store its ARN as the repository variable `AWS_DEPLOY_ROLE_ARN`. Optional variables: `SALESYNC_DOMAIN`, `SALESYNC_HOSTED_ZONE_ID`, `SALESYNC_HOSTED_ZONE_NAME`, `SALESYNC_ALARM_EMAIL`. Without a domain the site is served from the CloudFront domain.
+1. `cd server/infrastructure && npx cdk bootstrap aws://<account>/<region>` (once). The region is never hard-coded: it comes from `AWS_REGION` (`us-east-2` for this project), set in `server/infrastructure/.env` locally and in the repository variable `AWS_REGION` in GitHub. Use the same value here. With a custom domain, also set `SALESYNC_CERTIFICATE_REGION` (CloudFront only accepts certificates from one region, `us-east-1`) and bootstrap that region too.
+2. Create an IAM role GitHub can assume through OIDC (trust `token.actions.githubusercontent.com`, restricted to this repo and the `prod` environment). Store its ARN as the repository variable `AWS_DEPLOY_ROLE_ARN`. Required variable: `AWS_REGION`. Optional variables: `SALESYNC_CERTIFICATE_REGION` (needed with a domain), `SALESYNC_DOMAIN`, `SALESYNC_HOSTED_ZONE_ID`, `SALESYNC_HOSTED_ZONE_NAME`, `SALESYNC_ALARM_EMAIL`. Without a domain the site is served from the CloudFront domain.
 3. Run `deploy-server`, then `deploy-client`.
 4. In Secrets Manager, enter the Google and Microsoft OAuth client id and secret by hand (the secrets are created empty; they never enter the repository). Register `https://<site>/integrations/callback/` as the redirect URI with both providers.
 5. Create the first admin and the four system roles (admin, manager, rep, viewer):

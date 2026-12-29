@@ -16,7 +16,8 @@ const name = (s: string) => `Salesync-${s}`;
 const env = config.aws;
 
                                                                                                                                       
-const certificate = config.domain ? new CertificateStack(app, name('Certificate'), { env, config }) : undefined;
+// CloudFront only accepts certificates from one specific region, so the certificate stack has its own region setting.
+const certificate = config.domain ? new CertificateStack(app, name('Certificate'), { env: { ...env, region: config.certificateRegion as string }, crossRegionReferences: true, config }) : undefined;
 const cognito = new CognitoStack(app, name('Cognito'), { env, config });
 const dynamo = new DynamoDbStack(app, name('Dynamo'), { env, config });
 const s3 = new S3Stack(app, name('S3'), { env, config });
@@ -35,5 +36,5 @@ new EventsStack(app, name('Events'), {
   env, config, eventsTable: dynamo.tables.events, functions: lambdas.backgroundFunctions,
   filesBucket: s3.filesBucket, sendQueue: lambdas.sendQueue, deadLetterQueue: lambdas.deadLetterQueue,
 });
-new CloudFrontStack(app, name('CloudFront'), { env, config, siteBucket: s3.siteBucket, httpApi: api.httpApi, certificate: certificate?.certificate });
+new CloudFrontStack(app, name('CloudFront'), { env, crossRegionReferences: !!config.domain, config, siteBucket: s3.siteBucket, httpApi: api.httpApi, certificate: certificate?.certificate });
 new MonitoringStack(app, name('Monitoring'), { env, config, functions: lambdas.allFunctions, httpApi: api.httpApi, deadLetterQueue: lambdas.deadLetterQueue });

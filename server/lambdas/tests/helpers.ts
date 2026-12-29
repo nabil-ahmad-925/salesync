@@ -9,7 +9,7 @@ import type { User } from '../src/shared/types/user';
 import { scanAll } from './scan';
 import { runWithTenant } from '../src/shared/db/tenant-context';
 
-const raw = new DynamoDBClient({ endpoint: process.env.DYNAMODB_ENDPOINT, region: 'us-east-1' });
+const raw = new DynamoDBClient({ endpoint: process.env.DYNAMODB_ENDPOINT, region: process.env.AWS_REGION });
 const suffix = () => Math.random().toString(36).slice(2, 8);
 let names: string[] = [];
 

@@ -14,7 +14,7 @@ jobs:
         ports: ['8000:8000']
     env:
       DYNAMODB_ENDPOINT: http://localhost:8000
-      AWS_REGION: us-east-1
+      AWS_REGION: ${{ vars.AWS_REGION }}
       AWS_ACCESS_KEY_ID: local
       AWS_SECRET_ACCESS_KEY: local
     steps:
@@ -34,7 +34,7 @@ jobs:
       - name: Client
         working-directory: client
         env:
-          NEXT_PUBLIC_USER_POOL_ID: us-east-1_placeholder
+          NEXT_PUBLIC_USER_POOL_ID: placeholder
           NEXT_PUBLIC_USER_POOL_CLIENT_ID: placeholder
-          NEXT_PUBLIC_COGNITO_DOMAIN: placeholder.auth.us-east-1.amazoncognito.com
+          NEXT_PUBLIC_COGNITO_DOMAIN: placeholder.auth.amazoncognito.com
         run: npm ci && npm run typecheck && npm run build
