@@ -29,7 +29,7 @@ export const orgServerOwned = {
   undoneActivities: true, lastActivityAt: true, nextActivityAt: true,
 } as const;
 
-export const CreateOrganizationInput = Organization.omit(orgServerOwned).extend({ annualRevenue: InputMoney.nullable() }).partial({
+export const CreateOrganizationInput = Organization.omit(orgServerOwned).extend({ name: z.string().trim().min(1).max(200), annualRevenue: InputMoney.nullable() }).partial({
   ownerId: true, followerIds: true, labelIds: true, address: true, website: true, linkedinUrl: true,
   industryId: true, annualRevenue: true, numberOfEmployees: true,
 });

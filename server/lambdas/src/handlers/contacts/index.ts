@@ -17,7 +17,7 @@ import { createContact, deleteContact, updateContact, cleanPoints } from '../../
 import { createLead } from '../../shared/domain/leads';
 import { detachOrganizationReferences } from '../../shared/domain/organizations';
 import { Id } from '../../shared/types/primitives';
-import { LeadValue } from '../../shared/types/lead';
+import { CreateLeadInput, LeadValue } from '../../shared/types/lead';
 import { presignUpload } from '../../shared/services';
 import { defaultDuplicateRules, previewDuplicates } from '../../shared/domain/duplicates';
 import { DuplicateEntityType, PutDuplicateRulesInput, type DuplicateEntityType as DuplicateEntity } from '../../shared/types/duplicate-rules';
@@ -190,7 +190,7 @@ router.delete('/contacts/{id}', withAuth('contacts:read', NoBody, async (req) =>
   return { ok: true };
 }));
 
-const ConvertToLeadInput = z.object({ title: z.string().min(1).optional(), value: LeadValue.nullable().optional(), sourceChannelId: Id.nullable().optional() });
+const ConvertToLeadInput = z.object({ title: CreateLeadInput.shape.title.optional(), value: LeadValue.nullable().optional(), sourceChannelId: Id.nullable().optional() });
 router.post('/contacts/{id}/convert-to-lead', withAuth(['contacts:write', 'leads:write'], ConvertToLeadInput, async (req, body) => {
   const contact = await contactRepo.require(idParam(req), 'contact');
   if (body.sourceChannelId && !(await channelRepo.get(body.sourceChannelId))) throw badRequest('Unknown sourceChannelId');
@@ -261,7 +261,7 @@ router.post('/imports', withAuth(null, CreateImportInput, async (req, body) => {
   return { id, uploadUrl: await presignUpload(s3Key, 'text/csv'), s3Key };
 }, { status: 201 }));
 router.get('/imports/{id}', withAuth(null, NoBody, async (req) => {
-  const res = await doc.send(new GetCommand({ TableName: tables.imports, Key: { PK: `IMPORT#${req.params.id}`, SK: 'META' } }));
+  const res = await doc.send(new GetCommand({ TableName: tables.imports, Key: { PK: `IMPORT#${idParam(req)}`, SK: 'META' } }));
   if (!res.Item) throw notFound('import');
   const job = ImportJob.parse(res.Item);
   if (!req.can(job.kind === 'lead' ? 'leads:read' : 'contacts:read')) throw forbidden();
@@ -272,10 +272,10 @@ router.get('/imports/{id}', withAuth(null, NoBody, async (req) => {
 router.get('/search', withAuth('contacts:read', NoBody, async (req) => {
   const q = (req.query.q ?? '').trim();
   if (q.length < 2) return { contacts: [], organizations: [], leads: [], deals: [] };
-  const n = normalize(q);
+  const n = searchPrefix(q);
   const go = <T>(entity: string, repo: { query: (o: never) => Promise<{ items: T[] }> }) => repo.query({ index: 'GSI5', pk: searchPk(entity, n), skBegins: n, limit: 8 } as never).then((r) => r.items);
   const [contacts, organizations, leads, deals] = await Promise.all([go('CONTACT', contactRepo as never), go('ORG', orgRepo as never), go('LEAD', leadRepo as never), go('DEAL', dealRepo as never)]);
-  if (q.includes('@')) {
+  if (q.includes('@') && q.length <= 320) {
     const hit = await doc.send(new GetCommand({ TableName: tables.contacts, Key: { PK: `UNIQ#EMAIL#${q.toLowerCase()}`, SK: 'META' } }));
     const p = hit.Item ? await contactRepo.get(String(hit.Item.linkedContactId)) : null;
     if (p && !(contacts as Contact[]).some((x) => x.id === p.id)) (contacts as Contact[]).unshift(p);

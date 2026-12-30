@@ -52,7 +52,9 @@ export const CreateDealInput = Deal.omit(serverOwned).extend(inputRules).partial
   organizationId: true, expectedCloseDate: true, probability: true, sourceOrigin: true, sourceChannelId: true, sourceChannelRef: true,
 });
                                                    
-export const UpdateDealInput = CreateDealInput.omit({ pipelineId: true, stageId: true }).partial().extend({ version: z.number().int().optional() });
+// `probability` is redeclared without its default, so an edit that omits it leaves the stored value alone.
+export const UpdateDealInput = CreateDealInput.omit({ pipelineId: true, stageId: true }).partial()
+  .extend({ probability: z.number().min(0).max(100).nullable().optional(), version: z.number().int().optional() });
 export const MoveDealInput = z.object({ stageId: Id, pipelineId: Id.optional(), version: z.number().int().optional() });
 export const LostDealInput = z.object({ reason: z.string().max(500).optional(), version: z.number().int().optional() });
 export const StatusInput = z.object({ version: z.number().int().optional() });

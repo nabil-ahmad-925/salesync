@@ -33,12 +33,14 @@ export const contactServerOwned = {
   totalActivities: true, doneActivities: true, undoneActivities: true, lastActivityAt: true, nextActivityAt: true,
 } as const;
 
-export const CreateContactInput = Contact.omit(contactServerOwned).partial({
+// Names a client sends cannot be blank. The stored record stays lenient so older rows keep loading.
+export const CreateContactInput = Contact.omit(contactServerOwned).extend({ firstName: z.string().trim().min(1).max(100) }).partial({
   lastName: true, role: true, ownerId: true, followerIds: true, labelIds: true, emails: true, phones: true,
   organizationId: true, statusId: true, sourceChannelId: true, linkedinUrl: true,
 });
 
-export const UpdateContactInput = CreateContactInput.partial();
+// `role` is redeclared without its default: a default survives partial() and would wipe the role on every edit that omits it.
+export const UpdateContactInput = CreateContactInput.partial().extend({ role: z.string().max(100).optional() });
 
 export type Contact = z.infer<typeof Contact>;
 export type CreateContactInput = z.infer<typeof CreateContactInput>;
