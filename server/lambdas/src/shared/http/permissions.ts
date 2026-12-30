@@ -29,3 +29,9 @@ export function assertCanDelete(req: Req, area: CrmArea, ownerId: string | undef
   if (ownerId === req.ctx.userId && req.can(`${area}:delete_own` as Permission)) return;
   throw forbidden();
 }
+
+/** Editing or completing a record: the owner may, and so may anyone allowed to delete any record in this area (admin, manager). */
+export function assertCanModify(req: Req, area: CrmArea, ownerId: string | undefined): void {
+  if (ownerId === req.ctx.userId || req.can(`${area}:delete` as Permission)) return;
+  throw forbidden();
+}

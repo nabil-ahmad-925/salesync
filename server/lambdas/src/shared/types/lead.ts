@@ -1,18 +1,21 @@
 import { z } from 'zod';
 import { Id, IsoTimestamp, IsoDate, Money, Audit, SourceOrigin } from './primitives';
 
+// Lead values cannot be negative (same rule as deals).
+const LeadValue = Money.refine((m) => m.amount >= 0, 'Lead value cannot be negative');
+
 export const Lead = z.object({
   id: Id,
-  title: z.string().min(1).max(200),
+  title: z.string().trim().min(1).max(200),
   ownerId: Id,
   labelIds: z.array(Id),
-  value: Money.nullable(),
+  value: LeadValue.nullable(),
   expectedCloseDate: IsoDate.nullable(),
   contactId: Id.nullable(),
   organizationId: Id.nullable(),
   sourceOrigin: SourceOrigin,
   sourceChannelId: Id.nullable(),
-  sourceChannelRef: z.string().nullable(),
+  sourceChannelRef: z.string().max(500).nullable(),
   nextActivityId: Id.nullable(),
   nextActivityAt: IsoTimestamp.nullable(),
   totalActivities: z.number().int().nonnegative(),

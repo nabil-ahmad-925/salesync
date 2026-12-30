@@ -279,3 +279,26 @@ describe('canvas', () => {
     expect((await call(canvas, admin, 'DELETE', `/canvas-folders/${folder.id}`)).status).toBe(409);
   });
 });
+
+describe('deleting an organization', () => {
+  it('clears the organization from its contacts, leads, deals and activities and leaves other records alone', async () => {
+    const org = (await call(contacts, admin, 'POST', '/organizations', { name: 'Closing Down Ltd' })).body;
+    const keep = (await call(contacts, admin, 'POST', '/organizations', { name: 'Staying Ltd' })).body;
+    const contact = (await call(contacts, admin, 'POST', '/contacts', { firstName: 'Ola', organizationId: org.id })).body;
+    const lead = (await call(leads, admin, 'POST', '/leads', { title: 'Org lead', organizationId: org.id })).body;
+    const deal = (await call(deals, admin, 'POST', '/deals', { title: 'Org deal', pipelineId: linkedin.id, stageId: stagesOf(linkedin)[0]!.id, organizationId: org.id })).body;
+    const activity = (await call(activities, admin, 'POST', '/activities', { type: 'task', subject: 'Org task', dueDate: '2030-02-01', organizationId: org.id })).body;
+    const otherLead = (await call(leads, admin, 'POST', '/leads', { title: 'Other lead', organizationId: keep.id })).body;
+    expect(lead.organizationId).toBe(org.id);
+    expect(deal.organizationId).toBe(org.id);
+    expect(activity.organizationId).toBe(org.id);
+
+    expect((await call(contacts, admin, 'DELETE', `/organizations/${org.id}`)).status).toBe(200);
+
+    expect((await call(contacts, admin, 'GET', `/contacts/${contact.id}`)).body.organizationId).toBeNull();
+    expect((await call(leads, admin, 'GET', `/leads/${lead.id}`)).body.organizationId).toBeNull();
+    expect((await call(deals, admin, 'GET', `/deals/${deal.id}`)).body.organizationId).toBeNull();
+    expect((await call(activities, admin, 'GET', `/activities/${activity.id}`)).body.organizationId).toBeNull();
+    expect((await call(leads, admin, 'GET', `/leads/${otherLead.id}`)).body.organizationId).toBe(keep.id);
+  });
+});

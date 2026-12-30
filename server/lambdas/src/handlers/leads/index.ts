@@ -2,13 +2,13 @@ import { createRouter, withAuth, NoBody } from '../../shared/http/router';
 import { leadRepo, contactRepo, orgRepo, channelRepo, searchPk } from '../../shared/db/repos';
 import { eventItem, transact, diffChanges } from '../../shared/db/tx';
 import { listChildIds, syncRelations } from '../../shared/db/relations';
-import { nowIso, normalize } from '../../shared/db/util';
+import { nowIso, normalize, searchPrefix } from '../../shared/db/util';
 import { pageLimit } from '../../shared/http/list';
 import { resolveFilter } from '../../shared/http/with-saved-filter';
 import { assertCanDelete } from '../../shared/http/permissions';
 import { badRequest, conflict, forbidden, notFound } from '../../shared/http/errors';
 import { CreateLeadInput, UpdateLeadInput, ConvertLeadInput, type Lead } from '../../shared/types/lead';
-import { createLead } from '../../shared/domain/leads';
+import { createLead, assertValidOwnerAndLabels } from '../../shared/domain/leads';
 import { createDeal } from '../../shared/domain/deals';
 
 const router = createRouter();
@@ -29,11 +29,15 @@ router.get('/leads', withAuth('leads:read', NoBody, async (req) => {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return { items, nextCursor: ids.nextCursor };
   }
-  if (q && q.length >= 2) return leadRepo.query({ ...base, index: 'GSI5', pk: searchPk('LEAD', q), skBegins: normalize(q), forward: true, filter: (l) => l.isArchived === archived && (!filter || filter(l)) });
-  if (req.query.mine === 'true') return leadRepo.query({ ...base, index: 'GSI1', pk: `OWNER#${req.ctx.userId}#LEAD`, filter: (l) => l.isArchived === archived && (!filter || filter(l)) });
+  const mine = req.query.mine === 'true';
+  if (q && q.length >= 2) return leadRepo.query({ ...base, index: 'GSI5', pk: searchPk('LEAD', q), skBegins: searchPrefix(q), forward: true, filter: (l) => l.isArchived === archived && (!mine || l.ownerId === req.ctx.userId) && (!filter || filter(l)) });
+  if (mine) return leadRepo.query({ ...base, index: 'GSI1', pk: `OWNER#${req.ctx.userId}#LEAD`, filter: (l) => l.isArchived === archived && (!filter || filter(l)) });
   return leadRepo.query({ ...base, index: 'GSI4', pk: `LEAD#ARCHIVED#${archived ? 1 : 0}` });
 }));
-router.post('/leads', withAuth('leads:write', CreateLeadInput, (req, body) => createLead(body, req.ctx.userId), { status: 201 }));
+router.post('/leads', withAuth('leads:write', CreateLeadInput, async (req, body) => {
+  await assertValidOwnerAndLabels(body, req.ctx.tenantId);
+  return createLead(body, req.ctx.userId);
+}, { status: 201 }));
 router.get('/leads/{id}', withAuth('leads:read', NoBody, async (req) => {
   const lead = await leadRepo.require(req.params.id!, 'lead');
   const [contact, organization] = await Promise.all([lead.contactId ? contactRepo.get(lead.contactId) : null, lead.organizationId ? orgRepo.get(lead.organizationId) : null]);
@@ -41,6 +45,8 @@ router.get('/leads/{id}', withAuth('leads:read', NoBody, async (req) => {
 }));
 router.patch('/leads/{id}', withAuth('leads:write', UpdateLeadInput, async (req, body) => {
   const existing = await leadRepo.require(req.params.id!, 'lead');
+  if (existing.convertedDealId) throw conflict('A converted lead cannot be edited');
+  await assertValidOwnerAndLabels({ ownerId: body.ownerId, labelIds: body.labelIds }, req.ctx.tenantId);
   if (body.contactId && !(await contactRepo.get(body.contactId))) throw notFound('contact');
   if (body.organizationId && !(await orgRepo.get(body.organizationId))) throw notFound('organization');
   if (body.sourceChannelId && !(await channelRepo.get(body.sourceChannelId))) throw badRequest('Unknown sourceChannelId');
@@ -60,6 +66,7 @@ router.delete('/leads/{id}', withAuth('leads:read', NoBody, async (req) => {
 
 const setArchived = (archive: boolean) => withAuth('leads:write', NoBody, async (req) => {
   const lead = await leadRepo.require(req.params.id!, 'lead');
+  if (!archive && lead.convertedDealId) throw conflict('A converted lead cannot be unarchived');
   const { item, next } = leadRepo.buildUpdate(lead, { isArchived: archive, archivedAt: archive ? nowIso() : null });
   await transact([item, eventItem({ entityType: 'lead', entityId: lead.id, actorId: req.ctx.userId, type: 'updated', channelId: lead.sourceChannelId, ownerId: lead.ownerId, changes: [{ field: 'isArchived', from: lead.isArchived, to: archive }] })]);
   return next;
@@ -75,6 +82,7 @@ router.post('/leads/{id}/convert', withAuth('leads:write', ConvertLeadInput, asy
   if (!req.can('deals:write')) throw forbidden();
   const lead = await leadRepo.require(req.params.id!, 'lead');
   if (lead.convertedDealId) throw conflict('This lead was already converted');
+  if (lead.isArchived) throw conflict('An archived lead cannot be converted; unarchive it first');
   const now = nowIso();
   const deal = await createDeal({
     input: {

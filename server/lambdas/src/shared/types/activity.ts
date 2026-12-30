@@ -39,7 +39,17 @@ const serverOwned = {
   calendarSyncPending: true, calendarSyncError: true, calendarSyncAction: true, pendingOldCalendarAccountId: true, pendingOldExternalEventId: true,
   calendarEventRemoved: true, pendingLookupExternalEventId: true,
 } as const;
-export const CreateActivityInput = Activity.omit(serverOwned).partial({
+// Stricter rules apply to what a client SENDS. The stored-record schema above stays lenient so old rows still read back.
+const isHttpUrl = (s: string): boolean => { try { const u = new URL(s); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; } };
+const inputRules = {
+  subject: z.string().trim().min(1).max(300),
+  dueTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'dueTime must be HH:MM from 00:00 to 23:59').nullable(),
+  location: z.string().max(2000).nullable(),
+  videoLink: z.string().max(2000).refine(isHttpUrl, 'videoLink must be an http(s) URL').nullable(),
+  participantIds: z.array(Id).max(100),
+  attendeeEmails: z.array(z.string().email()).max(100),
+};
+export const CreateActivityInput = Activity.omit(serverOwned).extend(inputRules).partial({
   dueTime: true, durationMinutes: true, priority: true, ownerId: true, dealId: true, leadId: true, contactId: true,
   organizationId: true, participantIds: true, attendeeEmails: true, location: true, videoLink: true, note: true,
   calendarAccountId: true,

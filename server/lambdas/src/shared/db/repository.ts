@@ -3,6 +3,7 @@ import { GetCommand, PutCommand, QueryCommand, UpdateCommand, BatchGetCommand } 
 import { doc } from './client';
 import { conflict, notFound } from '../http/errors';
 import { decodeCursor, encodeCursor, nowIso } from './util';
+import { HttpError } from '../http/errors';
 import type { TxItem } from './tx';
 import { currentTenantId } from './tenant-context';
 
@@ -60,7 +61,11 @@ export async function pagedQuery<T>(opts: QueryOpts<T>, parse: (raw: Record<stri
       ExpressionAttributeNames: names, ExpressionAttributeValues: values,
       ScanIndexForward: opts.forward ?? true, ExclusiveStartKey: start,
       Limit: opts.filter ? 100 : limit - out.length,
-    }));
+    })).catch((e: { name?: string }) => {
+      // A cursor that decodes but does not match this index (hand-edited or from another list) is the caller's mistake, not a server error.
+      if (page === 0 && opts.cursor && e.name === 'ValidationException') throw new HttpError('bad_request', 'Invalid cursor');
+      throw e;
+    });
     for (const raw of res.Items ?? []) {
       const item = parse(raw);
       if (opts.filter && !opts.filter(item)) continue;

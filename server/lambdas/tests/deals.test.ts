@@ -478,4 +478,73 @@ describe('relationships: contact, participant, organization maintenance', () => 
   });
 });
 
+describe('input validation hardening', () => {
+  const missing = '0'.repeat(26);
+  it('rejects whitespace titles, negative values, unknown owner/participants/followers and bad dates on create', async () => {
+    const pipeline = await makePipeline(); const base = { pipelineId: pipeline.id, stageId: stagesOf(pipeline)[0]!.id };
+    const post = (extra: object) => call(deals, admin, 'POST', '/deals', { title: 'x', ...base, ...extra });
+    expect((await post({ title: '    ' })).status).toBe(400);
+    expect((await post({ value: { amount: -5, currency: 'USD' } })).status).toBe(400);
+    expect((await post({ expectedCloseDate: '2027-13-45' })).status).toBe(400);
+    expect((await post({ ownerId: missing })).status).toBe(404);
+    expect((await post({ participantIds: [missing] })).status).toBe(404);
+    expect((await post({ followerIds: [missing] })).status).toBe(404);
+    expect((await post({ value: { amount: 0, currency: 'usd' } })).body.value.currency).toBe('USD');
+  });
+  it('validates sourceChannelId, ownerId and participants on update too', async () => {
+    const pipeline = await makePipeline();
+    const deal = (await call(deals, admin, 'POST', '/deals', { title: 'ok', pipelineId: pipeline.id, stageId: stagesOf(pipeline)[0]!.id })).body;
+    const patch = (b: object) => call(deals, admin, 'PATCH', `/deals/${deal.id}`, b);
+    expect((await patch({ sourceChannelId: missing })).status).toBe(400);
+    expect((await patch({ ownerId: missing })).status).toBe(404);
+    expect((await patch({ participantIds: [missing] })).status).toBe(404);
+    expect((await patch({ title: '   ' })).status).toBe(400);
+  });
+  it('rejects a corrupted pagination cursor with 400', async () => {
+    expect((await call(deals, admin, 'GET', '/deals', undefined, { cursor: '%%bad' })).status).toBe(400);
+    expect((await call(deals, admin, 'GET', '/deals', undefined, { cursor: 'bm90LWpzb24' })).status).toBe(400);
+  });
+  it('validates pipeline channel, duplicate stage names/ids and reorder lists', async () => {
+    expect((await call(deals, admin, 'POST', '/pipelines', { name: 'P', defaultChannelId: missing })).status).toBe(400);
+    expect((await call(deals, admin, 'POST', '/pipelines', { name: 'P', stages: [{ name: 'Same' }, { name: ' same ' }] })).status).toBe(400);
+    const p = await makePipeline(['A', 'B']); const [a] = stagesOf(p);
+    expect((await call(deals, admin, 'PATCH', `/pipelines/${p.id}`, { defaultChannelId: missing })).status).toBe(400);
+    expect((await call(deals, admin, 'PUT', `/pipelines/${p.id}/stages`, { stages: [{ id: a!.id, name: 'A' }, { id: a!.id, name: 'A2' }] })).status).toBe(400);
+    expect((await call(deals, admin, 'PUT', `/pipelines/${p.id}/stages`, { stages: [{ name: 'X' }, { name: 'x' }] })).status).toBe(400);
+    expect((await call(deals, admin, 'POST', '/pipelines/reorder', { ids: [p.id, p.id] })).status).toBe(400);
+  });
+  it('a partial reorder keeps orders unique and contiguous', async () => {
+    const p1 = await makePipeline(['One']); const p2 = await makePipeline(['Two']);
+    const res = await call(deals, admin, 'POST', '/pipelines/reorder', { ids: [p2.id] });
+    expect(res.status).toBe(200);
+    const orders = res.body.items.map((x: any) => x.order).sort((x: number, y: number) => x - y);
+    expect(orders).toEqual(orders.map((_: number, i: number) => i));
+    expect(res.body.items.find((x: any) => x.id === p2.id).order).toBe(0);
+    expect(res.body.items.some((x: any) => x.id === p1.id)).toBe(true);
+  });
+
+  it('a full reorder [Y, X] gives Y order 0 and X order 1', async () => {
+    const x = await makePipeline(['X1']); const y = await makePipeline(['Y1']);
+    const res = await call(deals, admin, 'POST', '/pipelines/reorder', { ids: [y.id, x.id] });
+    expect(res.status).toBe(200);
+    expect(res.body.items.find((p: any) => p.id === y.id).order).toBe(0);
+    expect(res.body.items.find((p: any) => p.id === x.id).order).toBe(1);
+  });
+
+  it('a very long search q is a 200, not a 500', async () => {
+    const res = await call(deals, admin, 'GET', '/deals', undefined, { q: 'q'.repeat(3000) });
+    expect(res.status).toBe(200);
+  });
+
+  it('swapping the primary contact removes it from participants', async () => {
+    const [a, b, c] = await Promise.all(['A', 'B', 'C'].map(async (n) => (await call(contacts, admin, 'POST', '/contacts', { firstName: `Swap${n}` })).body));
+    const pipeline = await makePipeline();
+    const deal = (await call(deals, admin, 'POST', '/deals', { title: 'Swap primary', pipelineId: pipeline.id, stageId: stagesOf(pipeline)[0]!.id, value: { amount: 1, currency: 'USD' }, contactId: a.id, participantIds: [b.id, c.id] })).body;
+    const patched = await call(deals, admin, 'PATCH', `/deals/${deal.id}`, { contactId: c.id, version: deal.version });
+    expect(patched.status).toBe(200);
+    expect(patched.body.contactId).toBe(c.id);
+    expect(patched.body.participantIds).toEqual([b.id]);
+  });
+});
+
 afterEach(() => vi.restoreAllMocks());

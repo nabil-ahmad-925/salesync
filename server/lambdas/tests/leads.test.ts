@@ -543,3 +543,131 @@ describe('lead import (reusing the contact import pattern)', () => {
     expect(goodLead?.expectedCloseDate).toBe('2030-06-15');
   });
 });
+
+describe('contact import duplicate rows', () => {
+  it('reports a skipped duplicate-email row with its row number and the reason', async () => {
+    const started = await call(contacts, admin, 'POST', '/imports', { kind: 'contact', fileName: 'contacts.csv' });
+    const importId = started.body.id;
+    csvFixture = [
+      'First Name,Email',
+      'Dup One,dup-import@example.com',
+      'Dup Two,dup-import@example.com',
+      'Fine,fine-import@example.com',
+    ].join('\n');
+    await runImportWorker(importId);
+    const job = (await call(contacts, admin, 'GET', `/imports/${importId}`)).body;
+    expect(job.status).toBe('done');
+    expect(job.total).toBe(3);
+    expect(job.created).toBe(2);
+    expect(job.skipped).toBe(1);
+    expect(job.errors).toHaveLength(1);
+    expect(job.errors[0].row).toBe(3);
+    expect(job.errors[0].message).toMatch(/already exists/i);
+  });
+});
+
+describe('lead input hardening', () => {
+  it('rejects whitespace-only titles and trims surrounding whitespace', async () => {
+    expect((await call(leads, admin, 'POST', '/leads', { title: '    ' })).status).toBe(400);
+    const ok = await call(leads, admin, 'POST', '/leads', { title: '  Padded title  ' });
+    expect(ok.status).toBe(201);
+    expect(ok.body.title).toBe('Padded title');
+  });
+
+  it('rejects impossible calendar dates on create and patch', async () => {
+    expect((await call(leads, admin, 'POST', '/leads', { title: 'bad date', expectedCloseDate: '2024-02-30' })).status).toBe(400);
+    expect((await call(leads, admin, 'POST', '/leads', { title: 'bad month', expectedCloseDate: '2030-13-45' })).status).toBe(400);
+    const lead = (await call(leads, admin, 'POST', '/leads', { title: 'date ok', expectedCloseDate: '2024-02-29' })).body;
+    expect(lead.expectedCloseDate).toBe('2024-02-29');
+    expect((await call(leads, admin, 'PATCH', `/leads/${lead.id}`, { expectedCloseDate: '2023-02-29' })).status).toBe(400);
+  });
+
+  it('bounds money: huge amounts are a 400 (not a 500) and the currency is upper-cased', async () => {
+    expect((await call(leads, admin, 'POST', '/leads', { title: 'huge', value: { amount: 1e308, currency: 'USD' } })).status).toBe(400);
+    expect((await call(leads, admin, 'POST', '/leads', { title: 'bad cur', value: { amount: 1, currency: 'U$D' } })).status).toBe(400);
+    const lead = await call(leads, admin, 'POST', '/leads', { title: 'lower cur', value: { amount: 5, currency: 'eur' } });
+    expect(lead.status).toBe(201);
+    expect(lead.body.value).toEqual({ amount: 5, currency: 'EUR' });
+  });
+
+  it('bounds sourceChannelRef', async () => {
+    expect((await call(leads, admin, 'POST', '/leads', { title: 'long ref', sourceChannelRef: 'r'.repeat(501) })).status).toBe(400);
+    expect((await call(leads, admin, 'POST', '/leads', { title: 'ok ref', sourceChannelRef: 'r'.repeat(500) })).status).toBe(201);
+  });
+
+  it('rejects unknown or inactive owners and unknown labels on create and patch', async () => {
+    const missing = '0'.repeat(26);
+    expect((await call(leads, admin, 'POST', '/leads', { title: 'ghost owner', ownerId: missing })).status).toBe(400);
+    expect((await call(leads, admin, 'POST', '/leads', { title: 'ghost label', labelIds: [missing] })).status).toBe(400);
+    const inactive = await makeCustomUser(['leads:write'], 'inactive-lead-owner');
+    await runWithTenant(TENANT_ID, () => userRepo.update(inactive.user.id, { isActive: false }));
+    expect((await call(leads, admin, 'POST', '/leads', { title: 'inactive owner', ownerId: inactive.user.id })).status).toBe(400);
+
+    const lead = (await call(leads, admin, 'POST', '/leads', { title: 'owner patch', ownerId: rep.user.id })).body;
+    expect(lead.ownerId).toBe(rep.user.id);
+    expect((await call(leads, admin, 'PATCH', `/leads/${lead.id}`, { ownerId: missing })).status).toBe(400);
+    expect((await call(leads, admin, 'PATCH', `/leads/${lead.id}`, { labelIds: [missing] })).status).toBe(400);
+    const label = (await call(settings, admin, 'POST', '/labels', { name: 'Hardening', entityTypes: ['lead'] })).body;
+    const patched = await call(leads, admin, 'PATCH', `/leads/${lead.id}`, { labelIds: [label.id], ownerId: rep2.user.id });
+    expect(patched.status).toBe(200);
+    expect(patched.body).toMatchObject({ labelIds: [label.id], ownerId: rep2.user.id });
+  });
+
+  it('cannot unarchive a converted lead', async () => {
+    const pipeline = (await call(deals, admin, 'POST', '/pipelines', { name: `Pipe-${newId()}`, stages: [{ name: 'Qualified' }] })).body;
+    const lead = (await call(leads, admin, 'POST', '/leads', { title: 'convert then unarchive' })).body;
+    expect((await call(leads, admin, 'POST', `/leads/${lead.id}/convert`, { pipelineId: pipeline.id, stageId: pipeline.stages[0].id })).status).toBe(201);
+    expect((await call(leads, admin, 'POST', `/leads/${lead.id}/unarchive`)).status).toBe(409);
+    expect((await call(leads, admin, 'GET', `/leads/${lead.id}`)).body.isArchived).toBe(true);
+  });
+
+  it('rejects negative lead values on create and patch, but allows zero', async () => {
+    expect((await call(leads, admin, 'POST', '/leads', { title: 'neg', value: { amount: -50, currency: 'USD' } })).status).toBe(400);
+    const lead = await call(leads, admin, 'POST', '/leads', { title: 'zero', value: { amount: 0, currency: 'USD' } });
+    expect(lead.status).toBe(201);
+    expect((await call(leads, admin, 'PATCH', `/leads/${lead.body.id}`, { value: { amount: -1, currency: 'USD' } })).status).toBe(400);
+  });
+
+  it('q together with mine=true only lists my leads', async () => {
+    const tag = `GAPQ${newId().slice(-8)}`;
+    const mine = (await call(leads, admin, 'POST', '/leads', { title: `${tag}-mine` })).body;
+    const other = (await call(leads, admin, 'POST', '/leads', { title: `${tag}-other`, ownerId: rep.user.id })).body;
+    const res = await call(leads, admin, 'GET', '/leads', undefined, { q: tag, mine: 'true', limit: '100' });
+    expect(res.status).toBe(200);
+    const ids = res.body.items.map((l: any) => l.id);
+    expect(ids).toContain(mine.id);
+    expect(ids).not.toContain(other.id);
+  });
+
+  it('cannot convert an archived lead, and cannot edit a converted lead', async () => {
+    const pipeline = (await call(deals, admin, 'POST', '/pipelines', { name: `Pipe-${newId()}`, stages: [{ name: 'Qualified' }] })).body;
+    const stageId = pipeline.stages[0].id;
+    const archived = (await call(leads, admin, 'POST', '/leads', { title: 'archived then convert' })).body;
+    expect((await call(leads, admin, 'POST', `/leads/${archived.id}/archive`)).status).toBe(200);
+    expect((await call(leads, admin, 'POST', `/leads/${archived.id}/convert`, { pipelineId: pipeline.id, stageId })).status).toBe(409);
+
+    const converted = (await call(leads, admin, 'POST', '/leads', { title: 'edit after convert' })).body;
+    expect((await call(leads, admin, 'POST', `/leads/${converted.id}/convert`, { pipelineId: pipeline.id, stageId })).status).toBe(201);
+    expect((await call(leads, admin, 'PATCH', `/leads/${converted.id}`, { title: 'edited after conversion' })).status).toBe(409);
+    expect((await call(leads, admin, 'GET', `/leads/${converted.id}`)).body.title).toBe('edit after convert');
+  });
+
+  it('converting the same contact to a lead twice is a 409 while the first lead is open', async () => {
+    const contact = (await call(contacts, admin, 'POST', '/contacts', { firstName: 'Twice Convert' })).body;
+    const first = await call(contacts, admin, 'POST', `/contacts/${contact.id}/convert-to-lead`, {});
+    expect(first.status).toBe(201);
+    expect((await call(contacts, admin, 'POST', `/contacts/${contact.id}/convert-to-lead`, {})).status).toBe(409);
+    expect((await call(leads, admin, 'POST', `/leads/${first.body.id}/archive`)).status).toBe(200);
+    expect((await call(contacts, admin, 'POST', `/contacts/${contact.id}/convert-to-lead`, {})).status).toBe(201);
+  });
+
+  it('rejects a garbage cursor with 400, with and without contactId', async () => {
+    expect((await call(leads, admin, 'GET', '/leads', undefined, { cursor: 'this-is-not-a-cursor' })).status).toBe(400);
+    const contact = (await call(contacts, admin, 'POST', '/contacts', { firstName: 'Cursor Contact' })).body;
+    expect((await call(leads, admin, 'GET', '/leads', undefined, { contactId: contact.id, cursor: 'zzz' })).status).toBe(400);
+  });
+
+  it('rejects whitespace-only titles', async () => {
+    expect((await call(leads, admin, 'POST', '/leads', { title: '    ' })).status).toBe(400);
+  });
+});

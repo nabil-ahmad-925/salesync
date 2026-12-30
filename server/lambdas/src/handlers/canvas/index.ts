@@ -3,7 +3,7 @@ import { createRouter, withAuth, NoBody } from '../../shared/http/router';
 import { canvasFolderRepo, canvasRepo, fileRepo, searchPk } from '../../shared/db/repos';
 import { doc, tables } from '../../shared/db/client';
 import { diffChanges, eventItem, transact, type TxItem } from '../../shared/db/tx';
-import { newId, nowIso, normalize } from '../../shared/db/util';
+import { newId, nowIso, normalize, searchPrefix } from '../../shared/db/util';
 import { rankBetween } from '../../shared/db/rank';
 import { pageLimit } from '../../shared/http/list';
 import { badRequest, conflict, HttpError, notFound } from '../../shared/http/errors';
@@ -168,7 +168,7 @@ router.get('/canvases', withAuth('canvas:read', NoBody, async (req) => {
   const q = req.query.q?.trim();
   const filter = (c: Canvas) => c.isArchived === archived && (!folderId || c.folderId === folderId) && (!tag || c.tags.includes(tag));
   const limit = pageLimit(req.query);
-  if (q && q.length >= 2) return canvasRepo.query({ index: 'GSI5', pk: searchPk('CANVAS', q), skBegins: normalize(q), limit, cursor: req.query.cursor, filter, forward: true });
+  if (q && q.length >= 2) return canvasRepo.query({ index: 'GSI5', pk: searchPk('CANVAS', q), skBegins: searchPrefix(q), limit, cursor: req.query.cursor, filter, forward: true });
   const partition = archived ? 'archived' : (folderId ?? 'root');
   return canvasRepo.query({ index: 'GSI4', pk: `CANVAS#FOLDER#${partition}`, limit, cursor: req.query.cursor, filter, forward: true });
 }));

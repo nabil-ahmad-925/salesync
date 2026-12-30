@@ -1,7 +1,7 @@
 import { createRouter, withAuth, NoBody } from '../../shared/http/router';
 import { ARCHIVED_PK, boardColumnRepo, projectColumnPk, projectCommentRepo, projectRepo, searchPk } from '../../shared/db/repos';
 import { eventItem, diffChanges } from '../../shared/db/tx';
-import { newId, nowIso, normalize } from '../../shared/db/util';
+import { newId, nowIso, normalize, searchPrefix } from '../../shared/db/util';
 import { rankBetween } from '../../shared/db/rank';
 import { pagedQuery } from '../../shared/db/repository';
 import { tables } from '../../shared/db/client';
@@ -92,7 +92,7 @@ async function listProjects(req: { query: Record<string, string> }, archived: bo
   const { cursor, q, columnId, dealId, tag } = req.query;
   const match = (p: PortfolioProject) => notDeleting(p) && p.isArchived === archived && (!dealId || p.linkedDealIds.includes(dealId)) && (!tag || p.tags.includes(tag)) && (!columnId || p.columnId === columnId);
   let page;
-  if (q && q.trim().length >= 2) page = await projectRepo.query({ index: 'GSI5', pk: searchPk('PROJECT', q), skBegins: normalize(q), limit, cursor, filter: match });
+  if (q && q.trim().length >= 2) page = await projectRepo.query({ index: 'GSI5', pk: searchPk('PROJECT', q), skBegins: searchPrefix(q), limit, cursor, filter: match });
   else if (archived) page = await projectRepo.query({ index: 'GSI4', pk: ARCHIVED_PK, forward: false, limit, cursor, filter: match });
   else if (columnId) page = await projectRepo.query({ index: 'GSI4', pk: projectColumnPk(columnId), limit, cursor, filter: match });
   else page = await projectRepo.query({ index: 'GSI2', pk: 'TYPE#PROJECT', forward: false, limit, cursor, filter: match });

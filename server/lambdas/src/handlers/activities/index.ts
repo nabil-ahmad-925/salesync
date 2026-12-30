@@ -8,9 +8,11 @@ import { listChildIds, relPuts, syncRelations, type Parent } from '../../shared/
 import { newId, nowIso } from '../../shared/db/util';
 import { pageLimit } from '../../shared/http/list';
 import { resolveFilter } from '../../shared/http/with-saved-filter';
-import { assertCanDelete } from '../../shared/http/permissions';
+import { assertCanDelete, assertCanModify } from '../../shared/http/permissions';
 import { badRequest, notFound } from '../../shared/http/errors';
 import { CreateActivityInput, UpdateActivityInput, type Activity } from '../../shared/types/activity';
+import { Id, isRealCalendarDate } from '../../shared/types/primitives';
+import { assertActiveOwner } from '../../shared/domain/leads';
 import { deleteFromCalendar, isCalendarActivity, pushToCalendar, runAccountSwitch, updateInCalendar } from '../../shared/domain/calendar-sync';
 
 const router = createRouter();
@@ -22,6 +24,14 @@ const parentsOf = (a: Pick<Activity, 'contactId' | 'participantIds' | 'organizat
   ...a.participantIds.map((id) => ({ type: 'CONTACT' as const, id })),
 ].filter((parent, index, parents) => parents.findIndex((candidate) => pkOf(candidate) === pkOf(parent)) === index);
 const pkOf = (p: Parent) => `${p.type}#${p.id}`;
+// Record ids are 26 characters (or a 36-character user id). Anything else cannot exist, so answer 404 without touching the database
+// (a huge id would otherwise overflow a DynamoDB key and become a 500).
+const idParam = (req: { params: Record<string, string | undefined> }): string => {
+  const id = req.params.id!;
+  if (!Id.safeParse(id).success) throw notFound('activity');
+  return id;
+};
+const uniq = <T,>(items: T[] | undefined): T[] | undefined => (items ? [...new Set(items)] : items);
 const nextAt = (a: Activity) => `${a.dueDate}T${a.dueTime ?? '23:59'}:00.000Z`;
 
 function primaryEmailOf(contact: { emails: { value: string; primary: boolean }[] } | null): string | null {
@@ -64,6 +74,11 @@ router.get('/activities', withAuth('activities:read', NoBody, async (req) => {
   const limit = pageLimit(req.query);
   const { from, to, done } = req.query;
   if (done !== undefined && !['true', 'false', 'all'].includes(done)) throw badRequest('done must be true, false, or all');
+  if (from !== undefined && !isRealCalendarDate(from)) throw badRequest('from must be a real date like 2031-01-31');
+  if (to !== undefined && !isRealCalendarDate(to)) throw badRequest('to must be a real date like 2031-01-31');
+  for (const key of ['dealId', 'leadId', 'contactId', 'organizationId'] as const) {
+    if (req.query[key] !== undefined && !Id.safeParse(req.query[key]).success) throw badRequest(`${key} is not a valid id`);
+  }
   const matchesDone = (activity: Activity) => done === undefined || done === 'all' || activity.done === (done === 'true');
   const inRange = (a: Activity) => (!from || a.dueDate >= from) && (!to || a.dueDate <= to) && (!filter || filter(a));
   const link: Parent | null = req.query.dealId ? { type: 'DEAL', id: req.query.dealId } : req.query.leadId ? { type: 'LEAD', id: req.query.leadId }
@@ -82,7 +97,15 @@ router.get('/activities', withAuth('activities:read', NoBody, async (req) => {
 }));
 
 async function allActivityStatuses(limit: number, cursor: string | undefined, filter: (activity: Activity) => boolean) {
-  const decoded = cursor ? (() => { try { return JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as Record<string, unknown>; } catch { return {}; } })() : {};
+  const decoded = cursor ? (() => {
+    let parsed: unknown;
+    try { parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')); } catch { throw badRequest('Invalid cursor'); }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw badRequest('Invalid cursor');
+    const keys = Object.keys(parsed);
+    // Our own cursors always carry a "todo" and/or "done" position and nothing else.
+    if (keys.length === 0 || keys.some((k) => k !== 'todo' && k !== 'done')) throw badRequest('Invalid cursor');
+    return parsed as Record<string, unknown>;
+  })() : {};
   const todoCursor = typeof decoded.todo === 'string' ? decoded.todo : undefined;
   const doneCursor = typeof decoded.done === 'string' ? decoded.done : undefined;
   const queryStatus = (flag: 0 | 1, next: string | undefined, pageLimit = limit) => activityRepo.query({ index: 'GSI4', pk: `ACT#DONE#${flag}`, limit: pageLimit, cursor: next, filter, forward: true });
@@ -107,6 +130,8 @@ async function allActivityStatuses(limit: number, cursor: string | undefined, fi
 }
 
 router.post('/activities', withAuth('activities:write', CreateActivityInput, async (req, body) => {
+  if (body.participantIds) body.participantIds = uniq(body.participantIds)!;
+  await assertActiveOwner(body.ownerId, req.ctx.tenantId);
   await validateReferences(body);
   const [contact, org, lead, deal] = await Promise.all([
     body.contactId ? contactRepo.get(body.contactId) : null, body.organizationId ? orgRepo.get(body.organizationId) : null,
@@ -154,11 +179,16 @@ router.post('/activities', withAuth('activities:write', CreateActivityInput, asy
   return result;
 }, { status: 201 }));
 
-router.get('/activities/{id}', withAuth('activities:read', NoBody, (req) => activityRepo.require(req.params.id!, 'activity')));
+router.get('/activities/{id}', withAuth('activities:read', NoBody, (req) => activityRepo.require(idParam(req), 'activity')));
 
 router.patch('/activities/{id}', withAuth('activities:write', UpdateActivityInput, async (req, body) => {
+  const id = idParam(req);
+  if (body.participantIds) body.participantIds = uniq(body.participantIds)!;
+  if (body.attendeeEmails) body.attendeeEmails = uniq(body.attendeeEmails)!;
+  await assertActiveOwner(body.ownerId, req.ctx.tenantId);
   await validateReferences(body);
-  const existing = await activityRepo.require(req.params.id!, 'activity');
+  const existing = await activityRepo.require(id, 'activity');
+  assertCanModify(req, 'activities', existing.ownerId);
   const contactChanged = body.contactId !== undefined && body.contactId !== existing.contactId;
   const patch = { ...body };
   if (contactChanged) {
@@ -194,7 +224,8 @@ router.patch('/activities/{id}', withAuth('activities:write', UpdateActivityInpu
 
 const DoneInput = z.object({ done: z.boolean().default(true) });
 router.post('/activities/{id}/done', withAuth('activities:write', DoneInput, async (req, body) => {
-  const existing = await activityRepo.require(req.params.id!, 'activity');
+  const existing = await activityRepo.require(idParam(req), 'activity');
+  assertCanModify(req, 'activities', existing.ownerId);
   if (existing.done === body.done) return existing;
   const { item, next } = activityRepo.buildUpdate(existing, { done: body.done, doneAt: body.done ? nowIso() : null });
   const parents = parentsOf(existing);
@@ -206,7 +237,7 @@ router.post('/activities/{id}/done', withAuth('activities:write', DoneInput, asy
 }));
 
 router.delete('/activities/{id}', withAuth('activities:read', NoBody, async (req) => {
-  const a = await activityRepo.require(req.params.id!, 'activity');
+  const a = await activityRepo.require(idParam(req), 'activity');
   assertCanDelete(req, 'activities', a.ownerId);
   const parents = parentsOf(a);
   const own: Record<string, number> = a.done ? { totalActivities: -1, doneActivities: -1 } : { totalActivities: -1, undoneActivities: -1 };

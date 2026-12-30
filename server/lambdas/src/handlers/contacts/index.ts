@@ -5,16 +5,17 @@ import { orgRepo, contactRepo, leadRepo, dealRepo, activityRepo, noteRepo, fileR
 import { doc, tables } from '../../shared/db/client';
 import { listChildIds, relDelete, relPut } from '../../shared/db/relations';
 import { eventItem, transact, bump, diffChanges, type TxItem } from '../../shared/db/tx';
-import { newId, nowIso, normalize } from '../../shared/db/util';
+import { newId, nowIso, normalize, searchPrefix } from '../../shared/db/util';
 import { pageLimit } from '../../shared/http/list';
 import { resolveFilter } from '../../shared/http/with-saved-filter';
 import { assertCanDelete } from '../../shared/http/permissions';
-import { HttpError, badRequest, forbidden, notFound } from '../../shared/http/errors';
+import { badRequest, conflict, forbidden, notFound } from '../../shared/http/errors';
 import { CreateContactInput, UpdateContactInput, type Contact } from '../../shared/types/contact';
 import { CreateOrganizationInput, UpdateOrganizationInput, type Organization } from '../../shared/types/organization';
 import { CreateImportInput, ImportJob } from '../../shared/types/import';
 import { createContact, deleteContact, updateContact, cleanPoints } from '../../shared/domain/contacts';
 import { createLead } from '../../shared/domain/leads';
+import { detachOrganizationReferences } from '../../shared/domain/organizations';
 import { Id, Money } from '../../shared/types/primitives';
 import { presignUpload } from '../../shared/services';
 import { defaultDuplicateRules, previewDuplicates } from '../../shared/domain/duplicates';
@@ -22,6 +23,13 @@ import { DuplicateEntityType, PutDuplicateRulesInput, type DuplicateEntityType a
 import { validateDuplicateRules } from '../../shared/domain/duplicates';
 
 const router = createRouter();
+// Record ids are 26 characters. Reject anything else with 400 instead of looking it up and answering 404.
+const idParam = (req: Req): string => {
+  const id = req.params.id!;
+  if (!Id.safeParse(id).success) throw badRequest('Invalid id');
+  return id;
+};
+
 const CONTACT_FILTERS = { ownerId: 'ownerId', statusId: 'statusId', labelId: 'labelIds', organizationId: 'organizationId', sourceChannelId: 'sourceChannelId' };
 const ORG_FILTERS = { ownerId: 'ownerId', labelId: 'labelIds', industryId: 'industryId' };
 
@@ -37,7 +45,7 @@ async function listEntities<T extends { id: string }>(req: Req, cfg: {
   const q = req.query.q?.trim();
   const base = { limit, cursor: req.query.cursor, filter, forward } as const;
   const run = (o: object) => cfg.repo.query({ ...base, ...o } as never);
-  if (q && q.length >= 2) return run({ index: 'GSI5', pk: searchPk(cfg.entity, q), skBegins: normalize(q), forward: true });
+  if (q && q.length >= 2) return run({ index: 'GSI5', pk: searchPk(cfg.entity, q), skBegins: searchPrefix(q), forward: true });
   if (cfg.entity === 'CONTACT' && req.query.organizationId) {
     const ids = await listChildIds({ type: 'ORG', id: req.query.organizationId }, 'CONTACT#', { limit, cursor: req.query.cursor });
     const contacts = await cfg.repo.getMany(ids.items);
@@ -169,13 +177,13 @@ async function contactChildMove(childPk: string, sourceId: string, targetId: str
   ];
 }
 router.get('/contacts/{id}', withAuth('contacts:read', NoBody, async (req) => {
-  const contact = await contactRepo.require(req.params.id!, 'contact');
+  const contact = await contactRepo.require(idParam(req), 'contact');
   const organization = contact.organizationId ? await orgRepo.get(contact.organizationId) : null;
   return { ...contact, organization };
 }));
-router.patch('/contacts/{id}', withAuth('contacts:write', UpdateContactInput, (req, body) => updateContact(req.params.id!, body, req.ctx.userId)));
+router.patch('/contacts/{id}', withAuth('contacts:write', UpdateContactInput, (req, body) => updateContact(idParam(req), body, req.ctx.userId)));
 router.delete('/contacts/{id}', withAuth('contacts:read', NoBody, async (req) => {
-  const contact = await contactRepo.require(req.params.id!, 'contact');
+  const contact = await contactRepo.require(idParam(req), 'contact');
   assertCanDelete(req, 'contacts', contact.ownerId);
   await deleteContact(contact, req.ctx.userId);
   return { ok: true };
@@ -183,7 +191,11 @@ router.delete('/contacts/{id}', withAuth('contacts:read', NoBody, async (req) =>
 
 const ConvertToLeadInput = z.object({ title: z.string().min(1).optional(), value: Money.nullable().optional(), sourceChannelId: Id.nullable().optional() });
 router.post('/contacts/{id}/convert-to-lead', withAuth(['contacts:write', 'leads:write'], ConvertToLeadInput, async (req, body) => {
-  const contact = await contactRepo.require(req.params.id!, 'contact');
+  const contact = await contactRepo.require(idParam(req), 'contact');
+  if (body.sourceChannelId && !(await channelRepo.get(body.sourceChannelId))) throw badRequest('Unknown sourceChannelId');
+  // One open lead per contact: converting the same contact again would create a duplicate.
+  const linked = await leadRepo.getMany((await listChildIds({ type: 'CONTACT', id: contact.id }, 'LEAD#', { limit: 100 })).items);
+  if (linked.some((l) => l.contactId === contact.id && !l.isArchived)) throw conflict('This contact already has an open lead');
   return createLead({
     title: body.title ?? contact.name, contactId: contact.id, organizationId: contact.organizationId, ownerId: contact.ownerId,
     value: body.value ?? null, sourceChannelId: body.sourceChannelId ?? contact.sourceChannelId, sourceOrigin: 'manual',
@@ -213,35 +225,21 @@ router.get('/organizations/duplicates/preview', withAuth('organizations:read', N
   return { items: preview.groups, configured: preview.rules.rules.length > 0, scanned: preview.scanned, truncated: preview.truncated };
 }));
 router.get('/organizations/{id}', withAuth('organizations:read', NoBody, async (req) => {
-  const org = await orgRepo.require(req.params.id!, 'organization');
+  const org = await orgRepo.require(idParam(req), 'organization');
   const ids = await listChildIds({ type: 'ORG', id: org.id }, 'CONTACT#', { limit: 100 });
   return { ...org, contacts: await contactRepo.getMany(ids.items) };
 }));
 router.patch('/organizations/{id}', withAuth('organizations:write', UpdateOrganizationInput, async (req, body) => {
-  const existing = await orgRepo.require(req.params.id!, 'organization');
+  const existing = await orgRepo.require(idParam(req), 'organization');
   const { item, next } = orgRepo.buildUpdate(existing, body);
   const changes = diffChanges(existing, next, ['name', 'ownerId', 'labelIds', 'address', 'website', 'linkedinUrl', 'industryId', 'annualRevenue', 'numberOfEmployees']);
   await transact([item, ...(changes.length ? [eventItem({ entityType: 'organization', entityId: existing.id, actorId: req.ctx.userId, type: 'updated', ownerId: next.ownerId, changes })] : [])]);
   return next;
 }));
-// Contacts keep an organizationId, so deleting an organization must first detach them. Otherwise they point at a deleted record.
-async function detachContactsFromOrg(orgId: string, actorId: string): Promise<void> {
-  const ids: string[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await listChildIds({ type: 'ORG', id: orgId }, 'CONTACT#', { limit: 100, cursor });
-    ids.push(...page.items);
-    cursor = page.nextCursor;
-  } while (cursor);
-  for (let i = 0; i < ids.length; i += 10) {
-    await Promise.all(ids.slice(i, i + 10).map((id) =>
-      updateContact(id, { organizationId: null }, actorId).catch((e: unknown) => { if (!(e instanceof HttpError && e.status === 404)) throw e; })));
-  }
-}
 router.delete('/organizations/{id}', withAuth('organizations:read', NoBody, async (req) => {
-  const org = await orgRepo.require(req.params.id!, 'organization');
+  const org = await orgRepo.require(idParam(req), 'organization');
   assertCanDelete(req, 'organizations', org.ownerId);
-  await detachContactsFromOrg(org.id, req.ctx.userId);
+  await detachOrganizationReferences(org.id, req.ctx.userId);
   await transact([orgRepo.buildSoftDelete(org), eventItem({ entityType: 'organization', entityId: org.id, actorId: req.ctx.userId, type: 'deleted', ownerId: org.ownerId, meta: { name: org.name } })]);
   return { ok: true };
 }));

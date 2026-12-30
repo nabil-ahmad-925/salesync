@@ -3,7 +3,6 @@ import { GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { doc, tables } from '../../shared/db/client';
 import { channelRepo, fieldOptionRepo, labelRepo, userRepo } from '../../shared/db/repos';
 import { nowIso, normalize } from '../../shared/db/util';
-import { HttpError } from '../../shared/http/errors';
 import { getObjectText } from '../../shared/services';
 import { mapHeaders, parseCsv, type ImportField } from '../../shared/csv';
 import { createContact, getOrCreateOrg, findContactIdByEmail } from '../../shared/domain/contacts';
@@ -107,8 +106,9 @@ export const handler = async (event: S3Event): Promise<void> => {
           else await importContactRow(r, cell, validatedJob, { statuses, channels });
           created++;
         } catch (err) {
-          if (err instanceof HttpError && err.code === 'duplicate') skipped++;
-          else { skipped++; if (errors.length < 100) errors.push({ row: i + 2, message: String((err as Error).message).slice(0, 200) }); }
+          // Every skipped row is reported with its row number and the reason, duplicates included.
+          skipped++;
+          if (errors.length < 100) errors.push({ row: i + 2, message: String((err as Error).message).slice(0, 200) });
         }
         if (total % 100 === 0) await save({ total, created, skipped });
       }

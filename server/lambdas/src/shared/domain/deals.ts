@@ -1,6 +1,6 @@
 import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { doc, tables } from '../db/client';
-import { dealRepo, dealStatePk, orgRepo, pipelineRepo, contactRepo, stageSk, channelRepo } from '../db/repos';
+import { dealRepo, dealStatePk, orgRepo, pipelineRepo, contactRepo, stageSk, channelRepo, userRepo } from '../db/repos';
 import { relPuts, type Parent } from '../db/relations';
 import { bump, eventItem, transact, type TxItem } from '../db/tx';
 import { newId, nowIso } from '../db/util';
@@ -48,6 +48,24 @@ export const dealParents = (d: Pick<Deal, 'contactId' | 'participantIds' | 'orga
                                                                           
 export const dealCounter = (status: Deal['status']) => (status === 'open' ? 'openDealsCount' : 'closedDealsCount');
 
+/** Rejects references to owners, followers or participant contacts that do not exist. */
+export async function assertDealRefs(i: { ownerId?: string | null; participantIds?: string[]; followerIds?: string[] }): Promise<void> {
+  if (i.ownerId && !(await userRepo.get(i.ownerId))) throw notFound('owner');
+  const people = [...new Set(i.participantIds ?? [])];
+  if (people.length && (await contactRepo.getMany(people)).length !== people.length) throw notFound('participant contact');
+  const followers = [...new Set(i.followerIds ?? [])];
+  if (followers.length && (await userRepo.getMany(followers)).length !== followers.length) throw notFound('follower');
+}
+/** Pipeline default channel must exist. */
+export async function assertChannel(id: string | null | undefined): Promise<void> {
+  if (id && !(await channelRepo.get(id))) throw badRequest('Unknown channel id');
+}
+/** Stage names must be unique inside a pipeline (case-insensitive). */
+export function assertUniqueStageNames(names: string[]): void {
+  const seen = new Set<string>();
+  for (const n of names) { const k = n.trim().toLowerCase(); if (seen.has(k)) throw badRequest(`Duplicate stage name "${n}"`); seen.add(k); }
+}
+
 export interface NewDeal {
   input: CreateDealInput; actorId: string; originLeadId?: string | null; extra?: (deal: Deal) => TxItem[];
 }
@@ -60,6 +78,7 @@ export async function createDeal({ input, actorId, originLeadId = null, extra }:
   const organizationId = input.organizationId ?? contact?.organizationId ?? null;
   if (organizationId && !(await orgRepo.get(organizationId))) throw notFound('organization');
   if (input.sourceChannelId && !(await channelRepo.get(input.sourceChannelId))) throw badRequest('Unknown sourceChannelId');
+  await assertDealRefs(input);
   const now = nowIso();
   const deal: Deal = {
     id: newId(), title: input.title, value: input.value ?? { amount: 0, currency: 'USD' }, pipelineId: input.pipelineId, stageId: input.stageId,
@@ -119,6 +138,9 @@ export interface PutStagesResult { status: 'complete' | 'pending'; stages: Stage
 export async function putStages({ pipelineId, current, desired, moveDealsTo, actorId }: PutStagesArgs): Promise<PutStagesResult> {
   const currentById = new Map(current.map((s) => [s.id, s]));
   for (const s of desired) if (s.id && !currentById.has(s.id)) throw badRequest(`Unknown stage ${s.id}`);
+  const ids = desired.flatMap((s) => (s.id ? [s.id] : []));
+  if (new Set(ids).size !== ids.length) throw badRequest('The same stage id appears more than once');
+  assertUniqueStageNames(desired.map((s) => s.name));
   const next: Stage[] = desired.map((s, order) => ({ id: s.id ?? newId(), pipelineId, name: s.name, order, probability: s.probability, rottenAfterDays: s.rottenAfterDays }));
   const kept = new Set(next.map((s) => s.id));
   const removed = current.filter((s) => !kept.has(s.id));

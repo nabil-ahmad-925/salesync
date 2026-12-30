@@ -1,9 +1,25 @@
-import { leadRepo, contactRepo, orgRepo, channelRepo } from '../db/repos';
+import { leadRepo, contactRepo, orgRepo, channelRepo, userRepo, labelRepo } from '../db/repos';
 import { relPuts, type Parent } from '../db/relations';
 import { eventItem, transact, type TxItem } from '../db/tx';
 import { newId, nowIso } from '../db/util';
 import { badRequest, notFound } from '../http/errors';
 import type { CreateLeadInput, Lead } from '../types/lead';
+
+/** Rejects an owner that is not an active user of this tenant and labels that do not exist. Called by the lead HTTP handlers only. */
+export async function assertActiveOwner(ownerId: string | null | undefined, tenantId: string): Promise<void> {
+  if (!ownerId) return;
+  const owner = await userRepo.get(ownerId);
+  if (!owner || owner.tenantId !== tenantId || !owner.isActive) throw badRequest('Unknown or inactive ownerId');
+}
+
+export async function assertValidOwnerAndLabels(input: { ownerId?: string | null; labelIds?: string[] }, tenantId: string): Promise<void> {
+  await assertActiveOwner(input.ownerId, tenantId);
+  const labelIds = [...new Set(input.labelIds ?? [])];
+  if (labelIds.length) {
+    const found = await Promise.all(labelIds.map((id) => labelRepo.get(id)));
+    if (found.some((l) => !l)) throw badRequest('Unknown labelId');
+  }
+}
 
 export async function createLead(input: CreateLeadInput, actorId: string, defaults: Partial<Lead> = {}): Promise<Lead> {
   const now = nowIso();

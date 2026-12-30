@@ -1,12 +1,14 @@
 import { z } from 'zod';
 import { Id, IsoTimestamp, IsoDate, Money, Audit, SourceOrigin, count } from './primitives';
 
+// Deal values cannot be negative (a refund/discount is not a deal).
+const DealValue = Money.refine((m) => m.amount >= 0, 'Deal value cannot be negative');
 export const DealStatus = z.enum(['open', 'won', 'lost']);
 
 export const Deal = z.object({
   id: Id,
-  title: z.string().min(1).max(200),
-  value: Money,
+  title: z.string().trim().min(1).max(200),
+  value: DealValue,
   pipelineId: Id,
   stageId: Id,
   stageChangedAt: IsoTimestamp,

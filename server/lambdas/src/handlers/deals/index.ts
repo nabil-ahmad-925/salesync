@@ -1,10 +1,10 @@
 import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { createRouter, withAuth, NoBody } from '../../shared/http/router';
-import { dealRepo, leadRepo, orgRepo, contactRepo, pipelineRepo, searchPk, stageSk, userRepo } from '../../shared/db/repos';
+import { dealRepo, leadRepo, orgRepo, contactRepo, pipelineRepo, channelRepo, searchPk, stageSk, userRepo } from '../../shared/db/repos';
 import { doc, tables } from '../../shared/db/client';
 import { bump, diffChanges, eventItem, transact, type TxItem } from '../../shared/db/tx';
 import { listChildIds, syncRelations } from '../../shared/db/relations';
-import { newId, nowIso, normalize, round2 } from '../../shared/db/util';
+import { newId, nowIso, normalize, round2, searchPrefix } from '../../shared/db/util';
 import { pageLimit } from '../../shared/http/list';
 import { resolveFilter } from '../../shared/http/with-saved-filter';
 import { assertCanDelete } from '../../shared/http/permissions';
@@ -12,7 +12,7 @@ import { badRequest, conflict, notFound } from '../../shared/http/errors';
 import { CreateDealInput, UpdateDealInput, MoveDealInput, LostDealInput, StatusInput, Deal } from '../../shared/types/deal';
 import { CreatePipelineInput, Pipeline, PutStagesInput, ReorderPipelinesInput, UpdatePipelineInput, type Stage } from '../../shared/types/pipeline';
 import {
-  countDealsInStage, createDeal, dealCounter, dealParents, getPipeline, listPipelines, moveDeal, pipelineStages, putStages, stageDelete, stagePut,
+  assertChannel, assertDealRefs, assertUniqueStageNames, countDealsInStage, createDeal, dealCounter, dealParents, getPipeline, listPipelines, moveDeal, pipelineStages, putStages, stageDelete, stagePut,
 } from '../../shared/domain/deals';
 
 const router = createRouter();
@@ -97,7 +97,7 @@ router.get('/deals', withAuth('deals:read', NoBody, async (req) => {
   const linkType = req.query.linkType ?? 'all';
   if (req.query.contactId && !['all', 'direct', 'participant'].includes(linkType)) throw badRequest('linkType must be all, direct, or participant');
   const q = req.query.q?.trim();
-  if (q && q.length >= 2) return dealRepo.query({ ...base, index: 'GSI5', pk: searchPk('DEAL', q), skBegins: normalize(q), forward: true });
+  if (q && q.length >= 2) return dealRepo.query({ ...base, index: 'GSI5', pk: searchPk('DEAL', q), skBegins: searchPrefix(q), forward: true });
   const parent = req.query.contactId ? { type: 'CONTACT' as const, id: req.query.contactId } : req.query.organizationId ? { type: 'ORG' as const, id: req.query.organizationId } : null;
   if (parent) {
     const ids = await listChildIds(parent, 'DEAL#', { limit: base.limit, cursor: base.cursor });
@@ -150,7 +150,12 @@ router.patch('/deals/{id}', withAuth('deals:write', UpdateDealInput, async (req,
   const contact = patch.contactId ? await contactRepo.get(patch.contactId) : null;
   if (patch.contactId && !contact) throw notFound('contact');
   if (patch.organizationId && !(await orgRepo.get(patch.organizationId))) throw notFound('organization');
-  if (patch.participantIds) patch.participantIds = patch.participantIds.filter((id) => id !== (patch.contactId ?? existing.contactId));
+  if (patch.sourceChannelId && !(await channelRepo.get(patch.sourceChannelId))) throw badRequest('Unknown sourceChannelId');
+  await assertDealRefs(patch);
+  // The primary contact is never also a participant, including when only contactId changes and the old participant list must be re-filtered.
+  const primaryId = patch.contactId !== undefined ? patch.contactId : existing.contactId;
+  const participants = patch.participantIds ?? (patch.contactId ? existing.participantIds : undefined);
+  if (participants) patch.participantIds = participants.filter((id) => id !== primaryId);
   const { item, next } = dealRepo.buildUpdate(existing, patch, { expectedVersion: version });
   const items: TxItem[] = [item];
   if (patch.contactId !== undefined || patch.participantIds !== undefined || patch.organizationId !== undefined) {
@@ -216,6 +221,8 @@ router.post('/deals/{id}/reopen', withAuth('deals:write', StatusInput, (req, bod
                              
 router.get('/pipelines', withAuth('pipelines:read', NoBody, async () => ({ items: await listPipelines() })));
 router.post('/pipelines', withAuth('pipelines:manage', CreatePipelineInput, async (req, body) => {
+  await assertChannel(body.defaultChannelId);
+  assertUniqueStageNames((body.stages ?? []).map((s) => s.name));
   const existing = await pipelineRepo.query({ index: 'GSI2', pk: 'TYPE#PIPELINE', limit: 100 });
   const now = nowIso();
   const pipeline = Pipeline.parse({
@@ -231,6 +238,7 @@ router.post('/pipelines', withAuth('pipelines:manage', CreatePipelineInput, asyn
 
 router.patch('/pipelines/{id}', withAuth('pipelines:manage', UpdatePipelineInput, async (req, body) => {
   const existing = await pipelineRepo.require(req.params.id!, 'pipeline');
+  await assertChannel(body.defaultChannelId);
   const { item, next } = pipelineRepo.buildUpdate(existing, body);
   await transact([item]);
   return { ...next, stages: await pipelineStages(existing.id) };
@@ -247,10 +255,14 @@ router.delete('/pipelines/{id}', withAuth('pipelines:manage', NoBody, async (req
 }));
 
 router.post('/pipelines/reorder', withAuth('pipelines:manage', ReorderPipelinesInput, async (req, body) => {
+  if (new Set(body.ids).size !== body.ids.length) throw badRequest('ids contains duplicates');
   const items: TxItem[] = [];
-  for (const [order, id] of body.ids.entries()) {
-    const p = await pipelineRepo.require(id, 'pipeline');
-    items.push(pipelineRepo.buildUpdate(p, { order }).item);
+  if (body.ids.length) {
+    // Listed pipelines come first in the given order; any not listed keep their relative order after them, so orders stay unique and contiguous.
+    const all = (await pipelineRepo.query({ index: 'GSI2', pk: 'TYPE#PIPELINE', limit: 100 })).items;
+    const listed = await Promise.all(body.ids.map((id) => pipelineRepo.require(id, 'pipeline')));
+    const rest = all.filter((p) => !body.ids.includes(p.id)).sort((a, b) => a.order - b.order);
+    for (const [order, p] of [...listed, ...rest].entries()) if (p.order !== order || body.ids.includes(p.id)) items.push(pipelineRepo.buildUpdate(p, { order }).item);
   }
   await transact(items);
   return { items: await listPipelines() };

@@ -77,6 +77,19 @@ describe('contacts and organizations', () => {
     expect((await call(contacts, admin, 'GET', `/organizations/${second.id}`)).body.contactsCount).toBe(1);
   });
 
+  it('answers 400 for a malformed id and 404 for a well-formed id that does not exist', async () => {
+    const missing = '1'.repeat(26);
+    for (const path of ['/organizations/abc', '/contacts/abc']) {
+      expect((await call(contacts, admin, 'GET', path)).status).toBe(400);
+      expect((await call(contacts, admin, 'PATCH', path, { role: 'x' })).status).toBe(400);
+      expect((await call(contacts, admin, 'DELETE', path)).status).toBe(400);
+    }
+    expect((await call(contacts, admin, 'POST', '/contacts/abc/convert-to-lead', {})).status).toBe(400);
+    for (const path of [`/organizations/${missing}`, `/contacts/${missing}`]) {
+      expect((await call(contacts, admin, 'GET', path)).status).toBe(404);
+    }
+  });
+
   it('detaches contacts from an organization when it is deleted', async () => {
     const org = (await call(contacts, admin, 'POST', '/organizations', { name: 'Doomed Org' })).body;
     const first = (await call(contacts, admin, 'POST', '/contacts', { firstName: 'Detach One', organizationId: org.id })).body;
