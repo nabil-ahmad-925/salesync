@@ -30,7 +30,7 @@ export async function applyEvent(e: CrmEvent): Promise<number> {
           ...keys.map((pk) => ({
             Update: {
               TableName: tables.stats, Key: { PK: pk, SK: date },
-              UpdateExpression: 'ADD #c :one, #v :v', ExpressionAttributeNames: { '#c': 'count', '#v': 'valueSum' }, ExpressionAttributeValues: { ':one': 1, ':v': hit.valueSum },
+              UpdateExpression: 'ADD #c :one, #v :v', ExpressionAttributeNames: { '#c': 'count', '#v': 'valueSum' }, ExpressionAttributeValues: { ':one': hit.delta ?? 1, ':v': hit.valueSum },
             },
           })),
         ],

@@ -15,6 +15,8 @@ type Series = Record<string, { count: number; valueSum: number }>;
 
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 function* eachDay(from: string, to: string) { for (let d = from; d <= to; d = addDays(d, 1)) yield d; }
+const MIN_DATE = '1970-01-01';
+const MAX_DATE = '2100-12-31';
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 function isValidCalendarDate(s: string): boolean {
   if (!DATE_RE.test(s)) return false;
@@ -31,15 +33,28 @@ async function series(metric: StatMetric, channelId: string, ownerId: string, pi
   }));
   return Object.fromEntries((res.Items ?? []).map((i) => [String(i.GSI6SK), { count: Number(i.count ?? 0), valueSum: Number(i.valueSum ?? 0) }]));
 }
-const total = (s: Series) => Object.values(s).reduce((a, d) => ({ count: a.count + d.count, valueSum: a.valueSum + d.valueSum }), { count: 0, valueSum: 0 });
-const rate = (replies: number, reached: number) => (reached ? Math.round((replies / reached) * 1000) / 10 : 0);
+// A window that contains only the day a deal was reopened nets to a negative (the win it reverses was counted earlier); show 0, never a negative.
+const total = (s: Series) => {
+  const t = Object.values(s).reduce((a, d) => ({ count: a.count + d.count, valueSum: a.valueSum + d.valueSum }), { count: 0, valueSum: 0 });
+  return { count: Math.max(0, t.count), valueSum: Math.max(0, t.valueSum) };
+};
+// Replies and reached are counted per period, so a short window can hold more replies than reached (a reply to an earlier outreach): cap at 100%.
+const rate = (replies: number, reached: number) => (reached ? Math.min(100, Math.round((replies / reached) * 1000) / 10) : 0);
 
 router.get('/insights/overview', withAuth('insights:read', NoBody, async (req) => {
-  const to = req.query.to ?? today();
-  const from = req.query.from ?? addDays(to, -29);
-  if (!isValidCalendarDate(from) || !isValidCalendarDate(to)) throw badRequest('from and to must be real calendar dates in YYYY-MM-DD form');
+  // An empty value (?to=) means "not given", exactly like leaving it out.
+  const to = req.query.to || today();
+  if (!isValidCalendarDate(to)) throw badRequest('from and to must be real calendar dates in YYYY-MM-DD form');
+  const from = req.query.from || addDays(to, -29);
+  if (!isValidCalendarDate(from)) throw badRequest('from and to must be real calendar dates in YYYY-MM-DD form');
+  // Outside this window the date arithmetic leaves the 4-digit-year form (9999-12-31 + 1 day) and nothing real is recorded anyway.
+  if (from < MIN_DATE || to > MAX_DATE) throw badRequest(`Dates must be between ${MIN_DATE} and ${MAX_DATE}`);
   if (from > to) throw badRequest('from and to must be YYYY-MM-DD with from <= to');
   if (Date.parse(to) - Date.parse(from) > 366 * 86_400_000) throw badRequest('The range is limited to one year');
+  // Filters become part of a DynamoDB key: a malformed (or huge) id can never match anything, and a huge one would overflow the key (a 500).
+  for (const k of ['channelId', 'ownerId', 'pipelineId'] as const) {
+    if (req.query[k] && !Id.safeParse(req.query[k]).success) throw badRequest(`${k} is not a valid id`);
+  }
   const channelId = req.query.channelId || 'ALL';
   const ownerId = req.query.ownerId || 'ALL';
   let pipelineId = 'ALL';
@@ -83,6 +98,7 @@ router.get('/insights/overview', withAuth('insights:read', NoBody, async (req) =
 }));
 
 const OutreachInput = z.object({ contactId: Id, kind: z.enum(['sent', 'reply']), statusId: Id.nullable().optional(), at: z.string().datetime().optional() });
+const FUTURE_SKEW_MS = 5 * 60_000;   // clocks differ a little; outreach cannot happen in the future
    
                                                                                                                  
                                                                                                         
@@ -90,18 +106,20 @@ const OutreachInput = z.object({ contactId: Id, kind: z.enum(['sent', 'reply']),
    
 router.post('/outreach-events', withAuth('contacts:write', OutreachInput, async (req, body) => {
   const contact = await contactRepo.require(body.contactId, 'contact');
+  if (body.at && Date.parse(body.at) > Date.now() + FUTURE_SKEW_MS) throw badRequest('at cannot be in the future');
   const at = body.at ?? nowIso();
   const patch: Record<string, unknown> = {};
   const items: TxItem[] = [];
   const ev = (type: 'outreach_sent' | 'reply_received') => eventItem({ entityType: 'contact', entityId: contact.id, actorId: req.ctx.userId, type, at, channelId: contact.sourceChannelId, ownerId: contact.ownerId, meta: { via: req.event.headers['x-salesync-via'] ?? 'ui' } });
   if (!contact.firstReachedAt) { patch.firstReachedAt = at; items.push(ev('outreach_sent')); }
   if (body.kind === 'reply' && !contact.repliedAt) { patch.repliedAt = at; items.push(ev('reply_received')); }
+  const recorded = items.length > 0;   // an outreach/reply event was written (a status change alone does not count)
   if (body.statusId !== undefined && body.statusId !== contact.statusId) patch.statusId = body.statusId;
   if (Object.keys(patch).length === 0) return { recorded: false, contact };
   const { item, next } = contactRepo.buildUpdate(contact, patch);
   if (patch.statusId !== undefined) items.push(eventItem({ entityType: 'contact', entityId: contact.id, actorId: req.ctx.userId, type: 'status_changed', channelId: contact.sourceChannelId, ownerId: contact.ownerId, changes: [{ field: 'statusId', from: contact.statusId, to: patch.statusId }] }));
   await transact([item, ...items]);
-  return { recorded: items.some((i) => i.Put), contact: next };
+  return { recorded, contact: next };
 }));
 
 export const handler = router.handle;

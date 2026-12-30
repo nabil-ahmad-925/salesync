@@ -1,11 +1,12 @@
 import type { CrmEvent } from '../types/event';
 import type { StatMetric } from '../types/stats';
 
-export interface MetricHit { metric: StatMetric; valueSum: number }
+/** `delta` is how much the day's counter moves: +1 normally, -1 when a deal is reopened and an earlier win/loss is taken back. */
+export interface MetricHit { metric: StatMetric; valueSum: number; delta?: 1 | -1 }
 
 export const PIPELINE_SCOPED_METRICS: ReadonlySet<StatMetric> = new Set(['meetings_booked', 'deals_created', 'deals_won', 'deals_lost', 'won_value']);
 
-export function metricsFor(e: Pick<CrmEvent, 'type' | 'meta'>): MetricHit[] {
+export function metricsFor(e: Pick<CrmEvent, 'type' | 'meta'> & Partial<Pick<CrmEvent, 'changes'>>): MetricHit[] {
   if (e.meta?.mirror === true) return [];
   const value = typeof e.meta?.value === 'number' ? e.meta.value : 0;
   switch (e.type) {
@@ -16,6 +17,13 @@ export function metricsFor(e: Pick<CrmEvent, 'type' | 'meta'>): MetricHit[] {
     case 'deal_created': return [{ metric: 'deals_created', valueSum: 0 }];
     case 'deal_won': return [{ metric: 'deals_won', valueSum: 0 }, { metric: 'won_value', valueSum: value }];
     case 'deal_lost': return [{ metric: 'deals_lost', valueSum: 0 }];
+    case 'status_changed': {
+      // Reopening a won/lost deal reverses its win/loss (on the reopen day), so winning it again does not count the deal twice.
+      const s = (e as { changes?: { field: string; from: unknown; to: unknown }[] }).changes?.find((c) => c.field === 'status' && c.to === 'open');
+      if (s?.from === 'won') return [{ metric: 'deals_won', valueSum: 0, delta: -1 }, { metric: 'won_value', valueSum: -value, delta: -1 }];
+      if (s?.from === 'lost') return [{ metric: 'deals_lost', valueSum: 0, delta: -1 }];
+      return [];
+    }
     default: return [];
   }
 }
