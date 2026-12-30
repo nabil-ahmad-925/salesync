@@ -30,6 +30,10 @@ describe('contact and organization input', () => {
     const c = (await post('/contacts', { firstName: 'Bo' })).body;
     for (const title of ['   ', 'x'.repeat(201)]) expect((await post(`/contacts/${c.id}/convert-to-lead`, { title })).status).toBe(400);
   });
+  it('rejects a negative value on convert-to-lead with 400, not 500', async () => {
+    const c = (await post('/contacts', { firstName: 'Neg' })).body;
+    expect((await post(`/contacts/${c.id}/convert-to-lead`, { value: { amount: -1, currency: 'USD' } })).status).toBe(400);
+  });
   it('rejects blank names', async () => {
     expect((await post('/contacts', { firstName: '   ' })).status).toBe(400);
     expect((await post('/organizations', { name: '   ' })).status).toBe(400);

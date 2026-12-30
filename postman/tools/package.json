@@ -17,7 +17,9 @@
     "inbox": "node run-leads-tests.mjs --collection inbox",
     "inbox:no-gaps": "node run-leads-tests.mjs --collection inbox --no-gaps",
     "contacts": "node run-leads-tests.mjs --collection contacts",
-    "contacts:no-gaps": "node run-leads-tests.mjs --collection contacts --no-gaps"
+    "contacts:no-gaps": "node run-leads-tests.mjs --collection contacts --no-gaps",
+    "users": "node run-leads-tests.mjs --collection users",
+    "users:no-gaps": "node run-leads-tests.mjs --collection users --no-gaps"
   },
   "dependencies": {
     "amazon-cognito-identity-js": "^6.3.12"

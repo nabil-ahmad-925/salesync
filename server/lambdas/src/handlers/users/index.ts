@@ -14,7 +14,19 @@ const cognito = new CognitoIdentityProviderClient({});
 const poolId = () => process.env.USER_POOL_ID as string;
 const router = createRouter();
 
-const isAdminRole = async (roleId: string) => (await roleRepo.get(roleId))?.name === 'admin';
+// Only the built-in admin role counts. A custom role that happens to be called "admin" is an ordinary role.
+const isAdminRole = async (roleId: string) => { const role = await roleRepo.get(roleId); return !!role?.isSystem && role.name === 'admin'; };
+// An over-long id would exceed the database key limit (a 500); no record can have one.
+const idParam = (req: { params: Record<string, string | undefined> }, what: string): string => {
+  const id = req.params.id!;
+  if (id.length > 64) throw notFound(what);
+  return id;
+};
+async function assertRoleNameFree(name: string, exceptId?: string): Promise<void> {
+  const wanted = name.trim().toLowerCase();
+  const taken = (await roleRepo.all('CONFIG#ROLE')).some((r) => r.id !== exceptId && r.name.trim().toLowerCase() === wanted);
+  if (taken) throw duplicate('A role with that name already exists');
+}
 async function activeAdminCount(): Promise<number> {
   const adminRole = (await roleRepo.all('CONFIG#ROLE')).find((r) => r.isSystem && r.name === 'admin');
   if (!adminRole) return 0;
@@ -56,7 +68,7 @@ router.post('/users', withAuth('users:manage', InviteUserInput, async (req, body
 }, { status: 201 }));
 
 router.patch('/users/{id}', withAuth('users:manage', UpdateUserInput, async (req, body) => {
-  const user = await userRepo.require(req.params.id!, 'user');
+  const user = await userRepo.require(idParam(req, 'user'), 'user');
   if (body.isActive === false) await assertNotLastAdmin(user);
   const updated = await userRepo.update(user.id, body);
   if (body.isActive !== undefined && body.isActive !== user.isActive) {
@@ -67,7 +79,7 @@ router.patch('/users/{id}', withAuth('users:manage', UpdateUserInput, async (req
 }));
 
 router.put('/users/{id}/role', withAuth('users:manage', SetUserRoleInput, async (req, body) => {
-  const user = await userRepo.require(req.params.id!, 'user');
+  const user = await userRepo.require(idParam(req, 'user'), 'user');
   if (!(await roleRepo.get(body.roleId))) throw badRequest('Unknown roleId');
   if (user.roleId !== body.roleId) await assertNotLastAdmin(user);
   return userRepo.update(user.id, { roleId: body.roleId });
@@ -75,14 +87,16 @@ router.put('/users/{id}/role', withAuth('users:manage', SetUserRoleInput, async 
 
 router.get('/roles', withAuth('roles:manage', NoBody, async () => ({ items: await roleRepo.all('CONFIG#ROLE') })));
 router.post('/roles', withAuth('roles:manage', CreateRoleInput, async (req, body) => {
+  await assertRoleNameFree(body.name);
   const now = nowIso();
   const role = Role.parse({ id: newId(), name: body.name, permissions: [...new Set(body.permissions)], isSystem: false, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null });
   return roleRepo.create(role);
 }, { status: 201 }));
-router.get('/roles/{id}', withAuth('roles:manage', NoBody, async (req) => roleRepo.require(req.params.id!, 'role')));
+router.get('/roles/{id}', withAuth('roles:manage', NoBody, async (req) => roleRepo.require(idParam(req, 'role'), 'role')));
 router.patch('/roles/{id}', withAuth('roles:manage', UpdateRoleInput, async (req, body) => {
-  const role = await roleRepo.require(req.params.id!, 'role');
+  const role = await roleRepo.require(idParam(req, 'role'), 'role');
   if (role.isSystem && body.name && body.name !== role.name) throw forbidden('System roles cannot be renamed');
+  if (body.name && body.name.toLowerCase() !== role.name.trim().toLowerCase()) await assertRoleNameFree(body.name, role.id);
   const permissions = body.permissions ? [...new Set(body.permissions)] : undefined;
   if (role.isSystem && role.name === 'admin' && permissions && !(permissions.includes('users:manage') && permissions.includes('roles:manage'))) {
     throw forbidden('The admin role must keep users:manage and roles:manage');
@@ -92,7 +106,7 @@ router.patch('/roles/{id}', withAuth('roles:manage', UpdateRoleInput, async (req
   return updated;
 }));
 router.delete('/roles/{id}', withAuth('roles:manage', NoBody, async (req) => {
-  const role = await roleRepo.require(req.params.id!, 'role');
+  const role = await roleRepo.require(idParam(req, 'role'), 'role');
   if (role.isSystem) throw forbidden('System roles cannot be deleted');
   const users = await userRepo.all('TYPE#USER', { index: 'GSI2' });
   if (users.some((u) => u.roleId === role.id)) throw conflict('A role cannot be deleted while a user holds it');
