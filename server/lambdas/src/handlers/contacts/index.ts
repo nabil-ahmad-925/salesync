@@ -16,7 +16,8 @@ import { CreateImportInput, ImportJob } from '../../shared/types/import';
 import { createContact, deleteContact, updateContact, cleanPoints } from '../../shared/domain/contacts';
 import { createLead } from '../../shared/domain/leads';
 import { detachOrganizationReferences } from '../../shared/domain/organizations';
-import { Id, Money } from '../../shared/types/primitives';
+import { Id } from '../../shared/types/primitives';
+import { LeadValue } from '../../shared/types/lead';
 import { presignUpload } from '../../shared/services';
 import { defaultDuplicateRules, previewDuplicates } from '../../shared/domain/duplicates';
 import { DuplicateEntityType, PutDuplicateRulesInput, type DuplicateEntityType as DuplicateEntity } from '../../shared/types/duplicate-rules';
@@ -189,7 +190,7 @@ router.delete('/contacts/{id}', withAuth('contacts:read', NoBody, async (req) =>
   return { ok: true };
 }));
 
-const ConvertToLeadInput = z.object({ title: z.string().min(1).optional(), value: Money.nullable().optional(), sourceChannelId: Id.nullable().optional() });
+const ConvertToLeadInput = z.object({ title: z.string().min(1).optional(), value: LeadValue.nullable().optional(), sourceChannelId: Id.nullable().optional() });
 router.post('/contacts/{id}/convert-to-lead', withAuth(['contacts:write', 'leads:write'], ConvertToLeadInput, async (req, body) => {
   const contact = await contactRepo.require(idParam(req), 'contact');
   if (body.sourceChannelId && !(await channelRepo.get(body.sourceChannelId))) throw badRequest('Unknown sourceChannelId');

@@ -507,6 +507,42 @@
           }
         },
         {
+          "name": "Create contact for convert-to-lead",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var SKIP = false;",
+                  "let j={}; try{j=pm.response.json();}catch(e){}",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else { pm.test(\"Status is 201\", function(){ pm.response.to.have.status(201); }); }",
+                  "if(!SKIP){ try{ pm.environment.set(\"contactIdC2L\", j.id); }catch(e){} }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QAC2L{{runId}}\",\n  \"organizationId\": \"{{orgId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
           "name": "Create pipeline 1 (2 stages)",
           "event": [
             {
@@ -7178,7 +7214,7 @@
                 "value": "application/json"
               }
             ],
-            "url": "{{baseUrl}}/contacts/{{contactId}}/convert-to-lead",
+            "url": "{{baseUrl}}/contacts/{{contactIdC2L}}/convert-to-lead",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"title\": \"QA-C2L-{{runId}}\",\n  \"value\": {\n    \"amount\": 5,\n    \"currency\": \"EUR\"\n  },\n  \"sourceChannelId\": \"{{channelId}}\"\n}",

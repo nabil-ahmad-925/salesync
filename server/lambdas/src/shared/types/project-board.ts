@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Id, IsoTimestamp, IsoDate, Html, Audit, count } from './primitives';
+import { Id, IsoTimestamp, IsoDate, InputIsoDate, Html, Audit, count } from './primitives';
 
 
 export const CalendarDate = IsoDate.refine((v) => { const d = new Date(`${v}T00:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v; }, 'Not a real calendar date');
@@ -42,7 +42,7 @@ const projectEditable = PortfolioProject.omit({
   taskCount: true, doneTaskCount: true, archivedAt: true, deleteStartedAt: true,
 }).extend({
 
-  startDate: CalendarDate.nullable(), endDate: CalendarDate.nullable(), linkedDealIds: z.array(Id).max(50), progressSource: z.enum(PROGRESS_SOURCES),
+  completedOn: InputIsoDate.nullable(), startDate: CalendarDate.nullable(), endDate: CalendarDate.nullable(), linkedDealIds: z.array(Id).max(50), progressSource: z.enum(PROGRESS_SOURCES),
   looms: z.array(z.object({ id: Id.optional(), title: z.string(), url: z.string().url() })), links: z.array(z.object({ id: Id.optional(), label: z.string(), url: z.string().url() })), checklist: z.array(z.object({ id: Id.optional(), text: z.string(), done: z.boolean() })) });
 export const CreateProjectInput = projectEditable.partial().extend({ title: z.string().min(1).max(200), columnId: Id, credentials: z.array(CredentialInput).optional() });
 export const UpdateProjectInput = projectEditable.partial().extend({ credentials: z.array(CredentialInput).optional(), version: z.number().int().optional() });

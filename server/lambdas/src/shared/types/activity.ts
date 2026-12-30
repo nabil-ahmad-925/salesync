@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Id, IsoTimestamp, IsoDate, Audit } from './primitives';
+import { Id, IsoTimestamp, IsoDate, InputIsoDate, Audit } from './primitives';
 
 export const ActivityType = z.enum(['call', 'meeting', 'task', 'deadline', 'email', 'lunch']);
 
@@ -42,6 +42,7 @@ const serverOwned = {
 // Stricter rules apply to what a client SENDS. The stored-record schema above stays lenient so old rows still read back.
 const isHttpUrl = (s: string): boolean => { try { const u = new URL(s); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; } };
 const inputRules = {
+  dueDate: InputIsoDate,
   subject: z.string().trim().min(1).max(300),
   dueTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'dueTime must be HH:MM from 00:00 to 23:59').nullable(),
   location: z.string().max(2000).nullable(),
