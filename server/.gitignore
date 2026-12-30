@@ -2,3 +2,4 @@ node_modules
 cdk.out
 *.log
 .env
+Salesync AWS.postman_environment.json

@@ -1,43 +1,114 @@
 {
   "info": {
-    "name": "Salesync users and roles",
+    "_postman_id": "e743a28a-6e42-403c-9ef5-871d10f8a9c1",
+    "name": "Salesync API",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Roles are managed through the API only. Set the collection variable baseUrl (for example https://<site>/api/v1) and accessToken (a Cognito ID or access token for an admin)."
+    "_exporter_id": "57247460"
   },
-  "auth": {
-    "type": "bearer",
-    "bearer": [
-      {
-        "key": "token",
-        "value": "{{accessToken}}",
-        "type": "string"
-      }
-    ]
-  },
-  "variable": [
-    {
-      "key": "baseUrl",
-      "value": "https://example.com/api/v1"
-    },
-    {
-      "key": "accessToken",
-      "value": ""
-    },
-    {
-      "key": "userId",
-      "value": ""
-    },
-    {
-      "key": "roleId",
-      "value": ""
-    }
-  ],
   "item": [
     {
-      "name": "Me",
+      "name": "00 Auth",
       "item": [
         {
-          "name": "Current user, role and permissions",
+          "name": "Get token (code)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));\r",
+                  "const j = pm.response.json();\r",
+                  "pm.environment.set(\"token\", j.access_token);\r",
+                  "pm.environment.set(\"refreshToken\", j.refresh_token);\r",
+                  "pm.environment.set(\"tokenExpiresAt\", Date.now() + (j.expires_in - 120) * 1000);"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "authorization_code",
+                  "type": "text",
+                  "uuid": "ba0f82a0-57a9-44e8-a9d8-6fd03e3d78a1"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{clientId}}",
+                  "type": "text",
+                  "uuid": "fb00df9d-3ad1-409c-bd6a-d106c1396636"
+                },
+                {
+                  "key": "code",
+                  "value": "96779aea-48d9-412a-960b-50ab2bf7f791",
+                  "type": "text",
+                  "uuid": "9ab29bb8-250f-40c3-bc95-abba2d1d6a33"
+                },
+                {
+                  "key": "redirect_uri",
+                  "value": "http://localhost:3000/auth/callback/",
+                  "type": "text",
+                  "uuid": "3285d67a-1ab0-4517-98ee-967e68ca3e6d"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{cognitoDomain}}/oauth2/token",
+              "host": [
+                "{{cognitoDomain}}"
+              ],
+              "path": [
+                "oauth2",
+                "token"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "01 Security (no token)",
+      "item": []
+    },
+    {
+      "name": "02 Users and Roles",
+      "item": [
+        {
+          "name": "Me",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));\r",
+                  "const j = pm.response.json();\r",
+                  "pm.test(\"is admin\", () => pm.expect(j.role.name).to.eql(\"admin\"));\r",
+                  "pm.test(\"is active\", () => pm.expect(j.user.isActive).to.eql(true));\r",
+                  "pm.test(\"can manage users and roles\", () => {\r",
+                  "  pm.expect(j.permissions).to.include(\"users:manage\");\r",
+                  "  pm.expect(j.permissions).to.include(\"roles:manage\");\r",
+                  "});\r",
+                  "pm.environment.set(\"adminId\", j.user.id);\r",
+                  "pm.environment.set(\"adminRoleId\", j.role.id);"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
           "request": {
             "method": "GET",
             "header": [],
@@ -50,117 +121,45 @@
                 "me"
               ]
             }
-          }
-        }
-      ]
-    },
-    {
-      "name": "Users",
-      "item": [
-        {
-          "name": "List users",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{baseUrl}}/users",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "users"
-              ]
-            }
-          }
+          },
+          "response": []
         },
-        {
-          "name": "Invite a user",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/users",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "users"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"new.rep@example.com\",\n  \"name\": \"New Rep\",\n  \"roleId\": \"{{roleId}}\"\n}"
-            }
-          }
-        },
-        {
-          "name": "Update a user (deactivate)",
-          "request": {
-            "method": "PATCH",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/users/{{userId}}",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "users",
-                "{{userId}}"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"isActive\": false\n}"
-            }
-          }
-        },
-        {
-          "name": "Set a user's role",
-          "request": {
-            "method": "PUT",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/users/{{userId}}/role",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "users",
-                "{{userId}}",
-                "role"
-              ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"roleId\": \"{{roleId}}\"\n}"
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "Roles",
-      "item": [
         {
           "name": "List roles",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));\r",
+                  "const items = pm.response.json().items;\r",
+                  "const names = items.map(r => r.name);\r",
+                  "pm.test(\"4 system roles\", () => [\"admin\",\"manager\",\"rep\",\"viewer\"].forEach(n => pm.expect(names).to.include(n)));\r",
+                  "pm.test(\"system flag\", () => pm.expect(items.find(r => r.name===\"rep\").isSystem).to.eql(true));\r",
+                  "pm.environment.set(\"repRoleId\", items.find(r => r.name===\"rep\").id);\r",
+                  "pm.environment.set(\"viewerRoleId\", items.find(r => r.name===\"viewer\").id);"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableBodyPruning": true
+          },
           "request": {
             "method": "GET",
             "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{baseUrl}}/roles",
               "host": [
@@ -170,35 +169,116 @@
                 "roles"
               ]
             }
-          }
+          },
+          "response": []
         },
         {
-          "name": "Get a role",
+          "name": "Get one role",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));\r",
+                  "pm.test(\"is rep\", () => pm.expect(pm.response.json().name).to.eql(\"rep\"));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableBodyPruning": true
+          },
           "request": {
             "method": "GET",
             "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
-              "raw": "{{baseUrl}}/roles/{{roleId}}",
+              "raw": "{{baseUrl}}/roles/{{repRoleId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "roles",
-                "{{roleId}}"
+                "{{repRoleId}}"
               ]
             }
-          }
+          },
+          "response": []
+        },
+        {
+          "name": "Unknown role",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"404\", () => pm.response.to.have.status(404));\r",
+                  "pm.test(\"error code\", () => pm.expect(pm.response.json().error).to.eql(\"not_found\"));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/roles/01AAAAAAAAAAAAAAAAAAAAAAAA",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "roles",
+                "01AAAAAAAAAAAAAAAAAAAAAAAA"
+              ]
+            }
+          },
+          "response": []
         },
         {
           "name": "Create a role",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"201\", () => pm.response.to.have.status(201));\r",
+                  "const r = pm.response.json();\r",
+                  "pm.test(\"custom role\", () => pm.expect(r.isSystem).to.eql(false));\r",
+                  "pm.test(\"deduped\", () => pm.expect(r.permissions.length).to.eql(2));\r",
+                  "pm.environment.set(\"qaRoleId\", r.id);"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
           "request": {
             "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"name\": \"QA Tester\", \"permissions\": [\"contacts:read\", \"leads:read\", \"leads:read\"] }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
               }
-            ],
+            },
             "url": {
               "raw": "{{baseUrl}}/roles",
               "host": [
@@ -207,57 +287,579 @@
               "path": [
                 "roles"
               ]
-            },
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Invalid role",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"400\", () => pm.response.to.have.status(400));\r",
+                  "pm.test(\"invalid_body\", () => pm.expect(pm.response.json().error).to.eql(\"invalid_body\"));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"SDR\",\n  \"permissions\": [\n    \"contacts:read\",\n    \"contacts:write\",\n    \"leads:read\",\n    \"leads:write\",\n    \"deals:read\"\n  ]\n}"
+              "raw": "{ \"name\": \"\", \"permissions\": [\"bogus:perm\"] }\r\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/roles",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "roles"
+              ]
             }
-          }
+          },
+          "response": []
         },
         {
           "name": "Update a role",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));\r",
+                  "pm.test(\"updated\", () => pm.expect(pm.response.json().permissions).to.have.members([\"contacts:read\",\"contacts:write\"]));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
           "request": {
             "method": "PATCH",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"permissions\": [\"contacts:read\", \"contacts:write\"] }\r\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
               }
-            ],
+            },
             "url": {
-              "raw": "{{baseUrl}}/roles/{{roleId}}",
+              "raw": "{{baseUrl}}/roles/{{qaRoleId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "roles",
-                "{{roleId}}"
+                "{{qaRoleId}}"
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"permissions\": [\n    \"contacts:read\",\n    \"leads:read\",\n    \"deals:read\"\n  ]\n}"
             }
-          }
+          },
+          "response": []
         },
         {
-          "name": "Delete a role",
+          "name": "Protected admin role",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"403\", () => pm.response.to.have.status(403));\r",
+                  "pm.test(\"forbidden\", () => pm.expect(pm.response.json().error).to.eql(\"forbidden\"));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"permissions\": [\"contacts:read\"] }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/roles/{{adminRoleId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "roles",
+                "{{adminRoleId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List users",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));\r",
+                  "const items = pm.response.json().items;\r",
+                  "pm.test(\"has admin\", () => pm.expect(items.some(u => u.id === pm.environment.get(\"adminId\"))).to.eql(true));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List with a limit.",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));\r",
+                  "pm.test(\"1 item\", () => pm.expect(pm.response.json().items.length).to.eql(1));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "disableBodyPruning": true
+          },
+          "request": {
+            "method": "GET",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users?limit=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Invite a user",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"201\", () => pm.response.to.have.status(201));\r",
+                  "const u = pm.response.json();\r",
+                  "pm.test(\"active\", () => pm.expect(u.isActive).to.eql(true));\r",
+                  "pm.test(\"role\", () => pm.expect(u.roleId).to.eql(pm.environment.get(\"qaRoleId\")));\r",
+                  "pm.environment.set(\"qaUserId\", u.id);"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"email\": \"yourname+qa1@gmail.com\", \"name\": \"QA User\", \"roleId\": \"{{qaRoleId}}\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Duplicate invite",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"409\", () => pm.response.to.have.status(409));\r",
+                  "pm.test(\"duplicate\", () => pm.expect(pm.response.json().error).to.eql(\"duplicate\"));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"email\": \"yourname+qa1@gmail.com\", \"name\": \"QA User\", \"roleId\": \"{{qaRoleId}}\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Unknown role",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"email\": \"yourname+qa2@gmail.com\", \"name\": \"Bad Role\", \"roleId\": \"01AAAAAAAAAAAAAAAAAAAAAAAA\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Invalid email",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"email\": \"not-an-email\", \"name\": \"x\", \"roleId\": \"{{qaRoleId}}\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Change a user's role",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test(\"200\", () => pm.response.to.have.status(200));\r",
+                  "pm.test(\"role changed\", () => pm.expect(pm.response.json().roleId).to.eql(pm.environment.get(\"repRoleId\")));"
+                ],
+                "type": "text/javascript",
+                "packages": {},
+                "requests": {}
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"roleId\": \"{{repRoleId}}\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users/{{qaUserId}}/role",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{qaUserId}}",
+                "role"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Deactivate",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"isActive\": false }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users/{{qaUserId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{qaUserId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Reactivate",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"isActive\": true }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users/{{qaUserId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{qaUserId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Unknown user",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"name\": \"x\" }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users/01AAAAAAAAAAAAAAAAAAAAAAA",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "01AAAAAAAAAAAAAAAAAAAAAAA"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Last-admin protection",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"isActive\": false }",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users/{{adminId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{adminId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Demote the last admin",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "body": {
+              "mode": "raw",
+              "raw": "{ \"roleId\": \"{{repRoleId}}\" }\r\n",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/users/{{adminId}}/role",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                "{{adminId}}",
+                "role"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete the QA role",
           "request": {
             "method": "DELETE",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/roles/{{roleId}}",
+              "raw": "{{baseUrl}}/roles/{{qaRoleId}}",
               "host": [
                 "{{baseUrl}}"
               ],
               "path": [
                 "roles",
-                "{{roleId}}"
+                "{{qaRoleId}}"
               ]
             }
-          }
+          },
+          "response": []
         }
       ]
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "packages": {},
+        "requests": {},
+        "exec": [
+          ""
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "packages": {},
+        "requests": {},
+        "exec": [
+          ""
+        ]
+      }
     }
   ]
 }

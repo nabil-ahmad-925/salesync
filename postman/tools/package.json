@@ -1,0 +1,21 @@
+{
+  "name": "salesync-postman-tools",
+  "private": true,
+  "type": "module",
+  "description": "Helper that signs in the test personas (Cognito SRP) and runs the Postman collections with Newman.",
+  "scripts": {
+    "leads": "node run-leads-tests.mjs",
+    "leads:no-gaps": "node run-leads-tests.mjs --no-gaps",
+    "deals": "node run-leads-tests.mjs --collection deals",
+    "deals:no-fixed": "node run-leads-tests.mjs --collection deals --no-gaps",
+    "activities": "node run-leads-tests.mjs --collection activities",
+    "activities:no-gaps": "node run-leads-tests.mjs --collection activities --no-gaps",
+    "notes": "node run-leads-tests.mjs --collection notes",
+    "notes:no-gaps": "node run-leads-tests.mjs --collection notes --no-gaps",
+    "insights": "node run-leads-tests.mjs --collection insights",
+    "insights:no-gaps": "node run-leads-tests.mjs --collection insights --no-gaps"
+  },
+  "dependencies": {
+    "amazon-cognito-identity-js": "^6.3.12"
+  }
+}

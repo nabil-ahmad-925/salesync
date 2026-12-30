@@ -1,1 +1,10 @@
 .DS_Store
+Salesync AWS.postman_environment.json
+# Postman / Newman test artefacts (contain tokens or generated results)
+postman/tools/.env.test
+postman/tools/node_modules/
+postman/leads-run.json
+postman/deals-run.json
+postman/activities-run.json
+postman/notes-run.json
+postman/insights-run.json
