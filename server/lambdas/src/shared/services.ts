@@ -23,9 +23,9 @@ export async function decryptSecret(cipher: string): Promise<string> {
 
 const bucket = () => env('FILES_BUCKET');
 export const presignUpload = (key: string, contentType: string, contentLength?: number) =>
-  getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket(), Key: key, ContentType: contentType, ...(contentLength ? { ContentLength: contentLength } : {}) }), { expiresIn: 300 });
+  getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket(), Key: key, ContentType: contentType, ...(contentLength ? { ContentLength: contentLength } : {}) }), { expiresIn: 300, signableHeaders: new Set(['content-type']) }); // sign content-type too, so S3 refuses an upload whose type differs from the one declared
 export const presignDownload = (key: string, filename: string) =>
-  getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket(), Key: key, ResponseContentDisposition: `attachment; filename="${filename.replace(/"/g, '')}"` }), { expiresIn: 300 });
+  getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket(), Key: key, ResponseContentDisposition: `attachment; filename="${filename.replace(/["\u0000-\u001f\u007f]/g, '')}"` }), { expiresIn: 300 });
 export const putObject = (key: string, body: string, contentType = 'text/html; charset=utf-8') =>
   s3.send(new PutObjectCommand({ Bucket: bucket(), Key: key, Body: body, ContentType: contentType }));
 export const deleteObject = (key: string) => s3.send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }));
