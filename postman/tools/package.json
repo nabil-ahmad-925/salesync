@@ -13,7 +13,9 @@
     "notes": "node run-leads-tests.mjs --collection notes",
     "notes:no-gaps": "node run-leads-tests.mjs --collection notes --no-gaps",
     "insights": "node run-leads-tests.mjs --collection insights",
-    "insights:no-gaps": "node run-leads-tests.mjs --collection insights --no-gaps"
+    "insights:no-gaps": "node run-leads-tests.mjs --collection insights --no-gaps",
+    "inbox": "node run-leads-tests.mjs --collection inbox",
+    "inbox:no-gaps": "node run-leads-tests.mjs --collection inbox --no-gaps"
   },
   "dependencies": {
     "amazon-cognito-identity-js": "^6.3.12"
