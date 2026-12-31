@@ -19,7 +19,7 @@ export const CalendarAccount = z.object({
 export const PublicEmailAccount = EmailAccount.omit({ credentialsEnc: true });
 export const PublicCalendarAccount = CalendarAccount.omit({ credentialsEnc: true });
 
-export const ConnectUrlInput = z.object({ redirectUri: z.string().url(), kinds: z.array(z.enum(['mail', 'calendar'])).min(1).default(['mail', 'calendar']) });
+export const ConnectUrlInput = z.object({ redirectUri: z.string().url(), kinds: z.array(z.enum(['mail', 'calendar'])).min(1).default(['mail', 'calendar']), loginHint: z.string().email().max(254).optional() });
 export const OAuthCallbackInput = z.object({
   code: z.string().min(1), state: z.string().min(1), redirectUri: z.string().url(),
   isShared: z.boolean().default(false),

@@ -32,7 +32,7 @@ async function assertSlugFree(slug: string, exceptId?: string): Promise<void> {
 router.post('/integrations/{provider}/connect-url', withAuth([...anyOwn], ConnectUrlInput, async (req, body) => {
   const p = provider(req);
   const state = Buffer.from(JSON.stringify({ u: req.ctx.userId, k: body.kinds, n: newId() })).toString('base64url');
-  return { url: await buildConnectUrl(p, body.kinds, body.redirectUri, state) };
+  return { url: await buildConnectUrl(p, body.kinds, body.redirectUri, state, body.loginHint) };
 }));
 
                                                                                                                                           

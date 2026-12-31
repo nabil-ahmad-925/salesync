@@ -20,10 +20,14 @@ const CONFIG = {
 
 export const scopesFor = (provider: OAuthProvider, kinds: Kind[]): string[] => [...CONFIG[provider].base, ...kinds.flatMap((k) => CONFIG[provider].scopes[k])];
 
-export async function buildConnectUrl(provider: OAuthProvider, kinds: Kind[], redirectUri: string, state: string): Promise<string> {
+export async function buildConnectUrl(provider: OAuthProvider, kinds: Kind[], redirectUri: string, state: string, loginHint?: string): Promise<string> {
   const { clientId } = await oauthClient(provider);
   const c = CONFIG[provider];
   const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, response_type: 'code', scope: scopesFor(provider, kinds).join(' '), state, ...c.extra });
+  if (loginHint) {
+    q.set('login_hint', loginHint);   // the provider's sign-in opens with this account filled in
+    if (provider === 'microsoft') q.delete('prompt');   // its account picker would ignore the hint
+  }
   return `${c.authUrl}?${q}`;
 }
 
