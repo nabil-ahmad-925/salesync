@@ -6,9 +6,10 @@ import { useMe } from '@/components/AppShell';
 import { useRef_ } from '@/components/Ref';
 import { ConnectedAccounts } from '@/components/Accounts';
 import { PipelineEditor } from '@/components/PipelineEditor';
+import { TeamSettings } from '@/components/TeamSettings';
 import type { FieldOption } from '@shared/types/config';
 
-type Tab = 'integrations' | 'pipelines' | 'channels' | 'labels' | 'options';
+type Tab = 'team' | 'integrations' | 'pipelines' | 'channels' | 'labels' | 'options';
 interface Col { key: string; label: string; type?: 'text' | 'color' | 'number' | 'checkbox' | 'select'; options?: string[]; required?: boolean }
 
                                                                                                         
@@ -36,14 +37,19 @@ function ConfigList<T extends { id: string }>({ path, cols, filter, defaults, ca
 }
 
 export default function Settings() {
-  const { can } = useMe(); const { pipelines, reload } = useRef_(); const manage = can('settings:manage');
+  const { can, isPlatformAdmin } = useMe(); const { pipelines, reload } = useRef_(); const manage = can('settings:manage');
+  // Team is for a company's admins (inviting and managing their people); the platform admin manages companies instead.
+  const showTeam = can('users:manage') && !isPlatformAdmin;
   const [tab, setTab] = useState<Tab>('integrations'); const [editPipelines, setEditPipelines] = useState(false);
-  const tabs: { id: Tab; label: string }[] = [{ id: 'integrations', label: 'Integrations' }, ...(can('settings:read') ? [{ id: 'pipelines' as Tab, label: 'Pipelines' }, { id: 'channels' as Tab, label: 'Channels' }, { id: 'labels' as Tab, label: 'Labels' }, { id: 'options' as Tab, label: 'Status & Industry' }] : [])];
+  // ?tab=team (from the account menu) opens that tab directly.
+  useEffect(() => { const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'team' && showTeam) setTab('team'); }, [showTeam]);
+  const tabs: { id: Tab; label: string }[] = [...(showTeam ? [{ id: 'team' as Tab, label: 'Team' }] : []), { id: 'integrations', label: 'Integrations' }, ...(can('settings:read') ? [{ id: 'pipelines' as Tab, label: 'Pipelines' }, { id: 'channels' as Tab, label: 'Channels' }, { id: 'labels' as Tab, label: 'Labels' }, { id: 'options' as Tab, label: 'Status & Industry' }] : [])];
   return (
     <>
       <div className="bar"><h1>Settings</h1></div>
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       <div style={{ marginTop: 12 }}>
+        {tab === 'team' && showTeam && <TeamSettings />}
         {tab === 'integrations' && <><p className="muted">Connect your own Google or Microsoft account for Sales Inbox and Calendar. Provider app credentials are held in AWS Secrets Manager, not here.</p><ConnectedAccounts kinds={['mail', 'calendar']} /></>}
         {tab === 'pipelines' && <><p className="muted">Each pipeline has its own stages. A stage that still holds deals cannot be removed until those deals are moved.</p>
           <table className="table"><thead><tr><th>Pipeline</th><th>Stages</th></tr></thead><tbody>{pipelines.map((p) => <tr key={p.id}><td>{p.name}</td><td>{p.stages.map((s) => s.name).join(' → ')}</td></tr>)}</tbody></table>

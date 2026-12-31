@@ -1,14 +1,16 @@
 'use client';
-import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes } from 'react';
+import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes, useRef } from 'react';
 import { errorMessage } from '@/lib/hooks';
 
 export function Button({ variant, small, busy, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'danger' | 'ok'; small?: boolean; busy?: boolean }) {
   return <button {...p} disabled={p.disabled || busy} className={`btn ${variant ?? ''} ${small ? 'sm' : ''} ${p.className ?? ''}`}>{busy ? '…' : p.children}</button>;
 }
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
-  useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
+  const box = useRef<HTMLDivElement>(null);
+  // With one dialog opened over another, Escape closes only the top one.
+  useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && box.current === [...document.querySelectorAll('.overlay')].at(-1) && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div ref={box} className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-label={title}><h2>{title}</h2>{children}</div>
     </div>
   );
@@ -27,6 +29,8 @@ export const Avatar = ({ name }: { name?: string }) => <span className="avatar" 
 export const money = (m?: { amount: number; currency: string } | null) => (m ? `${m.currency}${m.amount.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : '–');
 export const dateTime = (iso?: string | null) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '–');
 export const dateOnly = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '–');
+/** nextActivityAt holds the activity's own date and time written as if UTC, so it must not shift to the viewer's zone. */
+export const activityDate = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' }) : '–');
 export const DetailLink = ({ kind, id, children }: { kind: 'deals' | 'contacts' | 'organizations' | 'leads' | 'canvas'; id: string; children: ReactNode }) => <a href={`/${kind}/${id}/`}>{children}</a>;
 
                                                                   

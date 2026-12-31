@@ -73,26 +73,28 @@ export function FilterMenu({ entityType, fields, savedId, setSavedId, adhoc, set
 }
 
                                                                   
-export function ColumnGear<T>({ defs, visible, save }: { defs: ColumnDef<T>[]; visible: Record<string, boolean>; save: (v: Record<string, boolean>) => void }) {
+export function ColumnGear<T>({ defs, visible, save, label }: { defs: ColumnDef<T>[]; visible: Record<string, boolean>; save: (v: Record<string, boolean>) => void; label?: string }) {
   const [open, setOpen] = useState(false);
   return (<>
-    <button className="tbtn" style={{ padding: 2, color: 'var(--muted)' }} onClick={() => setOpen(true)} aria-label="Choose columns" title="Choose columns"><Icon name="gear" size={17} /></button>
+    <button className="tbtn" style={{ padding: 2, color: 'var(--muted)' }} onClick={() => setOpen(true)} aria-label="Choose columns" title="Choose columns"><Icon name="gear" size={17} />{label && ` ${label}`}</button>
     {open && <Modal title="Columns" onClose={() => setOpen(false)}>{defs.map((d) => <div key={d.key} style={{ padding: '4px 0' }}><label style={{ display: 'flex', gap: 10, alignItems: 'center' }}><input type="checkbox" checked={!!visible[d.key]} onChange={(e) => save({ ...visible, [d.key]: e.target.checked })} /> {d.label}</label></div>)}<div className="actions"><Button onClick={() => setOpen(false)}>Done</Button></div></Modal>}
   </>);
 }
 
                                                                                                                        
-export function ListTable<T extends { id: string }>({ rows, cols, defs, visible, save, rowMenu, selected, setSelected }: {
+export function ListTable<T extends { id: string }>({ rows, cols, defs, visible, save, rowMenu, selected, setSelected, sort, gearLabel }: {
   rows: T[]; cols: ColumnDef<T>[]; defs: ColumnDef<T>[]; visible: Record<string, boolean>; save: (v: Record<string, boolean>) => void;
   rowMenu?: (row: T) => ReactNode; selected: Set<string>; setSelected: (s: Set<string>) => void;
+  sort?: { key: string; asc: boolean; keys: string[]; onSort: (key: string) => void }; gearLabel?: string;
 }) {
   const all = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const toggle = (id: string) => { const n = new Set(selected); if (n.has(id)) n.delete(id); else n.add(id); setSelected(n); };
   return (
     <table className="table"><thead><tr>
       <th className="chk"><input type="checkbox" aria-label="Select all" checked={all} onChange={() => setSelected(all ? new Set() : new Set(rows.map((r) => r.id)))} /></th>
-      {cols.map((c) => <th key={c.key} className={c.num ? 'num' : ''}>{c.label}</th>)}
-      <th className="rowmenu"><ColumnGear defs={defs} visible={visible} save={save} /></th></tr></thead>
+      {cols.map((c) => <th key={c.key} className={c.num ? 'num' : ''} aria-sort={sort?.key === c.key ? (sort.asc ? 'ascending' : 'descending') : undefined}>{sort?.keys.includes(c.key)
+        ? <button className="thsort" onClick={() => sort.onSort(c.key)}>{c.label}{sort.key === c.key && <Icon name={sort.asc ? 'arrowUp' : 'arrowDown'} size={13} />}</button> : c.label}</th>)}
+      <th className="rowmenu"><ColumnGear defs={defs} visible={visible} save={save} label={gearLabel} /></th></tr></thead>
       <tbody>{rows.map((r) => <tr key={r.id} className={selected.has(r.id) ? 'sel' : ''}>
         <td className="chk"><input type="checkbox" aria-label="Select row" checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>
         {cols.map((c) => <td key={c.key} className={c.num ? 'num' : ''}>{c.render(r)}</td>)}

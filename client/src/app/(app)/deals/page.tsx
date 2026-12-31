@@ -2,12 +2,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
 import { get, post, put } from '@/lib/api/client';
-import { Avatar, Badge, Button, ErrorBox, Field, Modal, dateOnly, money, useAction } from '@/components/ui';
+import { Avatar, Badge, Button, ErrorBox, Field, Modal, dateOnly, activityDate, money, useAction } from '@/components/ui';
 import { Pop, useCrumbs, useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
 import { useRef_ } from '@/components/Ref';
 import { RecordPicker } from '@/components/RecordPicker';
 import { PipelineEditor } from '@/components/PipelineEditor';
+import { ActivityModal } from '@/components/ActivityModal';
+import { FilterBuilder, type FieldDef } from '@/components/FilterBuilder';
+import { FilterMenu, type AdHoc } from '@/components/ListToolbar';
+import { DealList } from '@/components/deals/DealList';
+import { useNames } from '@/components/deals/names';
+import { Forecast } from '@/components/deals/Forecast';
 import type { Deal } from '@shared/types/deal';
 import type { Stage } from '@shared/types/pipeline';
 
@@ -23,41 +29,45 @@ const sorters: Record<Sort, (a: Card, b: Card) => number> = {
 };
 const SORT_LABEL: Record<Sort, string> = { recent: 'Recently moved', next: 'Next activity', value: 'Deal value', title: 'Deal title' };
                                                                                                       
-const CARD_FIELDS = [['organization', 'Organization'], ['owner', 'Owner'], ['value', 'Value'], ['expectedCloseDate', 'Expected close date'], ['labels', 'Labels'], ['nextActivity', 'Next activity date']] as const;
+const CARD_FIELDS = [['organization', 'Organization'], ['contact', 'Contact person'], ['owner', 'Owner'], ['value', 'Value'], ['expectedCloseDate', 'Expected close date'], ['labels', 'Labels'], ['nextActivity', 'Next activity date']] as const;
 type CardField = (typeof CARD_FIELDS)[number][0];
-const DEFAULT_FIELDS: CardField[] = ['organization', 'owner', 'value'];
+const DEFAULT_FIELDS: CardField[] = ['organization', 'contact', 'owner', 'value'];
+const FILTER_FIELDS: FieldDef[] = [{ key: 'title', label: 'Title', type: 'text' }, { key: 'value.amount', label: 'Value', type: 'number' }, { key: 'value.currency', label: 'Currency', type: 'text' }, { key: 'probability', label: 'Probability', type: 'number' }];
 
                                                                                                         
 let lastDragAt = 0;
 
-function DealCard({ deal, overlay, fields }: { deal: Card; overlay?: boolean; fields: CardField[] }) {
+function DealCard({ deal, overlay, fields, person, onSchedule }: { deal: Card; overlay?: boolean; fields: CardField[]; person?: string; onSchedule?: (d: Card) => void }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: deal.id, data: { stageId: deal.stageId }, disabled: deal.status !== 'open' });
   const { labels } = useRef_(); const has = (f: CardField) => fields.includes(f);
   const tags = has('labels') ? labels.filter((l) => deal.labelIds.includes(l.id)) : [];
+  const who = [has('organization') ? deal.organization?.name : '', has('contact') ? person : ''].filter(Boolean).join(', ');
+  const state = deal.status !== 'open' ? null : deal.rotten ? ['over', 'Rotting: no movement for too long'] : deal.activityWarning ? ['warn', 'No upcoming activity, or it is overdue'] : ['ok', 'Next activity is scheduled'];
   return (
     <div ref={overlay ? undefined : setNodeRef} {...(overlay ? {} : { ...attributes, ...listeners })} className="kcard" style={{ opacity: isDragging ? 0.4 : 1 }}
       onClick={() => { if (!isDragging && Date.now() - lastDragAt > 400) window.location.href = `/deals/${deal.id}/`; }}>
       <div style={{ minWidth: 0 }}>
         <div className="t">{deal.title}</div>
-        {has('organization') && deal.organization && <div className="sub" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{deal.organization.name}</div>}
+        {who && <div className="sub" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{who}</div>}
         {tags.length > 0 && <div style={{ marginTop: 4 }}>{tags.map((l) => <Badge key={l.id} color={l.color}>{l.name}</Badge>)}</div>}
         {(has('owner') || has('value')) && <div className="foot">{has('owner') && <Avatar name={deal.owner?.name} />}{has('value') && <b style={{ fontWeight: 600, color: '#55556a' }}>{money(deal.value)}</b>}</div>}
         {has('expectedCloseDate') && deal.expectedCloseDate && <div className="sub"><Icon name="flag" size={12} /> {dateOnly(deal.expectedCloseDate)}</div>}
-        {has('nextActivity') && deal.nextActivityAt && <div className="sub"><Icon name="activities" size={12} /> {dateOnly(deal.nextActivityAt)}</div>}
+        {has('nextActivity') && deal.nextActivityAt && <div className="sub"><Icon name="activities" size={12} /> {activityDate(deal.nextActivityAt)}</div>}
       </div>
-      {deal.status === 'open' && deal.rotten && <span className="flag over" title="Rotting: no movement for too long"><Icon name="chevronRight" size={14} style={{ transform: 'rotate(180deg)' }} /></span>}
-      {deal.status === 'open' && !deal.rotten && deal.activityWarning && <span className="flag warn" title="No upcoming activity, or it is overdue"><Icon name="warning" size={15} /></span>}
+      {state && <button className={`flag ${state[0]}`} title={state[1]} aria-label={`${state[1]}. Schedule an activity for ${deal.title}`} disabled={!onSchedule}
+        onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onSchedule?.(deal); }}>
+        {state[0] === 'warn' ? <Icon name="warning" size={15} /> : <Icon name="chevronRight" size={14} style={state[0] === 'over' ? { transform: 'rotate(180deg)' } : undefined} />}</button>}
     </div>
   );
 }
-function ColumnView({ col, cards, onMore, onAdd, fields }: { col: Column; cards: Card[]; onMore: () => void; onAdd?: () => void; fields: CardField[] }) {
+function ColumnView({ col, cards, onMore, onAdd, fields, people, onSchedule }: { col: Column; cards: Card[]; onMore: () => void; onAdd?: () => void; fields: CardField[]; people: Record<string, string>; onSchedule?: (d: Card) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id: col.stage.id });
   const sum = sumLabel(col.totals) || `${cards[0]?.value.currency ?? 'PKR'}0`;
   return (
     <div className={`col ${isOver ? 'over' : ''}`} ref={setNodeRef} aria-label={col.stage.name}>
       <div className="stagehead"><h3>{col.stage.name}</h3><div className="sub">{sum}{col.totals.count > 0 && ` · ${col.totals.count} deal${col.totals.count === 1 ? '' : 's'}`}</div></div>
       <div className="cbody">
-        {cards.map((d) => <DealCard key={d.id} deal={d} fields={fields} />)}
+        {cards.map((d) => <DealCard key={d.id} deal={d} fields={fields} person={d.contactId ? people[d.contactId] : undefined} onSchedule={onSchedule} />)}
         {col.nextCursor && <Button small onClick={onMore}>Load more</Button>}
         {onAdd && <button className="add-card" onClick={onAdd} aria-label={`Add deal to ${col.stage.name}`}><Icon name="plus" size={20} /></button>}
       </div>
@@ -82,10 +92,15 @@ export default function Deals() {
   const visible = pipelines.filter((p) => p.isVisible);
   const [pipelineId, setPipelineId] = useState(''); const [board, setBoard] = useState<Board>(); const [error, setError] = useState<unknown>();
   const [sort, setSort] = useState<Sort>('next'); const [asc, setAsc] = useState(true); const [showClosed, setShowClosed] = useState(false); const [ownerId, setOwner] = useState(''); const [labelId, setLabel] = useState('');
-  const [view, setView] = useState<'board' | 'list'>('board'); const [active, setActive] = useState<Card | null>(null); const [form, setForm] = useState(false); const [editor, setEditor] = useState<string | false>(false);
+  const [view, setView] = useState<'board' | 'list' | 'forecast'>('board'); const [active, setActive] = useState<Card | null>(null); const [form, setForm] = useState(false); const [editor, setEditor] = useState<string | false>(false);
   const [fields, setFields] = useState<CardField[]>(DEFAULT_FIELDS); const [customize, setCustomize] = useState(false);
+  const [adhoc, setAdhoc] = useState<AdHoc | null>(null); const [savedId, setSaved] = useState(''); const [builder, setBuilder] = useState(false);
+  const [listAll, setListAll] = useState(true); const [listCount, setListCount] = useState({ n: 0, more: false }); const [tick, setTick] = useState(0);
+  const [offset, setOffset] = useState(0); const [months, setMonths] = useState(4); const [stageId, setStageId] = useState<string>(); const [schedule, setSchedule] = useState<Deal | null>(null);
+  const onCount = useCallback((n: number, more: boolean) => setListCount({ n, more }), []);
+  const filter = adhoc ? JSON.stringify(adhoc) : undefined; const savedFilterId = savedId || undefined;
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
-  useEffect(() => { const qn = new URLSearchParams(window.location.search).get('new'); if (qn === 'pipeline') setEditor('new'); else if (qn) setForm(true); setView(localStorage.getItem('deals.view') === 'list' ? 'list' : 'board'); }, []);
+  useEffect(() => { const qn = new URLSearchParams(window.location.search).get('new'); if (qn === 'pipeline') setEditor('new'); else if (qn) setForm(true); const v = localStorage.getItem('deals.view'); setView(v === 'list' || v === 'forecast' ? v : 'board'); const n = Number(localStorage.getItem('deals.months')); if (n === 3 || n === 6) setMonths(n); }, []);
   useEffect(() => { get<{ lastPipelineId: string | null; sortBy: string | null; sortDirection: string | null; dealCardFields: string[] }>('/view-preferences/deals.board').then((p) => {
     if (p.sortBy && p.sortBy in sorters) setSort(p.sortBy as Sort); if (p.sortDirection === 'desc') setAsc(false);
     const fs = (p.dealCardFields ?? []).filter((x): x is CardField => CARD_FIELDS.some(([k]) => k === x)); if (fs.length) setFields(fs);
@@ -93,12 +108,12 @@ export default function Deals() {
   }).catch(() => setPipelineId((c) => c || visible[0]?.id || '')); }, []);                                                   
   const load = useCallback(async () => {
     if (!pipelineId) return;
-    try { setBoard(await get<Board>('/deals/board', { pipelineId, showClosed: showClosed || undefined, ownerId, labelId })); setError(undefined); } catch (e) { setError(e); }
-  }, [pipelineId, showClosed, ownerId, labelId]);
+    try { setBoard(await get<Board>('/deals/board', { pipelineId, showClosed: showClosed || undefined, ownerId, labelId, filter, savedFilterId })); setError(undefined); } catch (e) { setError(e); }
+  }, [pipelineId, showClosed, ownerId, labelId, filter, savedFilterId]);
   useEffect(() => { void load(); }, [load]);
   const remember = (p: Partial<{ lastPipelineId: string; sortBy: string; sortDirection: 'asc' | 'desc'; dealCardFields: string[] }>) => void put('/view-preferences/deals.board', p).catch(() => undefined);
   const loadMore = async (col: Column) => {
-    const r = await get<{ columns: Column[] }>('/deals/board', { pipelineId, stageId: col.stage.id, cursor: col.nextCursor, ownerId, labelId });
+    const r = await get<{ columns: Column[] }>('/deals/board', { pipelineId, stageId: col.stage.id, cursor: col.nextCursor, ownerId, labelId, filter, savedFilterId });
     const more = r.columns[0]; if (!more) return;
     setBoard((b) => b && { ...b, columns: b.columns.map((c) => (c.stage.id === col.stage.id ? { ...c, deals: [...c.deals, ...more.deals], nextCursor: more.nextCursor } : c)) });
   };
@@ -112,84 +127,100 @@ export default function Deals() {
     try { await post(`/deals/${card.id}/move`, { stageId: target }); await load(); } catch (err) { setBoard(before); setError(err); }
   };
   const sorted = useMemo(() => board?.columns.map((c) => { const cards = [...c.deals].sort(sorters[sort]); return { col: c, cards: asc ? cards : cards.reverse() }; }) ?? [], [board, sort, asc]);
-  const total = board?.columns.reduce((n, c) => n + c.totals.count, 0) ?? 0;
-  const pipeName = visible.find((p) => p.id === pipelineId)?.name ?? 'Pipeline';
-  const filtering = !!(ownerId || labelId);
-  const all = useMemo(() => sorted.flatMap(({ col, cards }) => cards.map((d) => ({ d, stage: col.stage.name }))), [sorted]);
-  const setV = (v: 'board' | 'list') => { setView(v); localStorage.setItem('deals.view', v); };
-  const filterPanel = (
-    <div style={{ padding: 8, display: 'grid', gap: 8, width: 240 }} onClick={(e) => e.stopPropagation()}>
+  const list = view === 'list'; const forecast = view === 'forecast'; const allPipes = list && listAll;
+  const total = list ? listCount.n : board?.columns.reduce((n, c) => n + c.totals.count, 0) ?? 0;
+  const pipeName = allPipes ? 'All pipelines' : visible.find((p) => p.id === pipelineId)?.name ?? 'Pipeline';
+  const filtering = !!(ownerId || labelId || adhoc || savedId);
+  const people = useNames('contacts', board ? [...board.columns.flatMap((c) => c.deals), ...(board.closed ? [...board.closed.won.deals, ...board.closed.lost.deals] : [])].map((d) => d.contactId) : []);
+  const clearFilters = () => { setOwner(''); setLabel(''); setAdhoc(null); setSaved(''); };
+  const refresh = () => { setTick((n) => n + 1); void load(); };
+  const onSchedule = can('activities:write') ? (d: Deal) => setSchedule(d) : undefined;
+  const addDeal = (stage?: string) => { setStageId(stage); setForm(true); };
+  const setV = (v: 'board' | 'list' | 'forecast') => { setView(v); localStorage.setItem('deals.view', v); };
+  const quickFilters = (
+    <>
       <b>Show deals where</b>
       <select value={ownerId} onChange={(e) => setOwner(e.target.value)} aria-label="Owner"><option value="">Owner is anyone</option>{users.map((u) => <option key={u.id} value={u.id}>Owner is {u.name}</option>)}</select>
       <select value={labelId} onChange={(e) => setLabel(e.target.value)} aria-label="Label"><option value="">Any label</option>{labels.filter((l) => l.entityTypes.includes('deal')).map((l) => <option key={l.id} value={l.id}>Label is {l.name}</option>)}</select>
-      {filtering && <Button small onClick={() => { setOwner(''); setLabel(''); }}>Clear</Button>}
-    </div>
+    </>
   );
   return (
     <>
       <div className="bar">
         <div className="seg" role="group" aria-label="View"><button className={view === 'board' ? 'on' : ''} aria-label="Board view" title="Pipeline" onClick={() => setV('board')}><Icon name="board" /></button>
           <button className={view === 'list' ? 'on' : ''} aria-label="List view" title="List" onClick={() => setV('list')}><Icon name="list" /></button>
+          <button className={view === 'forecast' ? 'on' : ''} aria-label="Forecast view" title="Forecast" onClick={() => setV('forecast')}><Icon name="dollar" /></button>
           <button className={showClosed ? 'on' : ''} aria-label="Won and lost deals" title="Won and lost deals" onClick={() => setShowClosed(!showClosed)}><Icon name="archive" /></button></div>
-        {can('deals:write') && <div className="split green"><Button variant="primary" onClick={() => setForm(true)}><Icon name="plus" size={16} /> Deal</Button>
+        {can('deals:write') && <div className="split green"><Button variant="primary" onClick={() => addDeal()}><Icon name="plus" size={16} /> Deal</Button>
           <Pop trigger={(t) => <Button variant="primary" aria-label="More add options" onClick={t}><Icon name="chevronDown" size={14} /></Button>}>
-            <button onClick={() => setForm(true)}><Icon name="deals" size={16} /> Add deal</button>
+            <button onClick={() => addDeal()}><Icon name="deals" size={16} /> Add deal</button>
             {can('pipelines:manage') && <button onClick={() => setEditor('new')}><Icon name="board" size={16} /> Add pipeline</button>}
           </Pop></div>}
         <div className="grow" />
-        <span className="count">{total} deal{total === 1 ? '' : 's'} <span className="muted" title="Open deals in this pipeline that match the filter"><Icon name="info" size={17} /></span></span>
+        {forecast ? <div className="monthnav" role="group" aria-label="Months">
+          <button className="btn icon" aria-label="Back one page" onClick={() => setOffset(offset - months)}>«</button><button className="btn icon" aria-label="Previous month" onClick={() => setOffset(offset - 1)}>‹</button>
+          <button className="btn" onClick={() => setOffset(0)}>Today</button><button className="btn icon" aria-label="Next month" onClick={() => setOffset(offset + 1)}>›</button><button className="btn icon" aria-label="Forward one page" onClick={() => setOffset(offset + months)}>»</button>
+        </div> : <span className="count">{list && <button className="tbtn" style={{ padding: 2 }} onClick={refresh} aria-label="Refresh" title="Refresh"><Icon name="refresh" size={17} /></button>}{total}{list && listCount.more ? '+' : ''} deal{total === 1 ? '' : 's'} <span className="muted" title={list ? 'Deals that match the filter' : 'Open deals in this pipeline that match the filter'}><Icon name="info" size={17} /></span></span>}
         <Pop trigger={(t) => <button className="btn" onClick={t} aria-label="Pipeline"><Icon name="board" size={16} /> {pipeName} <Icon name="chevronDown" size={14} /></button>}>
           <div style={{ minWidth: 280 }}>
-            {visible.map((p) => <button key={p.id} onClick={() => { setPipelineId(p.id); remember({ lastPipelineId: p.id }); }} style={{ justifyContent: 'space-between', fontWeight: p.id === pipelineId ? 600 : 400 }}>{p.name}{p.id === pipelineId && <Icon name="check" size={16} style={{ color: 'var(--link)' }} />}</button>)}
+            {list && <button onClick={() => setListAll(true)} style={{ justifyContent: 'space-between', fontWeight: listAll ? 600 : 400 }}>All pipelines{listAll && <Icon name="check" size={16} style={{ color: 'var(--link)' }} />}</button>}
+            {visible.map((p) => { const on = !allPipes && p.id === pipelineId; return <button key={p.id} onClick={() => { setPipelineId(p.id); setListAll(false); remember({ lastPipelineId: p.id }); }} style={{ justifyContent: 'space-between', fontWeight: on ? 600 : 400 }}>{p.name}{on && <Icon name="check" size={16} style={{ color: 'var(--link)' }} />}</button>; })}
             <hr />
             {can('pipelines:manage') && <><button onClick={() => setEditor(pipelineId)}><Icon name="reorder" size={16} /> Reorder pipelines</button><button onClick={() => setEditor(pipelineId)}><Icon name="eye" size={16} /> Pipeline visibility</button></>}
             <button onClick={() => setCustomize(true)}><span style={{ width: 16 }} />Customize deal cards</button>
             {can('pipelines:manage') && <><hr /><button className="blue" onClick={() => setEditor('new')}><Icon name="plus" size={16} /> New pipeline</button></>}
           </div>
         </Pop>
-        {can('pipelines:manage') && <button className="btn icon" aria-label="Edit pipeline" title="Edit pipeline" onClick={() => setEditor(pipelineId)}><Icon name="pencil" size={16} /></button>}
-        <Pop trigger={(t) => <button className={`btn ${filtering ? 'on' : ''}`} onClick={t}><Icon name="filter" size={16} /> Filter <Icon name="chevronDown" size={14} /></button>}>{filterPanel}</Pop>
+        {can('pipelines:manage') && !allPipes && <button className="btn icon" aria-label="Edit pipeline" title="Edit pipeline" onClick={() => setEditor(pipelineId)}><Icon name="pencil" size={16} /></button>}
+        <FilterMenu entityType="deal" fields={FILTER_FIELDS} savedId={savedId} setSavedId={setSaved} adhoc={adhoc} setAdhoc={setAdhoc} quickActive={!!(ownerId || labelId)} onClearQuick={() => { setOwner(''); setLabel(''); }}>{quickFilters}</FilterMenu>
+        {forecast && <Pop trigger={(t) => <button className="btn icon" aria-label="Forecast settings" title="Forecast settings" onClick={t}><Icon name="gear" size={16} /></button>}>
+          {[3, 4, 6].map((n) => <button key={n} style={{ justifyContent: 'space-between' }} onClick={() => { setMonths(n); localStorage.setItem('deals.months', String(n)); }}>Show {n} months{n === months && <Icon name="check" size={16} style={{ color: 'var(--link)' }} />}</button>)}
+        </Pop>}
         <Pop trigger={(t) => <button className="btn icon" aria-label="More" onClick={t}><Icon name="more" size={16} /></button>}>
           <button onClick={() => setCustomize(true)}>Customize deal cards</button>
           <button onClick={() => setV(view === 'board' ? 'list' : 'board')}>{view === 'board' ? 'Show as list' : 'Show as board'}</button>
         </Pop>
       </div>
-      <div className="bar" style={{ marginTop: -4 }}>
-        <Pop trigger={(t) => <button className="tbtn" onClick={t}><Icon name="filter" size={16} /> Add condition</button>}>{filterPanel}</Pop>
+      {!forecast && <div className="bar" style={{ marginTop: -4 }}>
+        <button className="tbtn" onClick={() => setBuilder(true)}><Icon name="filter" size={16} /> {adhoc ? `Conditions (${adhoc.conditions.length})` : 'Add condition'}</button>
+        {filtering && <button className="linkish" onClick={clearFilters}>Clear</button>}
         {filtering && <span className="chips">{ownerId && <span className="chip">Owner: {users.find((u) => u.id === ownerId)?.name} <button className="tbtn" style={{ padding: 0 }} aria-label="Remove" onClick={() => setOwner('')}><Icon name="x" size={12} /></button></span>}{labelId && <span className="chip">Label: {labels.find((l) => l.id === labelId)?.name} <button className="tbtn" style={{ padding: 0 }} aria-label="Remove" onClick={() => setLabel('')}><Icon name="x" size={12} /></button></span>}</span>}
         <div className="grow" />
         <button className={`tbtn ${showClosed ? 'on' : ''}`} onClick={() => setShowClosed(!showClosed)}>{showClosed ? 'Hide closed deals' : 'Show closed deals'}</button>
-        <button className="dir" aria-label={asc ? 'Ascending' : 'Descending'} title={asc ? 'Ascending' : 'Descending'} onClick={() => { setAsc(!asc); remember({ sortDirection: asc ? 'desc' : 'asc' }); }}><Icon name={asc ? 'arrowUp' : 'arrowDown'} size={16} /></button>
+        {!list && <><button className="dir" aria-label={asc ? 'Ascending' : 'Descending'} title={asc ? 'Ascending' : 'Descending'} onClick={() => { setAsc(!asc); remember({ sortDirection: asc ? 'desc' : 'asc' }); }}><Icon name={asc ? 'arrowUp' : 'arrowDown'} size={16} /></button>
         <Pop trigger={(t) => <button className="sortpill" onClick={t}>Sort by: {SORT_LABEL[sort]} <Icon name="chevronDown" size={14} /></button>}>
           {(Object.keys(SORT_LABEL) as Sort[]).map((k) => <button key={k} onClick={() => { setSort(k); remember({ sortBy: k }); }} style={{ justifyContent: 'space-between' }}>{SORT_LABEL[k]}{k === sort && <Icon name="check" size={16} style={{ color: 'var(--link)' }} />}</button>)}
-        </Pop>
-      </div>
+        </Pop></>}
+      </div>}
       <ErrorBox error={error} />
       {visible.length === 0 && <div className="empty">No pipelines yet. {can('pipelines:manage') && <Button onClick={() => setEditor('new')}>Create one</Button>}</div>}
-      {view === 'board' ? (
+      {forecast ? (
+        <Forecast pipelineId={pipelineId} query={{ ownerId, labelId, filter, savedFilterId }} showLost={showClosed} offset={offset} months={months} tick={tick}
+          renderCard={(d, person, overlay) => <DealCard deal={d} fields={fields} person={person} overlay={overlay} onSchedule={overlay ? undefined : onSchedule} />} />
+      ) : view === 'board' ? (
         <DndContext sensors={sensors} onDragStart={(e: DragStartEvent) => setActive(findCard(String(e.active.id)))} onDragEnd={onDragEnd} onDragCancel={() => { setActive(null); lastDragAt = Date.now(); }}>
-          <div className="board">{sorted.map(({ col, cards }, i) => <ColumnView key={col.stage.id} col={col} cards={cards} fields={fields} onMore={() => loadMore(col)} onAdd={i === 0 && can('deals:write') ? () => setForm(true) : undefined} />)}</div>
-          <DragOverlay>{active ? <DealCard deal={active} fields={fields} overlay /> : null}</DragOverlay>
+          <div className="board">{sorted.map(({ col, cards }, i) => <ColumnView key={col.stage.id} col={col} cards={cards} fields={fields} onMore={() => loadMore(col)} people={people} onSchedule={onSchedule} onAdd={can('deals:write') && (i === 0 || cards.length === 0) ? () => addDeal(col.stage.id) : undefined} />)}</div>
+          <DragOverlay>{active ? <DealCard deal={active} fields={fields} person={active.contactId ? people[active.contactId] : undefined} overlay /> : null}</DragOverlay>
         </DndContext>
       ) : (
-        <table className="table"><thead><tr><th>Title</th><th>Organization</th><th className="num">Value</th><th>Stage</th><th>Owner</th><th>Expected close</th><th>Next activity</th></tr></thead>
-          <tbody>{all.map(({ d, stage }) => <tr key={d.id}><td><a href={`/deals/${d.id}/`}>{d.title}</a></td><td>{d.organization?.name}</td><td className="num">{money(d.value)}</td><td>{stage}</td><td>{d.owner?.name}</td><td>{dateOnly(d.expectedCloseDate)}</td>
-            <td>{d.nextActivityAt ? dateOnly(d.nextActivityAt) : <span className="warn"><Icon name="warning" size={15} /> No activity</span>}</td></tr>)}</tbody></table>
+        <DealList pipelineId={listAll ? '' : pipelineId} query={{ ownerId, labelId, filter, savedFilterId }} showClosed={showClosed} tick={tick} onCount={onCount} onSchedule={(d) => setSchedule(d)} />
       )}
-      {board?.closed && (['won', 'lost'] as const).map((s) => <div key={s} style={{ marginTop: 16 }}><h3 style={{ marginBottom: 8 }}>{s === 'won' ? 'Won' : 'Lost'} deals</h3><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{board.closed![s].deals.map((d) => <div key={d.id} style={{ width: 260 }}><DealCard deal={d} fields={fields} /></div>)}{board.closed![s].deals.length === 0 && <span className="muted">None</span>}</div></div>)}
-      {form && <DealForm pipelineId={pipelineId} onClose={() => setForm(false)} onSaved={() => { setForm(false); void load(); }} />}
+      {view === 'board' && board?.closed && (['won', 'lost'] as const).map((s) => <div key={s} style={{ marginTop: 16 }}><h3 style={{ marginBottom: 8 }}>{s === 'won' ? 'Won' : 'Lost'} deals</h3><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{board.closed![s].deals.map((d) => <div key={d.id} style={{ width: 260 }}><DealCard deal={d} fields={fields} person={d.contactId ? people[d.contactId] : undefined} /></div>)}{board.closed![s].deals.length === 0 && <span className="muted">None</span>}</div></div>)}
+      {form && <DealForm pipelineId={pipelineId} initial={{ stageId }} onClose={() => setForm(false)} onSaved={() => { setForm(false); refresh(); }} />}
+      {schedule && <ActivityModal defaults={{ dealId: schedule.id, contactId: schedule.contactId, organizationId: schedule.organizationId }} onClose={() => setSchedule(null)} onSaved={() => { setSchedule(null); refresh(); }} />}
+      {builder && <FilterBuilder fields={FILTER_FIELDS} initial={adhoc ?? { match: 'all', conditions: [] }} onClose={() => setBuilder(false)} onApply={(f) => { setAdhoc(f); setSaved(''); }} />}
       {customize && <CustomizeCards value={fields} onClose={() => setCustomize(false)} onSave={(f) => { setFields(f.length ? f : DEFAULT_FIELDS); remember({ dealCardFields: f }); setCustomize(false); }} />}
       {editor && <PipelineEditor initialId={editor === 'new' ? undefined : editor} createNew={editor === 'new'} onClose={() => setEditor(false)} onChanged={(id) => { void reload(); if (id) { setPipelineId(id); remember({ lastPipelineId: id }); } void load(); }} />}
     </>
   );
 }
 
-export function DealForm({ pipelineId, onClose, onSaved }: { pipelineId: string; onClose: () => void; onSaved: () => void }) {
+export function DealForm({ pipelineId, initial, onClose, onSaved }: { pipelineId: string; initial?: { contact?: { id: string; name: string }; org?: { id: string; name: string }; stageId?: string }; onClose: () => void; onSaved: () => void }) {
   const { pipelines, channels } = useRef_(); const a = useAction();
   const [pid, setPid] = useState(pipelineId); const stages = pipelines.find((p) => p.id === pid)?.stages ?? [];
-  const [f, setF] = useState({ title: '', amount: '', currency: 'USD', stageId: stages[0]?.id ?? '', expectedCloseDate: '', sourceChannelId: '' });
-  const [contact, setContact] = useState<{ id: string; name: string } | null>(null); const [org, setOrg] = useState<{ id: string; name: string } | null>(null);
-  useEffect(() => { setF((x) => ({ ...x, stageId: stages[0]?.id ?? '' })); }, [pid]);                                                   
+  const [f, setF] = useState({ title: '', amount: '', currency: 'PKR', stageId: initial?.stageId ?? stages[0]?.id ?? '', expectedCloseDate: '', sourceChannelId: '' });
+  const [contact, setContact] = useState<{ id: string; name: string } | null>(initial?.contact ?? null); const [org, setOrg] = useState<{ id: string; name: string } | null>(initial?.org ?? null);
+  useEffect(() => { setF((x) => (stages.some((s) => s.id === x.stageId) ? x : { ...x, stageId: stages[0]?.id ?? '' })); }, [pid]);                                                   
   return (
     <Modal title="New deal" onClose={onClose}>
       <ErrorBox error={a.error} />
@@ -201,7 +232,7 @@ export function DealForm({ pipelineId, onClose, onSaved }: { pipelineId: string;
       <div className="row"><Field label="Expected close"><input type="date" value={f.expectedCloseDate} onChange={(e) => setF({ ...f, expectedCloseDate: e.target.value })} /></Field>
         <Field label="Source channel"><select value={f.sourceChannelId} onChange={(e) => setF({ ...f, sourceChannelId: e.target.value })}><option value="">Pipeline default</option>{channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field></div>
       <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!f.title.trim() || !f.stageId} onClick={() => a.run(async () => {
-        await post('/deals', { title: f.title, pipelineId: pid, stageId: f.stageId, contactId: contact?.id ?? null, organizationId: org?.id ?? null, value: { amount: Number(f.amount || 0), currency: f.currency || 'USD' }, expectedCloseDate: f.expectedCloseDate || null, sourceChannelId: f.sourceChannelId || null });
+        await post('/deals', { title: f.title, pipelineId: pid, stageId: f.stageId, contactId: contact?.id ?? null, organizationId: org?.id ?? null, value: { amount: Number(f.amount || 0), currency: f.currency || 'PKR' }, expectedCloseDate: f.expectedCloseDate || null, sourceChannelId: f.sourceChannelId || null });
         onSaved();
       })}>Save</Button></div>
     </Modal>
