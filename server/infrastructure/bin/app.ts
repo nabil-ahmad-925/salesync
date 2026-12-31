@@ -1,4 +1,5 @@
 import * as cdk from 'aws-cdk-lib';
+import { resolve } from 'node:path';
 import { config } from '../lib/config/environment';
 import { CertificateStack } from '../lib/stacks/certificate-stack';
 import { CognitoStack } from '../lib/stacks/cognito-stack';
@@ -9,6 +10,7 @@ import { LambdaStack } from '../lib/stacks/lambda-stack';
 import { ApiGatewayStack } from '../lib/stacks/api-gateway-stack';
 import { EventsStack } from '../lib/stacks/events-stack';
 import { CloudFrontStack } from '../lib/stacks/cloudfront-stack';
+import { hasSiteBuild, SiteStack } from '../lib/stacks/site-stack';
 import { MonitoringStack } from '../lib/stacks/monitoring-stack';
 
 const app = new cdk.App();
@@ -36,5 +38,10 @@ new EventsStack(app, name('Events'), {
   env, config, eventsTable: dynamo.tables.events, functions: lambdas.backgroundFunctions,
   filesBucket: s3.filesBucket, sendQueue: lambdas.sendQueue, deadLetterQueue: lambdas.deadLetterQueue,
 });
-new CloudFrontStack(app, name('CloudFront'), { env, crossRegionReferences: !!config.domain, config, siteBucket: s3.siteBucket, httpApi: api.httpApi, certificate: certificate?.certificate });
+const cdn = new CloudFrontStack(app, name('CloudFront'), { env, crossRegionReferences: !!config.domain, config, siteBucket: s3.siteBucket, httpApi: api.httpApi, certificate: certificate?.certificate });
+// Uploads the frontend when client/out exists. Without a build (as in the deploy-server workflow) the stack is left out and the
+// live site stays as it is.
+const clientDir = resolve(__dirname, '../../../client');
+if (hasSiteBuild(clientDir)) new SiteStack(app, name('Site'), { env, siteBucket: s3.siteBucket, distribution: cdn.distribution, clientDir });
+else console.warn('client/out not found: the frontend will not be uploaded. Run "npm run build" in client to include it.');
 new MonitoringStack(app, name('Monitoring'), { env, config, functions: lambdas.allFunctions, httpApi: api.httpApi, deadLetterQueue: lambdas.deadLetterQueue });

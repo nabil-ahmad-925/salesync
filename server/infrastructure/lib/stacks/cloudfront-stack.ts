@@ -92,6 +92,10 @@ export class CloudFrontStack extends cdk.Stack {
       }),
     });
 
+    // Used by the Site stack. Always exported: that stack is left out when there is no client build, and CloudFormation refuses
+    // to remove an export that a deployed stack still uses.
+    this.exportValue(this.distribution.distributionId);
+
     // Read by .github/workflows/deploy-client.yml to clear the CDN cache after each upload.
     new cdk.CfnOutput(this, 'DistributionId', { value: this.distribution.distributionId });
     new cdk.CfnOutput(this, 'SiteUrl', { value: config.domain ? `https://${config.domain}` : `https://${this.distribution.distributionDomainName}` });
