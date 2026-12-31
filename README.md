@@ -27,11 +27,14 @@ Node 22 is the target runtime. The client builds against the shared schemas, so 
 ## First deployment
 
 1. `cd server/infrastructure && npx cdk bootstrap aws://<account>/<region>` (once). The region is never hard-coded: it comes from `AWS_REGION` (`us-east-2` for this project), set in `server/infrastructure/.env` locally and in the repository variable `AWS_REGION` in GitHub. Use the same value here. With a custom domain, also set `SALESYNC_CERTIFICATE_REGION` (CloudFront only accepts certificates from one region, `us-east-1`) and bootstrap that region too.
-2. Create an IAM role GitHub can assume through OIDC (trust `token.actions.githubusercontent.com`, restricted to this repo and the `prod` environment). Store its ARN as the repository variable `AWS_DEPLOY_ROLE_ARN`. Required variable: `AWS_REGION`. Optional variables: `SALESYNC_CERTIFICATE_REGION` (needed with a domain), `SALESYNC_DOMAIN`, `SALESYNC_HOSTED_ZONE_ID`, `SALESYNC_HOSTED_ZONE_NAME`, `SALESYNC_ALARM_EMAIL`. Without a domain the site is served from the CloudFront domain.
+2. Create an IAM role GitHub can assume through OIDC (trust `token.actions.githubusercontent.com`, restricted to this repo and the `prod` environment). Store its ARN as the repository variable `AWS_DEPLOY_ROLE_ARN`. Required variable: `AWS_REGION`. Optional variables: `SALESYNC_PLATFORM_ADMIN_EMAIL` (see step 5), `SALESYNC_PLATFORM_ADMIN_NAME`, `SALESYNC_COMPANY_NAME`, `SALESYNC_CERTIFICATE_REGION` (needed with a domain), `SALESYNC_DOMAIN`, `SALESYNC_HOSTED_ZONE_ID`, `SALESYNC_HOSTED_ZONE_NAME`, `SALESYNC_ALARM_EMAIL`. Without a domain the site is served from the CloudFront domain.
 3. Run `deploy-server`, then `deploy-client`.
 4. In Secrets Manager, enter the Google and Microsoft OAuth client id and secret by hand (the secrets are created empty; they never enter the repository). Register `https://<site>/integrations/callback/` as the redirect URI with both providers.
-5. Create the first admin and the four system roles (admin, manager, rep, viewer):
-   Set `SALESYNC_TENANT_ID=<tenant-id>`, `USER_POOL_ID=<pool>`, and `ADMIN_EMAIL=husnain@irislabs.net`, then run `npm run seed` in `server/lambdas` (needs AWS credentials). The seed creates the tenant's initial admin, roles, channels, and LinkedIn/Upwork pipelines. The Upwork stage names are placeholders: edit them in Settings → Pipelines.
+5. Salesync's own company is set up by the deploy itself; there is no script to run. Set `SALESYNC_PLATFORM_ADMIN_EMAIL` (in `server/infrastructure/.env` locally, or as a repository variable for GitHub) before deploying. Every `deploy-server` then:
+   - gives that person a login if they don't have one (Cognito emails a temporary password; they choose their own at first sign-in),
+   - sets up their company: the four system roles (admin, manager, rep, viewer), channels, the LinkedIn/Upwork pipelines and dropdown lists,
+   - marks it as the platform company, so its admins see **Companies** and can create customer companies from the app.
+   It skips what already exists, so redeploying is harmless. The Upwork stage names are placeholders: edit them in Settings → Pipelines.
 6. Roles have no UI by design. Use `postman/salesync-users-roles.postman_collection.json` (set `baseUrl` and `accessToken`).
 
 ## Notes

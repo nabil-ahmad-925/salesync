@@ -24,6 +24,12 @@ export interface SalesyncConfig {
   readonly domain: string | null;
   readonly hostedZone: { readonly id: string; readonly name: string } | null;
   readonly alarmEmail: string | null;
+  /**
+   * Salesync's own admin. Every deploy makes sure they have a login (Cognito emails a temporary password the first time),
+   * that their company is set up, and that it is the platform company, whose admins can create customer companies.
+   * Null: nothing is set up and nobody can create companies.
+   */
+  readonly platformAdmin: { readonly email: string; readonly name: string | null; readonly companyName: string | null } | null;
   readonly localOrigin: string;
 }
 
@@ -37,5 +43,8 @@ export const config: SalesyncConfig = {
   domain,
   hostedZone: zoneId && zoneName ? { id: zoneId, name: zoneName } : null,
   alarmEmail: process.env.SALESYNC_ALARM_EMAIL ?? null,
+  platformAdmin: process.env.SALESYNC_PLATFORM_ADMIN_EMAIL
+    ? { email: process.env.SALESYNC_PLATFORM_ADMIN_EMAIL, name: process.env.SALESYNC_PLATFORM_ADMIN_NAME || null, companyName: process.env.SALESYNC_COMPANY_NAME || null }
+    : null,
   localOrigin: 'http://localhost:3000',
 };

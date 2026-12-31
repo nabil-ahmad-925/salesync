@@ -46,7 +46,7 @@ export class ApiGatewayStack extends cdk.Stack {
     type MethodName = keyof typeof methods;
     const endpoints: Record<ModuleName, Array<[MethodName, string]>> = {
       users: [
-        ['GET', '/me'], ['GET', '/users'], ['POST', '/users'], ['PATCH', '/users/{id}'], ['PUT', '/users/{id}/role'],
+        ['GET', '/me'], ['PATCH', '/me'], ['GET', '/users'], ['POST', '/users'], ['PATCH', '/users/{id}'], ['PUT', '/users/{id}/role'], ['POST', '/users/{id}/resend-invite'],
         ['GET', '/roles'], ['POST', '/roles'], ['GET', '/roles/{id}'], ['PATCH', '/roles/{id}'], ['DELETE', '/roles/{id}'],
       ],
       contacts: [
@@ -112,6 +112,8 @@ export class ApiGatewayStack extends cdk.Stack {
         ['DELETE', '/inbox/drafts/{id}'], ['POST', '/inbox/drafts/{id}/send'], ['GET', '/email-templates'], ['POST', '/email-templates'],
         ['PATCH', '/email-templates/{id}'], ['DELETE', '/email-templates/{id}'],
       ],
+      tenants: [['GET', '/platform/access'], ['GET', '/tenants'], ['POST', '/tenants'], ['POST', '/tenants/{id}/resend-invite']],
+      'sample-data': [['GET', '/sample-data'], ['DELETE', '/sample-data']],
     };
 
     for (const name of MODULE_NAMES) {

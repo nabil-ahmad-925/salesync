@@ -74,6 +74,14 @@ export class CloudFrontStack extends cdk.Stack {
             principals: [new iam.ServicePrincipal('cloudfront.amazonaws.com')],
             conditions: { StringEquals: { 'AWS:SourceArn': this.distribution.distributionArn } },
           }),
+          // Without this, S3 answers "403 AccessDenied" for a page that simply is not uploaded, which looks like a permissions
+          // problem. With it, a missing page is a plain 404. Only this distribution gets it, and it cannot browse the bucket:
+          // every request it sends is for one object.
+          new iam.PolicyStatement({
+            sid: 'AllowCloudFrontNotFound', actions: ['s3:ListBucket'], resources: [props.siteBucket.bucketArn],
+            principals: [new iam.ServicePrincipal('cloudfront.amazonaws.com')],
+            conditions: { StringEquals: { 'AWS:SourceArn': this.distribution.distributionArn } },
+          }),
           new iam.PolicyStatement({
             sid: 'DenyInsecureTransport', effect: iam.Effect.DENY, actions: ['s3:*'],
             principals: [new iam.AnyPrincipal()],
@@ -84,6 +92,8 @@ export class CloudFrontStack extends cdk.Stack {
       }),
     });
 
+    // Read by .github/workflows/deploy-client.yml to clear the CDN cache after each upload.
+    new cdk.CfnOutput(this, 'DistributionId', { value: this.distribution.distributionId });
     new cdk.CfnOutput(this, 'SiteUrl', { value: config.domain ? `https://${config.domain}` : `https://${this.distribution.distributionDomainName}` });
   }
 }
