@@ -46,7 +46,7 @@ export class ApiGatewayStack extends cdk.Stack {
     type MethodName = keyof typeof methods;
     const endpoints: Record<ModuleName, Array<[MethodName, string]>> = {
       users: [
-        ['GET', '/me'], ['GET', '/users'], ['POST', '/users'], ['PATCH', '/users/{id}'], ['PUT', '/users/{id}/role'],
+        ['GET', '/me'], ['PATCH', '/me'], ['GET', '/users'], ['POST', '/users'], ['PATCH', '/users/{id}'], ['PUT', '/users/{id}/role'], ['POST', '/users/{id}/resend-invite'],
         ['GET', '/roles'], ['POST', '/roles'], ['GET', '/roles/{id}'], ['PATCH', '/roles/{id}'], ['DELETE', '/roles/{id}'],
       ],
       contacts: [
@@ -94,6 +94,7 @@ export class ApiGatewayStack extends cdk.Stack {
         ['POST', '/projects/{id}/credentials/{credId}/reveal'],
         ['GET', '/project-tasks'], ['POST', '/project-tasks'], ['GET', '/project-tasks/{id}'], ['PATCH', '/project-tasks/{id}'],
         ['DELETE', '/project-tasks/{id}'], ['POST', '/project-tasks/{id}/done'], ['POST', '/project-tasks/{id}/undone'],
+        ['GET', '/project-tasks/{id}/notes'], ['POST', '/project-tasks/{id}/notes'], ['PATCH', '/project-tasks/{id}/notes/{noteId}'], ['DELETE', '/project-tasks/{id}/notes/{noteId}'],
       ],
       canvas: [
         ['GET', '/canvas-folders'], ['POST', '/canvas-folders'], ['PATCH', '/canvas-folders/{id}'], ['DELETE', '/canvas-folders/{id}'],
@@ -102,7 +103,8 @@ export class ApiGatewayStack extends cdk.Stack {
       ],
       calendar: [
         ['POST', '/integrations/{provider}/connect-url'], ['POST', '/integrations/{provider}/callback'], ['POST', '/integrations/imap'],
-        ['GET', '/integrations/accounts'], ['DELETE', '/integrations/accounts/{id}'], ['GET', '/calendar/events'],
+        ['GET', '/integrations/accounts'], ['DELETE', '/integrations/accounts/{id}'],
+        ['GET', '/integrations/accounts/{id}/folders'], ['POST', '/integrations/accounts/{id}/start-sync'], ['GET', '/calendar/events'],
         ['GET', '/scheduling-links'], ['POST', '/scheduling-links'], ['PATCH', '/scheduling-links/{id}'], ['DELETE', '/scheduling-links/{id}'],
         ['GET', '/scheduling-links/{id}/slots'],
       ],
@@ -112,6 +114,8 @@ export class ApiGatewayStack extends cdk.Stack {
         ['DELETE', '/inbox/drafts/{id}'], ['POST', '/inbox/drafts/{id}/send'], ['GET', '/email-templates'], ['POST', '/email-templates'],
         ['PATCH', '/email-templates/{id}'], ['DELETE', '/email-templates/{id}'],
       ],
+      tenants: [['GET', '/platform/access'], ['GET', '/tenants'], ['POST', '/tenants'], ['POST', '/tenants/{id}/resend-invite']],
+      'sample-data': [['GET', '/sample-data'], ['DELETE', '/sample-data']],
     };
 
     for (const name of MODULE_NAMES) {

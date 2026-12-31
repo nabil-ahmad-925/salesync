@@ -13,14 +13,22 @@ import {
 } from '../../shared/types/project-board';
 import { decryptSecret, encryptSecret } from '../../shared/services';
 import { z } from 'zod';
-import { appendRank, assertDateRange, assertDealsExist, computeProgress, PROJECT_LIVE, rankBefore, requireColumn, requireLiveProject, transactRetrying as transact } from '../../shared/domain/projects';
-import { createTask, deleteProject, deleteTask, getTask, listTasks, updateTask } from '../../shared/domain/project-tasks';
-import { CreateProjectTaskInput, SetTaskDoneInput, UpdateProjectTaskInput } from '../../shared/types/project-task';
+import { appendRank, assertDateRange, assertDealsExist, assertMembersExist, computeProgress, PROJECT_LIVE, rankBefore, requireColumn, requireLiveProject, transactRetrying as transact } from '../../shared/domain/projects';
+import { createTask, deleteProject, deleteTaskTree, getTask, listTasks, updateTask } from '../../shared/domain/project-tasks';
+import { addTaskNote, editTaskNote, listTaskNotes, removeTaskNote } from '../../shared/domain/task-notes';
+import { CreateProjectTaskInput, SetTaskDoneInput, TaskNoteInput, UpdateProjectTaskInput } from '../../shared/types/project-task';
 import { CalendarDate } from '../../shared/types/project-board';
 import { Id } from '../../shared/types/primitives';
 
 const router = createRouter();
 const LIVE = { expr: PROJECT_LIVE.expr, values: PROJECT_LIVE.values };
+// An absurdly long id would exceed DynamoDB's key limit (a 500); no real record has one.
+const MAX_ID_LENGTH = 64;
+const idParam = (req: { params: Record<string, string | undefined> }, what: string): string => {
+  const id = req.params.id!;
+  if (id.length > MAX_ID_LENGTH) throw notFound(what);
+  return id;
+};
 
 
 const toPublic = (p: PortfolioProject) => ({ ...p, credentials: p.credentials.map(({ secretCipher: _s, ...c }) => { void _s; return c; }) });
@@ -63,7 +71,7 @@ router.get('/project-board', withAuth('projects:read', NoBody, async (req) => {
   })) };
 }));
 router.get('/project-columns/{id}/projects', withAuth('projects:read', NoBody, async (req) => {
-  const col = await requireColumn(req.params.id!);
+  const col = await requireColumn(idParam(req, 'column'));
   const page = await cardsPage(col.id, pageLimit(req.query, 25), req.query.cursor);
   return { items: page.items.map((p) => present(p, new Map([[col.id, col]]))), nextCursor: page.nextCursor ?? null };
 }));
@@ -77,11 +85,11 @@ router.post('/project-columns', withAuth('projects:write', CreateColumnInput, as
   return boardColumnRepo.create(BoardColumn.parse({ id: newId(), name: body.name, color: body.color, rank, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null }));
 }, { status: 201 }));
 router.patch('/project-columns/{id}', withAuth('projects:write', UpdateColumnInput, async (req, body) => {
-  await boardColumnRepo.require(req.params.id!, 'column');
-  return boardColumnRepo.update(req.params.id!, body);
+  await boardColumnRepo.require(idParam(req, 'column'), 'column');
+  return boardColumnRepo.update(idParam(req, 'column'), body);
 }));
 router.delete('/project-columns/{id}', withAuth('projects:delete', NoBody, async (req) => {
-  const col = await boardColumnRepo.require(req.params.id!, 'column');
+  const col = await boardColumnRepo.require(idParam(req, 'column'), 'column');
   if ((await cardsPage(col.id, 1, undefined, true)).items.length) throw conflict('Move or delete the cards in this column first');
   await transact([boardColumnRepo.buildSoftDelete(col)]);
   return { ok: true };
@@ -90,6 +98,7 @@ router.delete('/project-columns/{id}', withAuth('projects:delete', NoBody, async
 async function listProjects(req: { query: Record<string, string> }, archived: boolean) {
   const limit = pageLimit(req.query);
   const { cursor, q, columnId, dealId, tag } = req.query;
+  if (columnId && columnId.length > MAX_ID_LENGTH) return { items: [], nextCursor: null };
   const match = (p: PortfolioProject) => notDeleting(p) && p.isArchived === archived && (!dealId || p.linkedDealIds.includes(dealId)) && (!tag || p.tags.includes(tag)) && (!columnId || p.columnId === columnId);
   let page;
   if (q && q.trim().length >= 2) page = await projectRepo.query({ index: 'GSI5', pk: searchPk('PROJECT', q), skBegins: searchPrefix(q), limit, cursor, filter: match });
@@ -107,13 +116,14 @@ router.post('/projects', withAuth('projects:write', CreateProjectInput, async (r
   if (body.credentials?.length && !req.can('projects:credentials')) throw forbidden('You cannot store credentials');
   assertDateRange(body.startDate, body.endDate);
   await assertDealsExist(body.linkedDealIds);
+  await assertMembersExist(body.memberIds ?? []);
   const rank = await appendRank(body.columnId);
   const now = nowIso();
   const project = PortfolioProject.parse({
     id: newId(), columnId: body.columnId, rank, title: body.title, summary: body.summary ?? '', descriptionHtml: body.descriptionHtml ?? '',
     clientName: body.clientName ?? null, liveUrl: body.liveUrl ?? null, repoUrl: body.repoUrl ?? null, completedOn: body.completedOn ?? null,
     techStack: body.techStack ?? [], tags: body.tags ?? [], looms: withIds(body.looms), links: withIds(body.links), credentials: await buildCredentials(body.credentials),
-    checklist: withIds(body.checklist), attachmentFileIds: body.attachmentFileIds ?? [], coverFileId: body.coverFileId ?? null, memberIds: body.memberIds ?? [],
+    checklist: withIds(body.checklist), taskGroups: withIds(body.taskGroups), attachmentFileIds: body.attachmentFileIds ?? [], coverFileId: body.coverFileId ?? null, memberIds: body.memberIds ?? [],
     startDate: body.startDate ?? null, endDate: body.endDate ?? null, linkedDealIds: [...new Set(body.linkedDealIds ?? [])], progressSource: body.progressSource ?? 'tasks',
     taskCount: 0, doneTaskCount: 0, archivedAt: null,
     isArchived: false, version: 0, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null,
@@ -122,16 +132,19 @@ router.post('/projects', withAuth('projects:write', CreateProjectInput, async (r
   return (await presentAll([project]))[0];
 }, { status: 201 }));
 
-router.get('/projects/{id}', withAuth('projects:read', NoBody, async (req) => (await presentAll([await requireLiveProject(req.params.id!)]))[0]));
+router.get('/projects/{id}', withAuth('projects:read', NoBody, async (req) => (await presentAll([await requireLiveProject(idParam(req, 'project'))]))[0]));
 
 router.patch('/projects/{id}', withAuth('projects:write', UpdateProjectInput, async (req, body) => {
-  const existing = await requireLiveProject(req.params.id!);
-  const { version, credentials, looms, links, checklist, ...rest } = body;
+  const existing = await requireLiveProject(idParam(req, 'project'));
+  const { version, credentials, looms, links, checklist, taskGroups, ...rest } = body;
   const patch: Record<string, unknown> = { ...rest };
   if (looms) patch.looms = withIds(looms);
   if (links) patch.links = withIds(links);
   if (checklist) patch.checklist = withIds(checklist);
+  if (taskGroups) patch.taskGroups = withIds(taskGroups);
   if (rest.linkedDealIds) { patch.linkedDealIds = [...new Set(rest.linkedDealIds)]; await assertDealsExist(rest.linkedDealIds); }
+  // Only newly added members are checked, so a project that already lists a removed user stays editable.
+  if (rest.memberIds) await assertMembersExist(rest.memberIds.filter((m) => !existing.memberIds.includes(m)));
   assertDateRange(rest.startDate !== undefined ? rest.startDate : existing.startDate, rest.endDate !== undefined ? rest.endDate : existing.endDate);
   if (credentials) {
     if (!req.can('projects:credentials')) throw forbidden('You cannot change credentials');
@@ -145,13 +158,13 @@ router.patch('/projects/{id}', withAuth('projects:write', UpdateProjectInput, as
 
 router.delete('/projects/{id}', withAuth('projects:delete', NoBody, async (req) => {
 
-  await deleteProject(await projectRepo.require(req.params.id!, 'project'), req.ctx.userId);
+  await deleteProject(await projectRepo.require(idParam(req, 'project'), 'project'), req.ctx.userId);
   return { ok: true };
 }));
 
 
 router.post('/projects/{id}/move', withAuth('projects:write', MoveProjectInput, async (req, body) => {
-  const p = await requireLiveProject(req.params.id!);
+  const p = await requireLiveProject(idParam(req, 'project'));
   if (p.isArchived) throw conflict('Unarchive the project before moving it');
   await requireColumn(body.columnId);
   const rank = body.beforeId ? await rankBefore(body.columnId, body.beforeId, p.id) : await appendRank(body.columnId, p.id);
@@ -162,14 +175,14 @@ router.post('/projects/{id}/move', withAuth('projects:write', MoveProjectInput, 
 }));
 
 router.post('/projects/{id}/archive', withAuth('projects:write', ArchiveProjectInput, async (req, body) => {
-  const p = await requireLiveProject(req.params.id!);
+  const p = await requireLiveProject(idParam(req, 'project'));
   if (p.isArchived) return (await presentAll([p]))[0];
   const { item, next } = projectRepo.buildUpdate(p, { isArchived: true, archivedAt: nowIso() }, { expectedVersion: body.version, condition: LIVE });
   await transact([item, eventItem({ entityType: 'project', entityId: p.id, actorId: req.ctx.userId, type: 'archived', changes: [{ field: 'isArchived', from: false, to: true }], meta: { title: p.title } })]);
   return (await presentAll([next]))[0];
 }));
 router.post('/projects/{id}/unarchive', withAuth('projects:write', UnarchiveProjectInput, async (req, body) => {
-  const p = await requireLiveProject(req.params.id!);
+  const p = await requireLiveProject(idParam(req, 'project'));
   if (!p.isArchived) return (await presentAll([p]))[0];
   const columnId = body.columnId ?? p.columnId;
   if (!(await boardColumnRepo.get(columnId))) {
@@ -183,17 +196,17 @@ router.post('/projects/{id}/unarchive', withAuth('projects:write', UnarchiveProj
 }));
 
 router.get('/projects/{id}/comments', withAuth('projects:read', NoBody, async (req) => {
-  await requireLiveProject(req.params.id!);
+  await requireLiveProject(idParam(req, 'project'));
   return pagedQuery({ pk: `PROJECT#${req.params.id}`, skBegins: 'COMMENT#', limit: pageLimit(req.query), cursor: req.query.cursor }, (r) => ProjectComment.parse(r), tables.projects);
 }));
 router.post('/projects/{id}/comments', withAuth('projects:write', CreateProjectCommentInput, async (req, body) => {
-  await requireLiveProject(req.params.id!);
+  await requireLiveProject(idParam(req, 'project'));
   return projectCommentRepo.create({ id: newId(), projectId: req.params.id!, authorId: req.ctx.userId, content: body.content, createdAt: nowIso() });
 }, { status: 201 }));
 
 
 router.post('/projects/{id}/credentials/{credId}/reveal', withAuth('projects:credentials', z.unknown(), async (req) => {
-  const p = await requireLiveProject(req.params.id!);
+  const p = await requireLiveProject(idParam(req, 'project'));
   const cred = p.credentials.find((c) => c.id === req.params.credId);
   if (!cred) throw notFound('credential');
   await transact([eventItem({ entityType: 'project', entityId: p.id, actorId: req.ctx.userId, type: 'credential_revealed', meta: { credentialId: cred.id, label: cred.label } })]);
@@ -216,16 +229,26 @@ router.get('/project-tasks', withAuth('projects:read', NoBody, async (req) => {
   return { items: page.items, nextCursor: page.nextCursor ?? null };
 }));
 router.post('/project-tasks', withAuth('projects:write', CreateProjectTaskInput, (req, body) => createTask(body, req.ctx.userId), { status: 201 }));
-router.get('/project-tasks/{id}', withAuth('projects:read', NoBody, (req) => getTask(req.params.id!)));
-router.patch('/project-tasks/{id}', withAuth('projects:write', UpdateProjectTaskInput, async (req, body) => updateTask(await getTask(req.params.id!), body, req.ctx.userId)));
-router.delete('/project-tasks/{id}', withAuth('projects:delete', NoBody, async (req) => { await deleteTask(await getTask(req.params.id!), req.ctx.userId); return { ok: true }; }));
+router.get('/project-tasks/{id}', withAuth('projects:read', NoBody, (req) => getTask(idParam(req, 'task'))));
+router.patch('/project-tasks/{id}', withAuth('projects:write', UpdateProjectTaskInput, async (req, body) => updateTask(await getTask(idParam(req, 'task')), body, req.ctx.userId)));
+router.delete('/project-tasks/{id}', withAuth('projects:delete', NoBody, async (req) => { await deleteTaskTree(await getTask(idParam(req, 'task')), req.ctx.userId); return { ok: true }; }));
 router.post('/project-tasks/{id}/done', withAuth('projects:write', SetTaskDoneInput, async (req, body) => {
-  const t = await getTask(req.params.id!);
+  const t = await getTask(idParam(req, 'task'));
   return t.done ? t : updateTask(t, { done: true, version: body.version }, req.ctx.userId);
 }));
 router.post('/project-tasks/{id}/undone', withAuth('projects:write', SetTaskDoneInput, async (req, body) => {
-  const t = await getTask(req.params.id!);
+  const t = await getTask(idParam(req, 'task'));
   return !t.done ? t : updateTask(t, { done: false, version: body.version }, req.ctx.userId);
+}));
+
+router.get('/project-tasks/{id}/notes', withAuth('projects:read', NoBody, async (req) => listTaskNotes(await getTask(idParam(req, 'task')), pageLimit(req.query, 100), req.query.cursor)));
+router.post('/project-tasks/{id}/notes', withAuth('projects:write', TaskNoteInput, async (req, body) => addTaskNote(await getTask(idParam(req, 'task')), body.content, req.ctx.userId), { status: 201 }));
+// A note can be changed or removed by whoever wrote it, or by someone allowed to delete project records.
+router.patch('/project-tasks/{id}/notes/{noteId}', withAuth('projects:write', TaskNoteInput, async (req, body) =>
+  editTaskNote(await getTask(idParam(req, 'task')), req.params.noteId!, body.content, { userId: req.ctx.userId, moderator: req.can('projects:delete') })));
+router.delete('/project-tasks/{id}/notes/{noteId}', withAuth('projects:write', NoBody, async (req) => {
+  await removeTaskNote(await getTask(idParam(req, 'task')), req.params.noteId!, { userId: req.ctx.userId, moderator: req.can('projects:delete') });
+  return { ok: true };
 }));
 
 export const handler = router.handle;

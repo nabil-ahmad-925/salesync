@@ -2,9 +2,10 @@
 // No token is ever printed or saved.
 //
 //   node connect-mailbox.mjs check
+//   node connect-mailbox.mjs disconnect-calendar "<address>"   (removes a BROKEN calendar connection from the app only)
 //   node connect-mailbox.mjs threads
 //   node connect-mailbox.mjs clean-qa      (deletes the admin's leftover test templates "QA-Tpl-..." and drafts "QA-Draft-...")
-//   node connect-mailbox.mjs url    "<redirectUri>"
+//   node connect-mailbox.mjs url    "<redirectUri>" [mail|calendar]   (default: mail)
 //   node connect-mailbox.mjs finish "<redirectUri>" "<code>" "<state>"
 //   node connect-mailbox.mjs finish "<redirectUri>" "<the whole URL you landed on>"
 import fs from 'node:fs';
@@ -50,6 +51,11 @@ if (cmd === 'check') {
   for (const a of r.json.emailAccounts ?? []) console.log(`mail: ${a.address} (${a.provider}) status=${a.status} shared=${a.isShared} lastSync=${a.lastSyncAt ?? 'never'}${a.statusMessage ? ' message=' + a.statusMessage : ''}`);
   if (!(r.json.emailAccounts ?? []).length) console.log('no mailbox connected yet');
   for (const a of r.json.calendarAccounts ?? []) console.log(`calendar: ${a.address} (${a.provider}) status=${a.status}`);
+} else if (cmd === 'disconnect-calendar' && redirectUri) {
+  // Only calendar connections that are not working are removed, so a healthy one cannot be dropped by a typo.
+  const found = ((await api('GET', '/integrations/accounts')).json.calendarAccounts ?? []).filter((a) => a.address === redirectUri && a.status !== 'connected');
+  if (!found.length) console.log(`no broken calendar connection for ${redirectUri}`);
+  for (const a of found) console.log(`disconnect ${a.address} (status=${a.status}) -> HTTP ${(await api('DELETE', `/integrations/accounts/${a.id}`)).status}`);
 } else if (cmd === 'threads') {
   const acc = (await api('GET', '/integrations/accounts')).json.emailAccounts?.find((a) => a.status === 'connected');
   if (!acc) { console.log('no connected mailbox'); process.exit(0); }
@@ -67,13 +73,14 @@ if (cmd === 'check') {
   for (const t of tpls) console.log(`  template "${t.name}" -> HTTP ${(await api('DELETE', `/email-templates/${t.id}`)).status}`);
   for (const d of drafts) console.log(`  draft "${d.subject}" -> HTTP ${(await api('DELETE', `/inbox/drafts/${d.id}`)).status}`);
 } else if (cmd === 'url' && redirectUri) {
-  const r = await api('POST', '/integrations/google/connect-url', { redirectUri, kinds: ['mail'] });
+  const r = await api('POST', '/integrations/google/connect-url', { redirectUri, kinds: [code === 'calendar' ? 'calendar' : 'mail'] });
   console.log('HTTP', r.status);
   console.log(r.json.url ?? JSON.stringify(r.json));
 } else if (cmd === 'finish' && redirectUri && code && state) {
   const r = await api('POST', '/integrations/google/callback', { code, state, redirectUri });
   console.log('HTTP', r.status);
-  console.log(r.status === 200 ? `connected: ${r.json.email?.address} status=${r.json.email?.status}` : JSON.stringify(r.json));
+  const acct = r.json.email ?? r.json.calendar;
+  console.log(r.status === 200 ? `connected: ${acct?.address} status=${acct?.status} (${r.json.email ? 'mail' : 'calendar'})` : JSON.stringify(r.json));
 } else {
   console.log('Usage:\n  node connect-mailbox.mjs check\n  node connect-mailbox.mjs url "<redirectUri>"\n  node connect-mailbox.mjs finish "<redirectUri>" "<code>" "<state>"');
 }

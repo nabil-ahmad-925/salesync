@@ -2,11 +2,11 @@ import { createRouter, withAuth, NoBody, type Req } from '../../shared/http/rout
 import { activityRepo, calendarAccountRepo, emailAccountRepo, schedulingRepo, userRepo } from '../../shared/db/repos';
 import { transact } from '../../shared/db/tx';
 import { newId, nowIso } from '../../shared/db/util';
-import { badRequest, forbidden, HttpError, notFound } from '../../shared/http/errors';
-import { ConnectUrlInput, ImapConnectInput, OAuthCallbackInput, PublicCalendarAccount, PublicEmailAccount, type CalendarAccount, type EmailAccount } from '../../shared/types/accounts';
-import { CreateSchedulingLinkInput, SchedulingLink } from '../../shared/types/scheduling';
+import { badRequest, forbidden, HttpError, notFound, conflict } from '../../shared/http/errors';
+import { ConnectUrlInput, ImapConnectInput, OAuthCallbackInput, PublicCalendarAccount, PublicEmailAccount, type CalendarAccount, type EmailAccount, StartSyncInput } from '../../shared/types/accounts';
+import { CreateSchedulingLinkInput, SchedulingLink, isTimeZone } from '../../shared/types/scheduling';
 import { buildConnectUrl, exchangeCode, scopesFor, type OAuthProvider } from '../../shared/integrations/oauth';
-import { calendarProviderFor } from '../../shared/integrations';
+import { calendarProviderFor, mailProviderFor } from '../../shared/integrations';
 import { toLocalParts } from '../../shared/domain/calendar-sync';
 import { encryptSecret } from '../../shared/services';
 import type { StoredCredentials } from '../../shared/integrations/types';
@@ -18,11 +18,21 @@ const provider = (req: Req): OAuthProvider => {
   return p;
 };
 const anyOwn = ['calendar:own', 'inbox:own'] as const;
+// An over-long id would exceed the database key limit (a 500); no record can have one.
+const idParam = (req: Req, what: string): string => {
+  const id = req.params.id!;
+  if (id.length > 64) throw notFound(what);
+  return id;
+};
+async function assertSlugFree(slug: string, exceptId?: string): Promise<void> {
+  const all = await schedulingRepo.all('TYPE#SCHEDULING_LINK', { index: 'GSI2' });
+  if (all.some((s) => s.id !== exceptId && s.slug === slug)) throw badRequest('That slug is taken');
+}
 
 router.post('/integrations/{provider}/connect-url', withAuth([...anyOwn], ConnectUrlInput, async (req, body) => {
   const p = provider(req);
   const state = Buffer.from(JSON.stringify({ u: req.ctx.userId, k: body.kinds, n: newId() })).toString('base64url');
-  return { url: await buildConnectUrl(p, body.kinds, body.redirectUri, state) };
+  return { url: await buildConnectUrl(p, body.kinds, body.redirectUri, state, body.loginHint) };
 }));
 
                                                                                                                                           
@@ -30,6 +40,7 @@ router.post('/integrations/{provider}/callback', withAuth([...anyOwn], OAuthCall
   const p = provider(req);
   let state: { u: string; k: ('mail' | 'calendar')[] };
   try { state = JSON.parse(Buffer.from(body.state, 'base64url').toString('utf8')); } catch { throw badRequest('Invalid state'); }
+  if (!state || typeof state.u !== 'string' || !Array.isArray(state.k)) throw badRequest('Invalid state');
   if (state.u !== req.ctx.userId) throw forbidden('This sign-in was started by another user');
   if (body.isShared && !req.can('settings:manage')) throw forbidden('Only admins and managers can connect a shared mailbox');
   const wantMail = state.k.includes('mail'); const wantCal = state.k.includes('calendar');
@@ -43,7 +54,7 @@ router.post('/integrations/{provider}/callback', withAuth([...anyOwn], OAuthCall
     const existing = (await emailAccountRepo.all('TYPE#EMAIL_ACCOUNT', { index: 'GSI2' })).find((a) => a.address === tok.email && a.provider === p);
     const base = { credentialsEnc, scopes: scopesFor(p, ['mail']), status: 'connected' as const, statusMessage: null };
     const acct: EmailAccount = existing ? await emailAccountRepo.update(existing.id, { ...base, ...(existing.ownerId === req.ctx.userId ? { isShared: body.isShared } : {}) })
-      : await emailAccountRepo.create({ id: newId(), ownerId: req.ctx.userId, provider: p, address: tok.email, isShared: body.isShared, ...base, syncCursor: null, lastSyncAt: null, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null });
+      : await emailAccountRepo.create({ id: newId(), ownerId: req.ctx.userId, provider: p, address: tok.email, isShared: body.isShared, ...base, syncCursor: null, lastSyncAt: null, visibility: 'private', setupPending: true, syncSince: null, syncFolders: null, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null });
     out.email = PublicEmailAccount.parse(acct);
   }
   if (wantCal) {
@@ -54,6 +65,20 @@ router.post('/integrations/{provider}/callback', withAuth([...anyOwn], OAuthCall
     out.calendar = PublicCalendarAccount.parse(acct);
   }
   return out;
+}));
+
+// A newly connected mailbox waits here until its owner has chosen what to sync.
+async function ownMailbox(req: Req) {
+  const acct = await emailAccountRepo.require(idParam(req, 'account'), 'account');
+  if (acct.ownerId !== req.ctx.userId) throw forbidden('Only the person who connected this mailbox can set it up');
+  return acct;
+}
+router.get('/integrations/accounts/{id}/folders', withAuth('inbox:own', NoBody, async (req) => ({ items: await (await mailProviderFor(await ownMailbox(req))).listFolders() })));
+router.post('/integrations/accounts/{id}/start-sync', withAuth('inbox:own', StartSyncInput, async (req, body) => {
+  const acct = await ownMailbox(req);
+  if (!acct.setupPending) throw conflict('This mailbox is already syncing');
+  const next = await emailAccountRepo.update(acct.id, { visibility: body.visibility, syncFolders: body.folders, syncSince: new Date(Date.now() - body.pastDays * 86_400_000).toISOString(), setupPending: false });
+  return PublicEmailAccount.parse(next);
 }));
 
 router.post('/integrations/imap', withAuth([...anyOwn], ImapConnectInput, async () => {
@@ -68,7 +93,7 @@ router.get('/integrations/accounts', withAuth([...anyOwn], NoBody, async (req) =
   return { emailAccounts: mail.filter(visible).map((a) => PublicEmailAccount.parse(a)), calendarAccounts: cal.filter(visible).map((a) => PublicCalendarAccount.parse(a)) };
 }));
 router.delete('/integrations/accounts/{id}', withAuth([...anyOwn], NoBody, async (req) => {
-  const id = req.params.id!;
+  const id = idParam(req, 'account');
   const acct = (await emailAccountRepo.get(id)) ?? (await calendarAccountRepo.get(id));
   if (!acct) throw notFound('account');
   if (acct.ownerId !== req.ctx.userId && !req.can('settings:manage')) throw forbidden();
@@ -81,6 +106,8 @@ router.delete('/integrations/accounts/{id}', withAuth([...anyOwn], NoBody, async
 router.get('/calendar/events', withAuth('calendar:own', NoBody, async (req) => {
   const { from, to } = req.query;
   if (!from || !to) throw badRequest('from and to are required (YYYY-MM-DD)');
+  if (!isValidCalendarDate(from) || !isValidCalendarDate(to)) throw badRequest('from and to must be real dates (YYYY-MM-DD)');
+  if (from > to) throw badRequest('from must not be after to');
   return activityRepo.query({ index: 'GSI1', pk: `OWNER#${req.ctx.userId}#ACT`, skBetween: [from, `${to}~`], limit: 100, cursor: req.query.cursor, filter: (a) => !a.calendarEventRemoved });
 }));
 
@@ -88,16 +115,17 @@ router.get('/calendar/events', withAuth('calendar:own', NoBody, async (req) => {
 router.get('/scheduling-links', withAuth('calendar:own', NoBody, async (req) => schedulingRepo.query({ index: 'GSI1', pk: `OWNER#${req.ctx.userId}#SCHED`, limit: 100 })));
 router.post('/scheduling-links', withAuth('calendar:own', CreateSchedulingLinkInput, async (req, b) => {
   const now = nowIso();
-  if ((await schedulingRepo.all('TYPE#SCHEDULING_LINK', { index: 'GSI2' })).some((s) => s.slug === b.slug)) throw badRequest('That slug is taken');
+  await assertSlugFree(b.slug);
   return schedulingRepo.create(SchedulingLink.parse({ bufferMinutes: 0, minNoticeHours: 4, maxDaysAhead: 30, isActive: true, ...b, id: newId(), ownerId: req.ctx.userId, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null }));
 }, { status: 201 }));
 router.patch('/scheduling-links/{id}', withAuth('calendar:own', CreateSchedulingLinkInput.partial(), async (req, b) => {
-  const s = await schedulingRepo.require(req.params.id!, 'scheduling link');
+  const s = await schedulingRepo.require(idParam(req, 'scheduling link'), 'scheduling link');
   if (s.ownerId !== req.ctx.userId) throw forbidden();
+  if (b.slug !== undefined && b.slug !== s.slug) await assertSlugFree(b.slug, s.id);
   return schedulingRepo.update(s.id, b);
 }));
 router.delete('/scheduling-links/{id}', withAuth('calendar:own', NoBody, async (req) => {
-  const s = await schedulingRepo.require(req.params.id!, 'scheduling link');
+  const s = await schedulingRepo.require(idParam(req, 'scheduling link'), 'scheduling link');
   if (s.ownerId !== req.ctx.userId) throw forbidden();
   await transact([schedulingRepo.buildSoftDelete(s)]);
   return { ok: true };
@@ -159,9 +187,10 @@ function shiftDate(date: string, days: number): string {
 }
 
 router.get('/scheduling-links/{id}/slots', withAuth('calendar:own', NoBody, async (req) => {
-  const link = await schedulingRepo.require(req.params.id!, 'scheduling link');
+  const link = await schedulingRepo.require(idParam(req, 'scheduling link'), 'scheduling link');
   if (link.ownerId !== req.ctx.userId) throw forbidden();
   if (!link.isActive) throw badRequest('This scheduling link is not active');
+  if (!isTimeZone(link.timezone)) throw badRequest('This scheduling link has an unknown time zone. Edit it and try again');
   const { date } = req.query;
   if (!date || !isValidCalendarDate(date)) throw badRequest('date is required (YYYY-MM-DD)');
   const dateMs = Date.parse(date + 'T00:00:00Z');

@@ -8,9 +8,13 @@ import * as logs from 'aws-cdk-lib/aws-logs';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
+import * as cr from 'aws-cdk-lib/custom-resources';
 import type { Construct } from 'constructs';
 import type { SalesyncConfig } from '../config/environment';
-import { BACKGROUND, MODULES, MODULE_NAMES, type BackgroundName, type ModuleName } from '../config/modules';
+import {
+  AUTHORIZER_ACCESS, BACKGROUND, BACKGROUND_ACCESS, MODULES, MODULE_NAMES, PLATFORM_SETUP_ACCESS,
+  type Access, type BackgroundName, type FilesPrefix, type ModuleName,
+} from '../config/modules';
 import type { SalesyncTables } from './dynamodb-stack';
 import type { OAuthSecrets } from './secrets-stack';
 
@@ -74,25 +78,29 @@ export class LambdaStack extends cdk.Stack {
     });
 
                                                                     
+    // Gives one Lambda exactly what config/modules.ts lists for it, and nothing else.
+    const S3_ACTIONS = { get: 's3:GetObject', put: 's3:PutObject', delete: 's3:DeleteObject' } as const;
+    const grant = (fn: nodejs.NodejsFunction, access: Access) => {
+      for (const t of access.write ?? []) tables[t].grantReadWriteData(fn);
+      for (const t of access.read ?? []) tables[t].grantReadData(fn);
+      for (const [prefix, ops] of Object.entries(access.files ?? {}) as [FilesPrefix, readonly ('get' | 'put' | 'delete')[]][]) {
+        fn.addToRolePolicy(new iam.PolicyStatement({ actions: ops.map((o) => S3_ACTIONS[o]), resources: [filesBucket.arnForObjects(`${prefix}*`)] }));
+      }
+      if (access.kms === 'decrypt') credentialsKey.grantDecrypt(fn);
+      if (access.kms === 'encrypt-decrypt') credentialsKey.grantEncryptDecrypt(fn);
+      if (access.oauth) { oauthSecrets.google.grantRead(fn); oauthSecrets.microsoft.grantRead(fn); }
+      if (access.sendQueue) this.sendQueue.grantSendMessages(fn);
+      if (access.cognito?.length) fn.addToRolePolicy(new iam.PolicyStatement({ actions: access.cognito.map((a) => `cognito-idp:${a}`), resources: [userPool.userPoolArn] }));
+    };
+
     this.authorizerFunction = make('Authorizer', 'authorizer/index.ts', { memory: 256, timeout: 10 });
-    tables.settings.grantReadData(this.authorizerFunction);
-    tables.users.grantReadData(this.authorizerFunction); // the authorizer looks up the signed-in user here
+    grant(this.authorizerFunction, AUTHORIZER_ACCESS);
 
     const modules = {} as Record<ModuleName, nodejs.NodejsFunction>;
     for (const name of MODULE_NAMES) {
       const fn = make(`Module-${name}`, `${name}/index.ts`);
       modules[name] = fn;
-      const needs: readonly string[] = MODULES[name].needs;
-      for (const table of Object.values(tables)) table.grantReadWriteData(fn);
-      if (needs.includes('stats')) tables.stats.grantReadData(fn);
-      if (needs.includes('files')) filesBucket.grantReadWrite(fn);
-      if (needs.includes('kms')) credentialsKey.grantEncryptDecrypt(fn);
-      if (needs.includes('oauth')) { oauthSecrets.google.grantRead(fn); oauthSecrets.microsoft.grantRead(fn); }
-      if (needs.includes('queue')) this.sendQueue.grantSendMessages(fn);
-      if (needs.includes('cognito')) fn.addToRolePolicy(new iam.PolicyStatement({
-        actions: ['cognito-idp:AdminCreateUser', 'cognito-idp:AdminDeleteUser', 'cognito-idp:AdminDisableUser', 'cognito-idp:AdminEnableUser', 'cognito-idp:AdminGetUser'],
-        resources: [userPool.userPoolArn],
-      }));
+      grant(fn, MODULES[name].access);
     }
     this.moduleFunctions = modules;
 
@@ -109,13 +117,26 @@ export class LambdaStack extends cdk.Stack {
     for (const name of BACKGROUND) {
       const fn = make(`Job-${name}`, entries[name].entry, { timeout: entries[name].timeout, memory: entries[name].memory });
       background[name] = fn;
-      for (const table of Object.values(tables)) table.grantReadWriteData(fn);
-      if (name !== 'aggregator') { filesBucket.grantReadWrite(fn); credentialsKey.grantEncryptDecrypt(fn); oauthSecrets.google.grantRead(fn); oauthSecrets.microsoft.grantRead(fn); }
+      grant(fn, BACKGROUND_ACCESS[name]);
     }
-    tables.stats.grantReadWriteData(background.aggregator);
-    this.sendQueue.grantSendMessages(background.mailSync);                                  
     this.sendQueue.grantConsumeMessages(background.sendMail);
     this.backgroundFunctions = background;
+    // Salesync's own company, set up on every deploy from SALESYNC_PLATFORM_ADMIN_EMAIL (see lambdas/src/shared/domain/platform.ts).
+    // It skips what already exists, so running it each time is harmless and repairs anything missing.
+    const platformAdmin = props.config.platformAdmin;
+    if (platformAdmin) {
+      const setup = make('PlatformSetup', 'platform-setup/index.ts', { timeout: 300 });
+      grant(setup, PLATFORM_SETUP_ACCESS);
+      const provider = new cr.Provider(this, 'PlatformSetupProvider', { onEventHandler: setup });
+      new cdk.CustomResource(this, 'PlatformSetupRun', {
+        serviceToken: provider.serviceToken,
+        properties: {
+          AdminEmail: platformAdmin.email, AdminName: platformAdmin.name ?? '', CompanyName: platformAdmin.companyName ?? '',
+          DeployedAt: new Date().toISOString(), // changes every synth, so CloudFormation runs the setup on every deploy
+        },
+      });
+    }
+
     this.allFunctions = [this.authorizerFunction, ...Object.values(modules), ...Object.values(background)];
   }
 }

@@ -8,12 +8,12 @@ import { runWithTenant } from '../../shared/db/tenant-context';
                                                                                                                      
 export const handler = async (): Promise<{ accounts: number; messages: number; failed: number }> => {
   let messages = 0; let failed = 0;
-  const accounts = (await emailAccountRepo.all('TYPE#EMAIL_ACCOUNT', { index: 'GSI2' })).filter((a) => a.status !== 'disconnected');
+  const accounts = (await emailAccountRepo.all('TYPE#EMAIL_ACCOUNT', { index: 'GSI2' })).filter((a) => a.status !== 'disconnected' && !a.setupPending);
   for (const account of accounts) {
     const tenantId = (account as typeof account & { tenantId: string }).tenantId;
     await runWithTenant(tenantId, async () => { try {
       const provider = await mailProviderFor(account);
-      const { messages: changes, nextCursor } = await provider.listChanges(account.syncCursor);
+      const { messages: changes, nextCursor } = await provider.listChanges(account.syncCursor, account.syncSince || account.syncFolders ? { since: account.syncSince, folders: account.syncFolders } : undefined);
       messages += await ingestMessages(account, changes);
       await emailAccountRepo.update(account.id, { syncCursor: nextCursor || account.syncCursor, lastSyncAt: nowIso(), status: 'connected', statusMessage: null });
     } catch (err) {

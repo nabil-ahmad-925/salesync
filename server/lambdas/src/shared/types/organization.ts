@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Id, IsoTimestamp, Audit, Address, Money, count } from './primitives';
+import { Id, IsoTimestamp, Audit, Address, Money, InputMoney, count } from './primitives';
 
 export const Organization = z.object({
   id: Id,
@@ -29,7 +29,7 @@ export const orgServerOwned = {
   undoneActivities: true, lastActivityAt: true, nextActivityAt: true,
 } as const;
 
-export const CreateOrganizationInput = Organization.omit(orgServerOwned).partial({
+export const CreateOrganizationInput = Organization.omit(orgServerOwned).extend({ name: z.string().trim().min(1).max(200), annualRevenue: InputMoney.nullable() }).partial({
   ownerId: true, followerIds: true, labelIds: true, address: true, website: true, linkedinUrl: true,
   industryId: true, annualRevenue: true, numberOfEmployees: true,
 });

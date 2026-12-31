@@ -30,7 +30,7 @@ afterAll(dropTables);
 
 const makeAccount = (owner: TestUser, isShared = false): Promise<EmailAccount> => runWithTenant(TENANT, () => emailAccountRepo.create({
   id: newId(), ownerId: owner.user.id, provider: 'google', address: `${newId()}@example.com`, isShared,
-  scopes: [], credentialsEnc: 'enc:secret', status: 'connected', statusMessage: null, syncCursor: null, lastSyncAt: null,
+  scopes: [], credentialsEnc: 'enc:secret', status: 'connected', statusMessage: null, syncCursor: null, lastSyncAt: null, visibility: 'shared', setupPending: false, syncSince: null, syncFolders: null,
   createdAt: nowIso(), updatedAt: nowIso(), createdBy: owner.user.id, deletedAt: null,
 }));
 const makeThread = (account: EmailAccount, links: EmailThread['links'] = emptyLinks(), folder: 'inbox' | 'archive' = 'inbox'): Promise<EmailThread> =>

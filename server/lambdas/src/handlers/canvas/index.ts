@@ -9,7 +9,7 @@ import { pageLimit } from '../../shared/http/list';
 import { badRequest, conflict, HttpError, notFound } from '../../shared/http/errors';
 import { COUNTS_VERSION, ensureFolderCounts } from '../../shared/domain/canvas-folder-counts';
 import { cleanupMarkerItem } from '../../shared/domain/canvas-cleanup';
-import { Canvas, CanvasChangesInput, CanvasEdge, CanvasFolder, CanvasNode, CreateCanvasInput, CreateFolderInput, UpdateCanvasInput, UpdateFolderInput } from '../../shared/types/canvas';
+import { Canvas, CanvasChangesInput, CanvasEdge, CanvasFolder, CanvasNode, CanvasNodeFieldsInput, CreateCanvasInput, CreateFolderInput, UpdateCanvasInput, UpdateFolderInput } from '../../shared/types/canvas';
 
 
 
@@ -51,6 +51,14 @@ const router = createRouter();
 
 
 const TX_MAX = 100;
+
+// An absurdly long id would exceed DynamoDB's key limit (a 500); no real record has one.
+const MAX_ID_LENGTH = 64;
+const idParam = (req: { params: Record<string, string | undefined> }, what: string): string => {
+  const id = req.params.id!;
+  if (id.length > MAX_ID_LENGTH) throw notFound(what);
+  return id;
+};
 
 const LIVE_TARGET = 'attribute_exists(pk) AND (attribute_not_exists(deletedAt) OR deletedAt = :null)';
 const liveCheck = (TableName: string, Key: { PK: string; SK: string }): TxItem => ({ ConditionCheck: { TableName, Key, ConditionExpression: LIVE_TARGET, ExpressionAttributeValues: { ':null': null } } });
@@ -99,7 +107,7 @@ router.post('/canvas-folders', withAuth('canvas:write', CreateFolderInput, async
   return folder;
 }, { status: 201 }));
 router.patch('/canvas-folders/{id}', withAuth('canvas:write', UpdateFolderInput, async (req, body) => {
-  const folder = await canvasFolderRepo.require(req.params.id!, 'folder');
+  const folder = await canvasFolderRepo.require(idParam(req, 'folder'), 'folder');
 
   const parentChanged = body.parentId !== undefined && body.parentId !== folder.parentId;
   const chain = new Map<string, string | null>();
@@ -135,7 +143,7 @@ router.patch('/canvas-folders/{id}', withAuth('canvas:write', UpdateFolderInput,
   return next;
 }));
 router.delete('/canvas-folders/{id}', withAuth('canvas:delete', NoBody, async (req) => {
-  const folder = await canvasFolderRepo.require(req.params.id!, 'folder');
+  const folder = await canvasFolderRepo.require(idParam(req, 'folder'), 'folder');
   const kids = (await canvasFolderRepo.all('TYPE#CANVAS_FOLDER', { index: 'GSI2' })).some((f) => f.parentId === folder.id);
   const canvases = await canvasRepo.query({ index: 'GSI4', pk: `CANVAS#FOLDER#${folder.id}`, limit: 1 });
 
@@ -166,6 +174,7 @@ router.get('/canvases', withAuth('canvas:read', NoBody, async (req) => {
   const folderId = req.query.folderId || undefined;
   const tag = req.query.tag;
   const q = req.query.q?.trim();
+  if (folderId && folderId.length > MAX_ID_LENGTH) return { items: [] };
   const filter = (c: Canvas) => c.isArchived === archived && (!folderId || c.folderId === folderId) && (!tag || c.tags.includes(tag));
   const limit = pageLimit(req.query);
   if (q && q.length >= 2) return canvasRepo.query({ index: 'GSI5', pk: searchPk('CANVAS', q), skBegins: searchPrefix(q), limit, cursor: req.query.cursor, filter, forward: true });
@@ -196,9 +205,9 @@ async function loadCanvas(id: string) {
   return { canvas, nodes, edges };
 }
 
-router.get('/canvases/{id}', withAuth('canvas:read', NoBody, (req) => loadCanvas(req.params.id!)));
+router.get('/canvases/{id}', withAuth('canvas:read', NoBody, (req) => loadCanvas(idParam(req, 'canvas'))));
 router.patch('/canvases/{id}', withAuth('canvas:write', UpdateCanvasInput, async (req, body) => {
-  const existing = await canvasRepo.require(req.params.id!, 'canvas');
+  const existing = await canvasRepo.require(idParam(req, 'canvas'), 'canvas');
   const folderId = body.folderId !== undefined ? body.folderId : (body.isArchived === false ? existing.folderId : null);
   if (folderId) await canvasFolderRepo.require(folderId, 'folder');
 
@@ -218,7 +227,7 @@ router.patch('/canvases/{id}', withAuth('canvas:write', UpdateCanvasInput, async
   return next;
 }));
 router.delete('/canvases/{id}', withAuth('canvas:delete', NoBody, async (req) => {
-  const canvas = await canvasRepo.require(req.params.id!, 'canvas');
+  const canvas = await canvasRepo.require(idParam(req, 'canvas'), 'canvas');
   await ensureFolderCounts([canvas.folderId]);
   await transact([
     withCondition(canvasRepo.buildSoftDelete(canvas), `${LIVE.expr} AND folderId = :ofid`, { ...LIVE.values, ':ofid': canvas.folderId }),
@@ -275,7 +284,7 @@ const assertOwnCanvas = (value: { canvasId?: unknown }, canvasId: string, what: 
 };
 
 router.post('/canvases/{id}/changes', withAuth('canvas:write', CanvasChangesInput, async (req, body) => {
-  const { canvas, nodes: existingNodes, edges: existingEdges } = await loadCanvas(req.params.id!);
+  const { canvas, nodes: existingNodes, edges: existingEdges } = await loadCanvas(idParam(req, 'canvas'));
   const nodeById = new Map(existingNodes.map((n) => [n.id, n]));
   const edgeById = new Map(existingEdges.map((e) => [e.id, e]));
   const originalNodes = new Map(nodeById);
@@ -299,6 +308,7 @@ router.post('/canvases/{id}/changes', withAuth('canvas:write', CanvasChangesInpu
   const savedNodes: CanvasNode[] = [];
   for (const u of body.upsertNodes) {
     const cur = nodeById.get(u.id);
+    parseOr400(CanvasNodeFieldsInput, u, `Node ${u.id}`);
     const merged = parseOr400(CanvasNode, { width: 240, height: 120, zIndex: 0, color: null, ...(cur ?? {}), ...u, canvasId: canvas.id, version: (cur?.version ?? -1) + 1 }, `Node ${u.id}`);
     savedNodes.push(merged); nodeById.set(merged.id, merged);
     nodePuts.push(nodeItem(merged, cur ? cur.version : null));

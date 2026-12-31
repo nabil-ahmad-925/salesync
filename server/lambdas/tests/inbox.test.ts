@@ -58,7 +58,7 @@ async function makeUserWithPermissions(name: string, permissions: Permission[]):
 
 const makeAccount = (owner: TestUser, isShared: boolean): Promise<EmailAccount> => runWithTenant(owner.user.tenantId, () => emailAccountRepo.create({
   id: newId(), ownerId: owner.user.id, provider: 'google', address: `${newId()}@example.com`, isShared,
-  scopes: [], credentialsEnc: 'enc:secret', status: 'connected', statusMessage: null, syncCursor: null, lastSyncAt: null,
+  scopes: [], credentialsEnc: 'enc:secret', status: 'connected', statusMessage: null, syncCursor: null, lastSyncAt: null, visibility: 'shared', setupPending: false, syncSince: null, syncFolders: null,
   createdAt: nowIso(), updatedAt: nowIso(), createdBy: owner.user.id, deletedAt: null,
 }));
 

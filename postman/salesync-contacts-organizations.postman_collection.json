@@ -2992,6 +2992,1372 @@
           }
         }
       ]
+    },
+    {
+      "name": "Extra: fixtures",
+      "item": [
+        {
+          "name": "Fixture: organization",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('cxRun', Date.now().toString(36));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  if (j.id) pm.environment.set(\"cxOrg\", j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-CX-Org-{{cxRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Fixture: contact with a role",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  if (j.id) pm.environment.set(\"cxContact\", j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-CX-{{cxRun}}\",\n  \"role\": \"CTO\",\n  \"organizationId\": \"{{cxOrg}}\",\n  \"emails\": [\n    {\n      \"value\": \"qa.cx.{{cxRun}}@example.com\",\n      \"label\": \"work\",\n      \"primary\": true\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Extra: authentication and permissions",
+      "item": [
+        {
+          "name": "GET /contacts without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "GET /organizations without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "GET /search?q=QA without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/search?q=QA",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "GET /contacts/duplicates without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/duplicates",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "GET /contacts/{{cxContact}} without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/{{cxContact}}",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Create contact without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer can list contacts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer can read an organization",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/{{cxOrg}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot create a contact",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"QA-CX-viewer\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot edit a contact",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{cxContact}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lastName\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot delete a contact",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/{{cxContact}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot create an organization",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-CX-viewer\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot delete an organization",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/{{cxOrg}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot convert to lead",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{cxContact}}/convert-to-lead",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot merge contacts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/merge",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"targetId\": \"{{cxContact}}\",\n  \"sourceId\": \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rep cannot delete someone else's contact",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/{{cxContact}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Rep cannot delete someone else's organization",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/{{cxOrg}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Extra: validation edge cases",
+      "item": [
+        {
+          "name": "Contact: firstName over 100",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Contact: 11 emails",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"x\",\n  \"emails\": [\n    {\n      \"value\": \"a0@example.com\",\n      \"label\": \"work\",\n      \"primary\": true\n    },\n    {\n      \"value\": \"a1@example.com\",\n      \"label\": \"work\",\n      \"primary\": false\n    },\n    {\n      \"value\": \"a2@example.com\",\n      \"label\": \"work\",\n      \"primary\": false\n    },\n    {\n      \"value\": \"a3@example.com\",\n      \"label\": \"work\",\n      \"primary\": false\n    },\n    {\n      \"value\": \"a4@example.com\",\n      \"label\": \"work\",\n      \"primary\": false\n    },\n    {\n      \"value\": \"a5@example.com\",\n      \"label\": \"work\",\n      \"primary\": false\n    },\n    {\n      \"value\": \"a6@example.com\",\n      \"label\": \"work\",\n      \"primary\": false\n    },\n    {\n      \"value\": \"a7@example.com\",\n      \"label\": \"work\",\n      \"primary\": false\n    },\n    {\n      \"value\": \"a8@example.com\",\n      \"label\": \"work\",\n      \"primary\": false\n    },\n    {\n      \"value\": \"a9@example.com\",\n      \"label\": \"work\",\n      \"primary\": false\n    },\n    {\n      \"value\": \"a10@example.com\",\n      \"label\": \"work\",\n      \"primary\": false\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Contact: role over 100",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"x\",\n  \"role\": \"rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Organization: name over 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"ooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Organization: fractional employee count",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"x\",\n  \"numberOfEmployees\": 1.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Contact: malformed id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/abc"
+          }
+        },
+        {
+          "name": "Contact: patch empty firstName",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{cxContact}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Convert: negative value",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{cxContact}}/convert-to-lead",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value\": {\n    \"amount\": -1,\n    \"currency\": \"USD\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List: hand-edited cursor is rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts?cursor=%21%21%21"
+          }
+        },
+        {
+          "name": "List: limit=abc falls back",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/contacts?limit=abc"
+          }
+        },
+        {
+          "name": "Global search: no q",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"empty result\", function(){ pm.expect(j.contacts).to.eql([]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/search"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Extra: [GAP] rules fixed locally",
+      "item": [
+        {
+          "name": "Editing last name keeps the role",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"role kept\", function(){ pm.expect(j.role).to.eql('CTO'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{cxContact}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lastName\": \"Lee\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Blank firstName is rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"   \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Blank organization name is rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/organizations",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"   \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Convert: blank title is rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{cxContact}}/convert-to-lead",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"   \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Convert: title over 200 is rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/contacts/{{cxContact}}/convert-to-lead",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Very long global search is not a 500",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/search?q=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+          }
+        },
+        {
+          "name": "Very long email search is not a 500",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/search?q=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz@example.com"
+          }
+        },
+        {
+          "name": "Huge import id is not a 500",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 400/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([400, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/imports/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Extra: cleanup",
+      "item": [
+        {
+          "name": "Cleanup: contact",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/contacts/{{cxContact}}"
+          }
+        },
+        {
+          "name": "Cleanup: organization",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/organizations/{{cxOrg}}"
+          }
+        }
+      ]
     }
   ]
 }

@@ -9,7 +9,7 @@ const BASE = process.env.NEXT_PUBLIC_API_BASE ?? '/api/v1';
 type Query = Record<string, string | number | boolean | undefined | null>;
 
 export async function api<T = unknown>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
-  if (DEV_BYPASS) return devMock(method, path, body) as T;
+  if (DEV_BYPASS) return devMock(method, path, body, query) as T;
   const token = await getAccessToken();
   if (!token) { await login(); throw new ApiError(401, 'unauthorized', 'Signing in…'); }
   const qs = query ? new URLSearchParams(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)])).toString() : '';

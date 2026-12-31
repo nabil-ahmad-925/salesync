@@ -15,7 +15,19 @@
     "insights": "node run-leads-tests.mjs --collection insights",
     "insights:no-gaps": "node run-leads-tests.mjs --collection insights --no-gaps",
     "inbox": "node run-leads-tests.mjs --collection inbox",
-    "inbox:no-gaps": "node run-leads-tests.mjs --collection inbox --no-gaps"
+    "inbox:no-gaps": "node run-leads-tests.mjs --collection inbox --no-gaps",
+    "contacts": "node run-leads-tests.mjs --collection contacts",
+    "contacts:no-gaps": "node run-leads-tests.mjs --collection contacts --no-gaps",
+    "users": "node run-leads-tests.mjs --collection users",
+    "users:no-gaps": "node run-leads-tests.mjs --collection users --no-gaps",
+    "settings": "node run-leads-tests.mjs --collection settings",
+    "settings:no-gaps": "node run-leads-tests.mjs --collection settings --no-gaps",
+    "calendar": "node run-leads-tests.mjs --collection calendar",
+    "calendar:no-gaps": "node run-leads-tests.mjs --collection calendar --no-gaps",
+    "projects": "node run-leads-tests.mjs --collection projects",
+    "projects:no-gaps": "node run-leads-tests.mjs --collection projects --no-gaps",
+    "canvas": "node run-leads-tests.mjs --collection canvas",
+    "canvas:no-gaps": "node run-leads-tests.mjs --collection canvas --no-gaps"
   },
   "dependencies": {
     "amazon-cognito-identity-js": "^6.3.12"

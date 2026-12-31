@@ -196,6 +196,8 @@ function buildExistingThreadPhaseA(account: EmailAccount, thread: EmailThread, m
 
 async function runPhaseB(account: EmailAccount, m: RemoteMessage, plan: PhaseAMarker): Promise<void> {
   const eventType = m.direction === 'inbound' ? 'email_received' : 'email_sent';
+  // Nothing from a private mailbox is written into a record's history, which teammates can read.
+  const hidden = account.visibility === 'private' && !account.isShared;
   const mkEvent = (entityType: string, entityId: string): TxItem => ({
     Put: {
       TableName: tables.events,
@@ -235,9 +237,9 @@ async function runPhaseB(account: EmailAccount, m: RemoteMessage, plan: PhaseAMa
 
   const puts: TxItem[] = [
     ...relPuts(`THREAD#${plan.threadId}`, plan.relationships.filter((p) => !(p.type === 'DEAL' && stale.has(p.id)))),
-    ...plan.links.contactIds.map((id) => mkEvent('contact', id)),
-    ...plan.links.dealIds.filter((id) => !stale.has(id)).map((id) => mkEvent('deal', id)),
-    ...plan.links.leadIds.map((id) => mkEvent('lead', id)),
+    ...(hidden ? [] : plan.links.contactIds).map((id) => mkEvent('contact', id)),
+    ...(hidden ? [] : plan.links.dealIds).filter((id) => !stale.has(id)).map((id) => mkEvent('deal', id)),
+    ...(hidden ? [] : plan.links.leadIds).map((id) => mkEvent('lead', id)),
   ];
   for (let i = 0; i < puts.length; i += TX_CHUNK) await transact(puts.slice(i, i + TX_CHUNK));
 

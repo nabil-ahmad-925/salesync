@@ -20,7 +20,9 @@ export class CognitoStack extends cdk.Stack {
       signInAliases: { email: true },
       autoVerify: { email: true },
       standardAttributes: { email: { required: true, mutable: false }, fullname: { required: false, mutable: true } },
-      passwordPolicy: { minLength: 12, requireLowercase: true, requireUppercase: true, requireDigits: true, requireSymbols: false },
+      // 6 is for the temporary first-sign-in password (shared/domain/temp-password.ts). Cognito has one policy for both kinds,
+      // so the 8-character minimum for a person's own password is checked by the app's screens (client/src/lib/auth.ts).
+      passwordPolicy: { minLength: 6, requireLowercase: true, requireUppercase: true, requireDigits: true, requireSymbols: false },
       mfa: cognito.Mfa.OPTIONAL, mfaSecondFactor: { otp: true, sms: false },
       accountRecovery: cognito.AccountRecovery.EMAIL_ONLY,
       removalPolicy: cdk.RemovalPolicy.RETAIN,

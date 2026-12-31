@@ -1,14 +1,14 @@
 import { z } from 'zod';
-import { Id, IsoTimestamp, IsoDate, Money, Audit, SourceOrigin, count } from './primitives';
+import { Id, IsoTimestamp, IsoDate, Money, InputIsoDate, InputMoney, Audit, SourceOrigin, count } from './primitives';
 
 // Deal values cannot be negative (a refund/discount is not a deal).
-const DealValue = Money.refine((m) => m.amount >= 0, 'Deal value cannot be negative');
+const DealValue = InputMoney.refine((m) => m.amount >= 0, 'Deal value cannot be negative');
 export const DealStatus = z.enum(['open', 'won', 'lost']);
 
 export const Deal = z.object({
   id: Id,
-  title: z.string().trim().min(1).max(200),
-  value: DealValue,
+  title: z.string().min(1).max(200),
+  value: Money,
   pipelineId: Id,
   stageId: Id,
   stageChangedAt: IsoTimestamp,
@@ -45,12 +45,16 @@ const serverOwned = {
   emailMessagesCount: true, version: true,
 } as const;
 
-export const CreateDealInput = Deal.omit(serverOwned).partial({
+// Stricter than the stored record above, so older rows keep loading.
+const inputRules = { title: z.string().trim().min(1).max(200), value: DealValue, expectedCloseDate: InputIsoDate.nullable() };
+export const CreateDealInput = Deal.omit(serverOwned).extend(inputRules).partial({
   value: true, ownerId: true, followerIds: true, labelIds: true, contactId: true, participantIds: true,
   organizationId: true, expectedCloseDate: true, probability: true, sourceOrigin: true, sourceChannelId: true, sourceChannelRef: true,
 });
                                                    
-export const UpdateDealInput = CreateDealInput.omit({ pipelineId: true, stageId: true }).partial().extend({ version: z.number().int().optional() });
+// `probability` is redeclared without its default, so an edit that omits it leaves the stored value alone.
+export const UpdateDealInput = CreateDealInput.omit({ pipelineId: true, stageId: true }).partial()
+  .extend({ probability: z.number().min(0).max(100).nullable().optional(), version: z.number().int().optional() });
 export const MoveDealInput = z.object({ stageId: Id, pipelineId: Id.optional(), version: z.number().int().optional() });
 export const LostDealInput = z.object({ reason: z.string().max(500).optional(), version: z.number().int().optional() });
 export const StatusInput = z.object({ version: z.number().int().optional() });

@@ -1,0 +1,3762 @@
+{
+  "info": {
+    "name": "Salesync - Settings",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Labels, channels, field options, duplicate rules (restored), saved filters, view preferences, users directory."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1 Labels, channels, field options",
+      "item": [
+        {
+          "name": "Me (admin)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('stRun', Date.now().toString(36));",
+                  "['stLabel','stChannel','stOption','stFilter','stPrivate','stRepFilter','g1','g2','g3','g4'].forEach(function(k){pm.environment.unset(k)});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/me"
+          }
+        },
+        {
+          "name": "List labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"items\", function(){ pm.expect(j.items).to.be.an('array'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/labels"
+          }
+        },
+        {
+          "name": "Create in labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  pm.test(\"remember id\", function(){ pm.environment.set('stLabel', j.id); });",
+                  "  pm.test(\"has a color\", function(){ pm.expect(j.color).to.be.a('string'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-L-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Edit in labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"changed\", function(){ pm.expect(j.name).to.include('2-'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels/{{stLabel}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-L2-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Empty edit in labels keeps values",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"kept\", function(){ pm.expect(j.name).to.include('2-'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels/{{stLabel}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "New entry is listed in labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"listed\", function(){ pm.expect(j.items.map(function(i){return i.id})).to.include(pm.environment.get('stLabel')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/labels"
+          }
+        },
+        {
+          "name": "Create in labels: empty body",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Edit unknown id in labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels/01AAAAAAAAAAAAAAAAAAAAAAAA",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete unknown id in labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/labels/01AAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        },
+        {
+          "name": "List channels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"items\", function(){ pm.expect(j.items).to.be.an('array'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/channels"
+          }
+        },
+        {
+          "name": "Create in channels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  pm.test(\"remember id\", function(){ pm.environment.set('stChannel', j.id); });",
+                  "  pm.test(\"has a color\", function(){ pm.expect(j.color).to.be.a('string'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/channels",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"qa_{{stRun}}\",\n  \"name\": \"QA-Ch-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Edit in channels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"changed\", function(){ pm.expect(j.name).to.include('2-'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/channels/{{stChannel}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-Ch2-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Empty edit in channels keeps values",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"kept\", function(){ pm.expect(j.name).to.include('2-'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/channels/{{stChannel}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "New entry is listed in channels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"listed\", function(){ pm.expect(j.items.map(function(i){return i.id})).to.include(pm.environment.get('stChannel')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/channels"
+          }
+        },
+        {
+          "name": "Create in channels: empty body",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/channels",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Edit unknown id in channels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/channels/01AAAAAAAAAAAAAAAAAAAAAAAA",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete unknown id in channels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/channels/01AAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        },
+        {
+          "name": "List field-options",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"items\", function(){ pm.expect(j.items).to.be.an('array'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/field-options"
+          }
+        },
+        {
+          "name": "Create in field-options",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  pm.test(\"remember id\", function(){ pm.environment.set('stOption', j.id); });",
+                  "  pm.test(\"has a color\", function(){ pm.expect(j.color).to.be.a('string'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/field-options",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fieldKey\": \"contact.status\",\n  \"label\": \"QA-O-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Edit in field-options",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"changed\", function(){ pm.expect(j.label).to.include('2-'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/field-options/{{stOption}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"label\": \"QA-O2-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Empty edit in field-options keeps values",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"kept\", function(){ pm.expect(j.label).to.include('2-'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/field-options/{{stOption}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "New entry is listed in field-options",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"listed\", function(){ pm.expect(j.items.map(function(i){return i.id})).to.include(pm.environment.get('stOption')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/field-options"
+          }
+        },
+        {
+          "name": "Create in field-options: empty body",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/field-options",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Edit unknown id in field-options",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/field-options/01AAAAAAAAAAAAAAAAAAAAAAAA",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete unknown id in field-options",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/field-options/01AAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        },
+        {
+          "name": "Channel: duplicate key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 409\", function(){}); } else {",
+                  "  pm.test(\"Status is 409\", function(){ pm.expect(pm.response.code).to.be.oneOf([409]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/channels",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"qa_{{stRun}}\",\n  \"name\": \"dup\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Channel: bad key format",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/channels",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"Bad Key!\",\n  \"name\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Channel: negative order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/channels",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"qa_neg\",\n  \"name\": \"x\",\n  \"order\": -1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Field option: unknown field",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/field-options",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fieldKey\": \"lead.nope\",\n  \"label\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Label: name over 40",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Label: unknown entity type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"x\",\n  \"entityTypes\": [\n    \"deals\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 Duplicate rules",
+      "item": [
+        {
+          "name": "Duplicate fields (contact)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"items\", function(){ pm.expect(j.items.length).to.be.above(0); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/duplicate-rules/fields?entityType=contact"
+          }
+        },
+        {
+          "name": "Duplicate fields: bad entityType",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/duplicate-rules/fields?entityType=lead"
+          }
+        },
+        {
+          "name": "Get duplicate rules",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"remember original\", function(){ pm.environment.set('stRules', JSON.stringify({skipEmptyFields: j.skipEmptyFields, rules: j.rules})); if (j.rules.length) pm.environment.set('stHasRules','1'); else pm.environment.unset('stHasRules'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/duplicate-rules?entityType=contact"
+          }
+        },
+        {
+          "name": "Save duplicate rules",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"stHasRules\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"saved\", function(){ pm.expect(j.rules[0].id).to.eql('qa'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/duplicate-rules?entityType=contact",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"skipEmptyFields\": true,\n  \"rules\": [\n    {\n      \"id\": \"qa\",\n      \"conditions\": [\n        {\n          \"field\": \"email\"\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Restore duplicate rules",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"stHasRules\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/duplicate-rules?entityType=contact",
+            "body": {
+              "mode": "raw",
+              "raw": "{{stRules}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rules: empty list",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/duplicate-rules?entityType=contact",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"skipEmptyFields\": true,\n  \"rules\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rules: unknown field",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/duplicate-rules?entityType=contact",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"skipEmptyFields\": true,\n  \"rules\": [\n    {\n      \"id\": \"a\",\n      \"conditions\": [\n        {\n          \"field\": \"nope\"\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rules: same field twice",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/duplicate-rules?entityType=contact",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"skipEmptyFields\": true,\n  \"rules\": [\n    {\n      \"id\": \"a\",\n      \"conditions\": [\n        {\n          \"field\": \"email\"\n        },\n        {\n          \"field\": \"email\"\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rules: repeated rule id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/duplicate-rules?entityType=contact",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"skipEmptyFields\": true,\n  \"rules\": [\n    {\n      \"id\": \"a\",\n      \"conditions\": [\n        {\n          \"field\": \"email\"\n        }\n      ]\n    },\n    {\n      \"id\": \"a\",\n      \"conditions\": [\n        {\n          \"field\": \"email\"\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rules: missing entityType",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/duplicate-rules"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 Saved filters",
+      "item": [
+        {
+          "name": "Create shared filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  pm.test(\"remember id\", function(){ pm.environment.set('stFilter', j.id); });",
+                  "  pm.test(\"defaults\", function(){ pm.expect(j.match).to.eql('all'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/saved-filters",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-F-{{stRun}}\",\n  \"entityType\": \"lead\",\n  \"isShared\": true,\n  \"conditions\": [\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create private filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  pm.test(\"remember id\", function(){ pm.environment.set('stPrivate', j.id); });",
+                  "  pm.test(\"private\", function(){ pm.expect(j.isShared).to.eql(false); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/saved-filters",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-P-{{stRun}}\",\n  \"entityType\": \"lead\",\n  \"conditions\": [\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rep sees shared, not private",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"visibility\", function(){ pm.expect(j.items.map(function(i){return i.id})).to.include(pm.environment.get('stFilter')); pm.expect(j.items.map(function(i){return i.id})).to.not.include(pm.environment.get('stPrivate')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/saved-filters?entityType=lead",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Rep cannot edit admin's filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/saved-filters/{{stFilter}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"hacked\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rep cannot delete admin's filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/saved-filters/{{stFilter}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Rep creates own filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  pm.test(\"remember id\", function(){ pm.environment.set('stRepFilter', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/saved-filters",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-R-{{stRun}}\",\n  \"entityType\": \"lead\",\n  \"conditions\": [\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rep deletes own filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"stRepFilter\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/saved-filters/{{stRepFilter}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Rename filter keeps conditions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"kept\", function(){ pm.expect(j.conditions.length).to.eql(1); pm.expect(j.isShared).to.eql(true); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/saved-filters/{{stFilter}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-F2-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Filter applies to lead list",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/leads?savedFilterId={{stFilter}}"
+          }
+        },
+        {
+          "name": "Unknown filter on lead list",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/leads?savedFilterId=01AAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        },
+        {
+          "name": "Filter: bad operator",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/saved-filters",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"x\",\n  \"entityType\": \"lead\",\n  \"conditions\": [\n    {\n      \"field\": \"title\",\n      \"operator\": \"like\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Filter: 21 conditions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/saved-filters",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"x\",\n  \"entityType\": \"lead\",\n  \"conditions\": [\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    },\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"x\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Filter: bad entity type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/saved-filters",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"x\",\n  \"entityType\": \"note\",\n  \"conditions\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 View preferences and directory",
+      "item": [
+        {
+          "name": "Unsaved view preference has defaults",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"defaults\", function(){ pm.expect(j.columns).to.eql([]); pm.expect(j.sortBy).to.eql(null); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/view-preferences/qa.{{stRun}}"
+          }
+        },
+        {
+          "name": "Save view preference",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/view-preferences/qa.{{stRun}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sortBy\": \"title\",\n  \"sortDirection\": \"asc\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Second save keeps earlier fields",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"merged\", function(){ pm.expect(j.sortBy).to.eql('title'); pm.expect(j.dealCardFields).to.eql(['value']); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/view-preferences/qa.{{stRun}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dealCardFields\": [\n    \"value\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Another user does not see it",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"own defaults\", function(){ pm.expect(j.sortBy).to.eql(null); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/view-preferences/qa.{{stRun}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Bad sort direction",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/view-preferences/qa.{{stRun}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sortDirection\": \"up\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Bad view key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/view-preferences/bad%20key",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Users directory",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"only safe fields\", function(){ pm.expect(Object.keys(j.items[0]).sort()).to.not.include('roleId'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/users-directory"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5 Authentication and permissions",
+      "item": [
+        {
+          "name": "GET /labels without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/labels",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "GET /channels without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/channels",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "GET /field-options without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/field-options",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "GET /duplicate-rules?entityType=contact without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/duplicate-rules?entityType=contact",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "GET /saved-filters without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/saved-filters",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "GET /users-directory without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/users-directory",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "POST /labels without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer can read labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/labels",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot create in labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-L-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot edit in labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels/{{stLabel}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-L2-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot delete in labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/labels/{{stLabel}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot create in channels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/channels",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"qa_{{stRun}}\",\n  \"name\": \"QA-Ch-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot edit in channels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/channels/{{stChannel}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-Ch2-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot delete in channels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/channels/{{stChannel}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot create in field-options",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/field-options",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fieldKey\": \"contact.status\",\n  \"label\": \"QA-O-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot edit in field-options",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/field-options/{{stOption}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"label\": \"QA-O2-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot delete in field-options",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/field-options/{{stOption}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot save duplicate rules",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/duplicate-rules?entityType=contact",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"skipEmptyFields\": true,\n  \"rules\": [\n    {\n      \"id\": \"a\",\n      \"conditions\": [\n        {\n          \"field\": \"email\"\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rep can read labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/labels",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Rep cannot create in labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-L-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rep cannot edit in labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels/{{stLabel}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-L2-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rep cannot delete in labels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/labels/{{stLabel}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Rep cannot create in channels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/channels",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"qa_{{stRun}}\",\n  \"name\": \"QA-Ch-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rep cannot edit in channels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/channels/{{stChannel}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-Ch2-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rep cannot delete in channels",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/channels/{{stChannel}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Rep cannot create in field-options",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/field-options",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fieldKey\": \"contact.status\",\n  \"label\": \"QA-O-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rep cannot edit in field-options",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/field-options/{{stOption}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"label\": \"QA-O2-{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rep cannot delete in field-options",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/field-options/{{stOption}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Rep cannot save duplicate rules",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/duplicate-rules?entityType=contact",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"skipEmptyFields\": true,\n  \"rules\": [\n    {\n      \"id\": \"a\",\n      \"conditions\": [\n        {\n          \"field\": \"email\"\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6 [GAP] rules fixed locally",
+      "item": [
+        {
+          "name": "Second channel for key test",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  if (j.id) pm.environment.set('g1', j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/channels",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"qb_{{stRun}}\",\n  \"name\": \"QA-Ch-b\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Editing a channel to a taken key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 409\", function(){}); } else {",
+                  "  pm.test(\"Status is 409\", function(){ pm.expect(pm.response.code).to.be.oneOf([409]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/channels/{{g1}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"qa_{{stRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Blank label name",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  if (j.id) pm.environment.set('g2', j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"   \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Oversized color",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  if (j.id) pm.environment.set('g3', j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-c\",\n  \"color\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Oversized condition value",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  if (j.id) pm.environment.set('g4', j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/saved-filters",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-v\",\n  \"entityType\": \"lead\",\n  \"conditions\": [\n    {\n      \"field\": \"title\",\n      \"operator\": \"eq\",\n      \"value\": \"vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Huge label id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Huge saved filter id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/saved-filters/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+          }
+        },
+        {
+          "name": "Huge savedFilterId on a list",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/leads?savedFilterId=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+          }
+        },
+        {
+          "name": "Huge view key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/view-preferences/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+          }
+        }
+      ]
+    },
+    {
+      "name": "7 Cleanup",
+      "item": [
+        {
+          "name": "Delete stLabel",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/labels/{{stLabel}}"
+          }
+        },
+        {
+          "name": "Delete stChannel",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/channels/{{stChannel}}"
+          }
+        },
+        {
+          "name": "Delete stOption",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/field-options/{{stOption}}"
+          }
+        },
+        {
+          "name": "Delete shared filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/saved-filters/{{stFilter}}"
+          }
+        },
+        {
+          "name": "Delete private filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/saved-filters/{{stPrivate}}"
+          }
+        },
+        {
+          "name": "Deleted label cannot be edited",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/labels/{{stLabel}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Cleanup gap g1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"g1\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/channels/{{g1}}"
+          }
+        },
+        {
+          "name": "Cleanup gap g2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"g2\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/labels/{{g2}}"
+          }
+        },
+        {
+          "name": "Cleanup gap g3",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"g3\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/labels/{{g3}}"
+          }
+        },
+        {
+          "name": "Cleanup gap g4",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"g4\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/saved-filters/{{g4}}"
+          }
+        }
+      ]
+    }
+  ]
+}

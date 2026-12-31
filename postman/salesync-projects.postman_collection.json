@@ -1,0 +1,3143 @@
+{
+  "info": {
+    "name": "Salesync - Projects",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Project board columns, projects, tasks, comments and stored credentials. Creates its own data and deletes it."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1 Columns",
+      "item": [
+        {
+          "name": "Me (admin)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('prRun', Date.now().toString(36));",
+                  "['prColA','prColB','prP1','prP2','prTask','prTask2','prCred','g1','g2','g3','g4','g5','g6','g7','gCol1','gCol2'].forEach(function(k){pm.environment.unset(k)});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"remember prMe\", function(){ if (j.user.id) pm.environment.set('prMe', j.user.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/me"
+          }
+        },
+        {
+          "name": "Create column A",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  pm.test(\"default colour\", function(){ pm.expect(j.color).to.eql('#64748b'); });",
+                  "  if (j.id) pm.environment.set(\"prColA\", j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-columns",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-ColA-{{prRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create column B before A",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  if (j.id) pm.environment.set(\"prColB\", j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-columns",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-ColB-{{prRun}}\",\n  \"color\": \"#0f766e\",\n  \"beforeId\": \"{{prColA}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rename column",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"renamed, colour kept\", function(){ pm.expect(j.name).to.include('QA-ColA2'); pm.expect(j.color).to.eql('#64748b'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-columns/{{prColA}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-ColA2-{{prRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 Projects and board",
+      "item": [
+        {
+          "name": "Create project",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  pm.test(\"secret never returned\", function(){ pm.expect(JSON.stringify(j)).to.not.include('qa-secret-value'); pm.expect(JSON.stringify(j)).to.not.include('secretCipher'); });",
+                  "  pm.test(\"remember prCred\", function(){ if (j.credentials && j.credentials[0].id) pm.environment.set('prCred', j.credentials && j.credentials[0].id); });",
+                  "  pm.test(\"progress starts at 0\", function(){ pm.expect(j.progress.percent).to.eql(0); });",
+                  "  if (j.id) pm.environment.set(\"prP1\", j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-Proj-{{prRun}}\",\n  \"columnId\": \"{{prColA}}\",\n  \"summary\": \"QA summary\",\n  \"tags\": [\n    \"qa\"\n  ],\n  \"liveUrl\": \"https://example.com\",\n  \"startDate\": \"2031-01-01\",\n  \"endDate\": \"2031-02-01\",\n  \"memberIds\": [\n    \"{{prMe}}\"\n  ],\n  \"checklist\": [\n    {\n      \"text\": \"step one\",\n      \"done\": false\n    }\n  ],\n  \"credentials\": [\n    {\n      \"label\": \"QA login\",\n      \"username\": \"qa\",\n      \"secret\": \"qa-secret-value\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create second project",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  if (j.id) pm.environment.set(\"prP2\", j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-Other-{{prRun}}\",\n  \"columnId\": \"{{prColA}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get project",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"phase is column A\", function(){ pm.expect(j.phase.id).to.eql(pm.environment.get('prColA')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{prP1}}"
+          }
+        },
+        {
+          "name": "Edit summary keeps the rest",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"kept\", function(){ pm.expect(j.tags).to.eql(['qa']); pm.expect(j.startDate).to.eql('2031-01-01'); pm.expect(j.credentials).to.have.length(1); pm.expect(j.memberIds).to.have.length(1); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects/{{prP1}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"summary\": \"changed\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Edit with stale version",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 409\", function(){}); } else {",
+                  "  pm.test(\"Status is 409\", function(){ pm.expect(pm.response.code).to.be.oneOf([409]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects/{{prP1}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"summary\": \"stale\",\n  \"version\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List projects",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"newest listed\", function(){ pm.expect(j.items.map(function(p){return p.id})).to.include(pm.environment.get('prP1')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects?limit=100"
+          }
+        },
+        {
+          "name": "Search by title",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"only the match\", function(){ pm.expect(j.items.map(function(p){return p.id})).to.eql([pm.environment.get('prP1')]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects?q=qa-proj-{{prRun}}"
+          }
+        },
+        {
+          "name": "Filter by column and tag",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"filtered\", function(){ pm.expect(j.items.map(function(p){return p.id})).to.eql([pm.environment.get('prP1')]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects?columnId={{prColA}}&tag=qa"
+          }
+        },
+        {
+          "name": "Board for one column",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"two cards\", function(){ pm.expect(j.columns).to.have.length(1); pm.expect(j.columns[0].cards).to.have.length(2); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/project-board?columnId={{prColA}}"
+          }
+        },
+        {
+          "name": "Column cards, page of 1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"has next page\", function(){ pm.expect(j.items).to.have.length(1); pm.expect(j.nextCursor).to.be.a('string'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/project-columns/{{prColA}}/projects?limit=1"
+          }
+        },
+        {
+          "name": "Reorder: second before first",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects/{{prP2}}/move",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"columnId\": \"{{prColA}}\",\n  \"beforeId\": \"{{prP1}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Order changed",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"second is first\", function(){ pm.expect(j.items[0].id).to.eql(pm.environment.get('prP2')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/project-columns/{{prColA}}/projects"
+          }
+        },
+        {
+          "name": "Move to column B",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"moved\", function(){ pm.expect(j.columnId).to.eql(pm.environment.get('prColB')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects/{{prP2}}/move",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"columnId\": \"{{prColB}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete a column that has cards",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 409\", function(){}); } else {",
+                  "  pm.test(\"Status is 409\", function(){ pm.expect(pm.response.code).to.be.oneOf([409]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/project-columns/{{prColB}}"
+          }
+        },
+        {
+          "name": "Reveal credential (admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"secret round-trips\", function(){ pm.expect(j.secret).to.eql('qa-secret-value'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects/{{prP1}}/credentials/{{prCred}}/reveal",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Add comment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects/{{prP1}}/comments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"QA comment\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List comments",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"listed\", function(){ pm.expect(j.items).to.have.length(1); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{prP1}}/comments"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 Tasks and progress",
+      "item": [
+        {
+          "name": "Create task",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  if (j.id) pm.environment.set(\"prTask\", j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-tasks",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{prP1}}\",\n  \"subject\": \"QA-task\",\n  \"phaseId\": \"{{prColA}}\",\n  \"assigneeIds\": [\n    \"{{prMe}}\"\n  ],\n  \"priority\": \"high\",\n  \"startDate\": \"2031-01-02\",\n  \"dueDate\": \"2031-01-05\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create second task",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  if (j.id) pm.environment.set(\"prTask2\", j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-tasks",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{prP1}}\",\n  \"subject\": \"QA-task-2\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get task",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/project-tasks/{{prTask}}"
+          }
+        },
+        {
+          "name": "My tasks on this project",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"one task\", function(){ pm.expect(j.items.map(function(t){return t.id})).to.eql([pm.environment.get('prTask')]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/project-tasks?projectId={{prP1}}&assigneeId=me&priority=high"
+          }
+        },
+        {
+          "name": "Edit subject keeps the rest",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"kept\", function(){ pm.expect(j.priority).to.eql('high'); pm.expect(j.dueDate).to.eql('2031-01-05'); pm.expect(j.assigneeIds).to.have.length(1); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-tasks/{{prTask}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"QA-task-edited\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Edit with stale version",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 409\", function(){}); } else {",
+                  "  pm.test(\"Status is 409\", function(){ pm.expect(pm.response.code).to.be.oneOf([409]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-tasks/{{prTask}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subject\": \"stale\",\n  \"version\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Mark done",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"done\", function(){ pm.expect(j.done).to.eql(true); pm.expect(j.doneAt).to.be.a('string'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-tasks/{{prTask}}/done",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Progress is 50%",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"1 of 2\", function(){ pm.expect(j.progress.done).to.eql(1); pm.expect(j.progress.total).to.eql(2); pm.expect(j.progress.percent).to.eql(50); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{prP1}}"
+          }
+        },
+        {
+          "name": "Mark undone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"open again\", function(){ pm.expect(j.done).to.eql(false); pm.expect(j.doneAt).to.eql(null); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-tasks/{{prTask}}/undone",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete second task",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/project-tasks/{{prTask2}}"
+          }
+        },
+        {
+          "name": "Deleted task is gone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/project-tasks/{{prTask2}}"
+          }
+        },
+        {
+          "name": "Counter went down",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"total 1\", function(){ pm.expect(j.progress.total).to.eql(1); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{prP1}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 Archive",
+      "item": [
+        {
+          "name": "Archive",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"archived\", function(){ pm.expect(j.isArchived).to.eql(true); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects/{{prP1}}/archive",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Not in active list",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"absent\", function(){ pm.expect(j.items.map(function(p){return p.id})).to.not.include(pm.environment.get('prP1')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects?columnId={{prColA}}"
+          }
+        },
+        {
+          "name": "In archive list",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"present\", function(){ pm.expect(j.items.map(function(p){return p.id})).to.include(pm.environment.get('prP1')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects/archived?limit=100"
+          }
+        },
+        {
+          "name": "Archived: task is locked",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 409\", function(){}); } else {",
+                  "  pm.test(\"Status is 409\", function(){ pm.expect(pm.response.code).to.be.oneOf([409]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/project-tasks/{{prTask}}"
+          }
+        },
+        {
+          "name": "Archived: cannot add task",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 409\", function(){}); } else {",
+                  "  pm.test(\"Status is 409\", function(){ pm.expect(pm.response.code).to.be.oneOf([409]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-tasks",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{prP1}}\",\n  \"subject\": \"no\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Archived: cannot move",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 409\", function(){}); } else {",
+                  "  pm.test(\"Status is 409\", function(){ pm.expect(pm.response.code).to.be.oneOf([409]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects/{{prP1}}/move",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"columnId\": \"{{prColB}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Unarchive",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"back\", function(){ pm.expect(j.isArchived).to.eql(false); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects/{{prP1}}/unarchive",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5 Validation",
+      "item": [
+        {
+          "name": "Create: empty body",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create: empty title",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"\",\n  \"columnId\": \"{{prColA}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create: title too long",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\",\n  \"columnId\": \"{{prColA}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create: unknown column",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-bad-{{prRun}}\",\n  \"columnId\": \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create: start after end",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-bad-{{prRun}}\",\n  \"columnId\": \"{{prColA}}\",\n  \"startDate\": \"2031-02-01\",\n  \"endDate\": \"2031-01-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create: impossible date",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-bad-{{prRun}}\",\n  \"columnId\": \"{{prColA}}\",\n  \"startDate\": \"2031-02-30\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create: not a URL link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-bad-{{prRun}}\",\n  \"columnId\": \"{{prColA}}\",\n  \"links\": [\n    {\n      \"label\": \"x\",\n      \"url\": \"nope\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create: unknown deal",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-bad-{{prRun}}\",\n  \"columnId\": \"{{prColA}}\",\n  \"linkedDealIds\": [\n    \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create: credential without secret",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-bad-{{prRun}}\",\n  \"columnId\": \"{{prColA}}\",\n  \"credentials\": [\n    {\n      \"label\": \"x\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Task: blank subject",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-tasks",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{prP1}}\",\n  \"subject\": \"   \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Task: unknown project",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-tasks",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"01AAAAAAAAAAAAAAAAAAAAAAAA\",\n  \"subject\": \"bad\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Task: unknown phase",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-tasks",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{prP1}}\",\n  \"subject\": \"bad\",\n  \"phaseId\": \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Task: unknown assignee",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-tasks",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{prP1}}\",\n  \"subject\": \"bad\",\n  \"assigneeIds\": [\n    \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Task: due before start",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-tasks",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{prP1}}\",\n  \"subject\": \"bad\",\n  \"startDate\": \"2031-02-01\",\n  \"dueDate\": \"2031-01-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Task: bad priority",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-tasks",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{prP1}}\",\n  \"subject\": \"bad\",\n  \"priority\": \"urgent\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Tasks: due window backwards",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/project-tasks?dueFrom=2031-02-01&dueTo=2031-01-01"
+          }
+        },
+        {
+          "name": "Tasks: bad status filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/project-tasks?status=maybe"
+          }
+        },
+        {
+          "name": "Get unknown project",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects/01AAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        },
+        {
+          "name": "Get unknown task",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/project-tasks/01AAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        },
+        {
+          "name": "Unknown column cards",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/project-columns/01AAAAAAAAAAAAAAAAAAAAAAAA/projects"
+          }
+        },
+        {
+          "name": "Reveal unknown credential",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects/{{prP1}}/credentials/01AAAAAAAAAAAAAAAAAAAAAAAA/reveal",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Move before itself",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects/{{prP1}}/move",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"columnId\": \"{{prColA}}\",\n  \"beforeId\": \"{{prP1}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6 Authentication and permissions",
+      "item": [
+        {
+          "name": "No token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Viewer reads",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"no cipher\", function(){ pm.expect(JSON.stringify(j)).to.not.include('secretCipher'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{prP1}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-bad-{{prRun}}\",\n  \"columnId\": \"{{prColA}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot add column",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-columns",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot add task",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-tasks",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectId\": \"{{prP1}}\",\n  \"subject\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot comment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects/{{prP1}}/comments",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot delete",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{prP1}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot reveal secrets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects/{{prP1}}/credentials/{{prCred}}/reveal",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "7 [GAP] rules fixed locally",
+      "item": [
+        {
+          "name": "Blank column name",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  pm.test(\"remember gCol1\", function(){ if (j.id) pm.environment.set('gCol1', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-columns",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"   \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Column colour too long",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  pm.test(\"remember gCol2\", function(){ if (j.id) pm.environment.set('gCol2', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/project-columns",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-gap-{{prRun}}\",\n  \"color\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Blank project title",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  pm.test(\"remember g1\", function(){ if (j.id) pm.environment.set('g1', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"   \",\n  \"columnId\": \"{{prColA}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "javascript: live URL",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  pm.test(\"remember g2\", function(){ if (j.id) pm.environment.set('g2', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-bad-{{prRun}}\",\n  \"columnId\": \"{{prColA}}\",\n  \"liveUrl\": \"javascript:alert(1)\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "javascript: in links",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  pm.test(\"remember g3\", function(){ if (j.id) pm.environment.set('g3', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-bad-{{prRun}}\",\n  \"columnId\": \"{{prColA}}\",\n  \"links\": [\n    {\n      \"label\": \"x\",\n      \"url\": \"javascript:alert(1)\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Too many tech stack entries",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  pm.test(\"remember g4\", function(){ if (j.id) pm.environment.set('g4', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-bad-{{prRun}}\",\n  \"columnId\": \"{{prColA}}\",\n  \"techStack\": [\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Secret too long for encryption",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  pm.test(\"remember g5\", function(){ if (j.id) pm.environment.set('g5', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-bad-{{prRun}}\",\n  \"columnId\": \"{{prColA}}\",\n  \"credentials\": [\n    {\n      \"label\": \"x\",\n      \"secret\": \"ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Unknown member",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "  pm.test(\"remember g6\", function(){ if (j.id) pm.environment.set('g6', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-bad-{{prRun}}\",\n  \"columnId\": \"{{prColA}}\",\n  \"memberIds\": [\n    \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Blank comment",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects/{{prP1}}/comments",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"   \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Huge project id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+          }
+        },
+        {
+          "name": "Huge column id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/project-columns/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz/projects"
+          }
+        },
+        {
+          "name": "Huge task id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/project-tasks/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+          }
+        },
+        {
+          "name": "Huge column filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects?columnId=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+          }
+        }
+      ]
+    },
+    {
+      "name": "8 Cleanup",
+      "item": [
+        {
+          "name": "Delete gap project g1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"g1\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{g1}}"
+          }
+        },
+        {
+          "name": "Delete gap project g2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"g2\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{g2}}"
+          }
+        },
+        {
+          "name": "Delete gap project g3",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"g3\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{g3}}"
+          }
+        },
+        {
+          "name": "Delete gap project g4",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"g4\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{g4}}"
+          }
+        },
+        {
+          "name": "Delete gap project g5",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"g5\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{g5}}"
+          }
+        },
+        {
+          "name": "Delete gap project g6",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"g6\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{g6}}"
+          }
+        },
+        {
+          "name": "Delete project",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{prP1}}"
+          }
+        },
+        {
+          "name": "Deleted project is gone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{prP1}}"
+          }
+        },
+        {
+          "name": "Its task is gone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/project-tasks/{{prTask}}"
+          }
+        },
+        {
+          "name": "Delete second project",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{prP2}}"
+          }
+        },
+        {
+          "name": "Delete gap column gCol1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"gCol1\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/project-columns/{{gCol1}}"
+          }
+        },
+        {
+          "name": "Delete gap column gCol2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"gCol2\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/project-columns/{{gCol2}}"
+          }
+        },
+        {
+          "name": "Delete column A",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/project-columns/{{prColA}}"
+          }
+        },
+        {
+          "name": "Delete column B",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/project-columns/{{prColB}}"
+          }
+        }
+      ]
+    }
+  ]
+}

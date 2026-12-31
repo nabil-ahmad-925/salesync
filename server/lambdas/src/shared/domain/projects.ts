@@ -1,4 +1,4 @@
-import { projectRepo, projectColumnPk, boardColumnRepo, dealRepo } from '../db/repos';
+import { projectRepo, projectColumnPk, boardColumnRepo, dealRepo, userRepo } from '../db/repos';
 import { rankBetween } from '../db/rank';
 import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
 import { badRequest, conflict, notFound } from '../http/errors';
@@ -45,6 +45,11 @@ export async function assertDealsExist(ids: string[] | undefined): Promise<void>
   if (!ids?.length) return;
   const unique = [...new Set(ids)];
   if ((await dealRepo.getMany(unique)).length !== unique.length) throw notFound('linked deal');
+}
+export async function assertMembersExist(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const unique = [...new Set(ids)];
+  if ((await userRepo.getMany(unique)).length !== unique.length) throw notFound('member');
 }
 export function assertDateRange(startDate: string | null | undefined, endDate: string | null | undefined): void {
   if (startDate && endDate && startDate > endDate) throw badRequest('startDate must not be after endDate');

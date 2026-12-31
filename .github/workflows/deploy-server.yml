@@ -33,4 +33,7 @@ jobs:
           SALESYNC_HOSTED_ZONE_ID: ${{ vars.SALESYNC_HOSTED_ZONE_ID }}
           SALESYNC_HOSTED_ZONE_NAME: ${{ vars.SALESYNC_HOSTED_ZONE_NAME }}
           SALESYNC_ALARM_EMAIL: ${{ vars.SALESYNC_ALARM_EMAIL }}
+          SALESYNC_PLATFORM_ADMIN_EMAIL: ${{ vars.SALESYNC_PLATFORM_ADMIN_EMAIL }}   # sets up Salesync's own company on every deploy
+          SALESYNC_PLATFORM_ADMIN_NAME: ${{ vars.SALESYNC_PLATFORM_ADMIN_NAME }}
+          SALESYNC_COMPANY_NAME: ${{ vars.SALESYNC_COMPANY_NAME }}
         run: npx cdk deploy --all --require-approval never

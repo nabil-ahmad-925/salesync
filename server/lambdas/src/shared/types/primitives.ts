@@ -5,6 +5,10 @@ export const CognitoSub = z.guid();
 // Records we create use 26-character ULIDs; fields that point to a user (createdBy, ownerId, ...) hold the Cognito sub.
 export const Id = z.union([z.string().length(26), CognitoSub]);        
 export const IsoTimestamp = z.string().datetime();
+// IsoDate and Money describe STORED records and stay lenient: rows saved before a rule was tightened must still read back,
+// because one unreadable row fails a whole list. Rules for what a client SENDS are InputIsoDate and InputMoney.
+export const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const Money = z.object({ amount: z.number().finite(), currency: z.string().length(3) });
 // Shape AND a real calendar day: rejects 2024-02-30 and month 13.
 export const isRealCalendarDate = (s: string): boolean => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
@@ -13,13 +17,15 @@ export const isRealCalendarDate = (s: string): boolean => {
   const date = new Date(Date.UTC(y, mo - 1, d));
   return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d;
 };
-export const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealCalendarDate, 'Not a valid calendar date');
+export const InputIsoDate = IsoDate.refine(isRealCalendarDate, 'Not a valid calendar date');
 // Bounded so absurd values (e.g. 1e308) are a 400 instead of overflowing DynamoDB's number range; currency is normalised to upper case.
 export const MAX_MONEY_AMOUNT = 1e15;
-export const Money = z.object({
+export const InputMoney = z.object({
   amount: z.number().finite().min(-MAX_MONEY_AMOUNT).max(MAX_MONEY_AMOUNT),
   currency: z.string().regex(/^[A-Za-z]{3}$/, 'Currency must be a 3-letter code').transform((c) => c.toUpperCase()),
 });
+// Links are rendered as clickable hrefs, so script-like schemes are refused. A bare "example.com" stays allowed.
+export const isSafeLink = (s: string): boolean => !/^(javascript|data|vbscript|file):/i.test(s.replace(/[\u0000-\u0020]/g, ''));
 export const Address = z.object({
   formatted: z.string(),
   street: z.string().optional(),

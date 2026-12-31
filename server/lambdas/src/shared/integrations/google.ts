@@ -1,7 +1,7 @@
 import { accessTokenFor } from './oauth';
 import { api } from './http';
 import { buildRfc822, parseAddressList, stripHtml } from './mime';
-import type { CalendarChanges, CalendarEventInput, CalendarProvider, MailChanges, MailProvider, RemoteMessage } from './types';
+import type { CalendarChanges, CalendarEventInput, CalendarProvider, MailChanges, MailProvider, RemoteMessage, SyncChoice } from './types';
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const CAL = 'https://www.googleapis.com/calendar/v3/calendars';
@@ -34,7 +34,13 @@ export class GmailProvider implements MailProvider {
   constructor(private readonly refreshToken: string) {}
   private token() { return accessTokenFor('google', this.refreshToken); }
 
-  async listChanges(cursor: string | null): Promise<MailChanges> {
+  async listFolders() {
+    const r = await api<{ labels?: { id: string; name: string; type?: string }[] }>(await this.token(), `${GMAIL}/labels`);
+    const system: Record<string, string> = { INBOX: 'Inbox', SENT: 'Sent' };
+    return (r?.labels ?? []).filter((l) => l.type === 'user' || system[l.id]).map((l) => ({ id: l.id, name: system[l.id] ?? l.name }));
+  }
+
+  async listChanges(cursor: string | null, choice?: SyncChoice): Promise<MailChanges> {
     const t = await this.token();
     const profile = await api<{ historyId: string }>(t, `${GMAIL}/profile`);
     const ids = new Set<string>();
@@ -48,16 +54,29 @@ export class GmailProvider implements MailProvider {
         page = h.nextPageToken;
       } while (page);
     }
-    if (!cursor) {
+    if (!cursor && !choice) {
       for (const label of ['INBOX', 'SENT']) {
         const l = await api<{ messages?: { id: string }[] }>(t, `${GMAIL}/messages?labelIds=${label}&maxResults=50`);
         for (const m of l?.messages ?? []) ids.add(m.id);
+      }
+    } else if (!cursor && choice) {
+      const after = choice.since ? `&q=after:${Math.floor(Date.parse(choice.since) / 1000)}` : '';
+      // With no label, Gmail lists everything except spam and trash.
+      for (const label of choice.folders ?? [null]) {
+        let page: string | undefined; let pages = 0;
+        do {
+          const l = await api<{ messages?: { id: string }[]; nextPageToken?: string }>(t, `${GMAIL}/messages?maxResults=100${label ? `&labelIds=${encodeURIComponent(label)}` : ''}${after}${page ? `&pageToken=${page}` : ''}`);
+          for (const m of l?.messages ?? []) ids.add(m.id);
+          page = l?.nextPageToken;
+        } while (page && ++pages < 10);
       }
     }
     const messages: RemoteMessage[] = [];
     for (const id of ids) {
       const m = await api<GMessage>(t, `${GMAIL}/messages/${id}?format=full`, { allow: [404] });
-      if (m && !m.labelIds?.includes('DRAFT')) messages.push(parseGmail(m));
+      if (!m || m.labelIds?.includes('DRAFT')) continue;
+      if (choice && (m.labelIds?.some((l) => l === 'SPAM' || l === 'TRASH') || (choice.folders && !m.labelIds?.some((l) => choice.folders!.includes(l))))) continue;
+      messages.push(parseGmail(m));
     }
     return { messages, nextCursor: profile?.historyId ?? cursor ?? '' };
   }

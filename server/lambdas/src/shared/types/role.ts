@@ -8,7 +8,7 @@ export const Role = z.object({
   permissions: z.array(Permission),
   isSystem: z.boolean(),
 }).merge(Audit);
-export const CreateRoleInput = z.object({ name: Role.shape.name, permissions: z.array(Permission) });
+export const CreateRoleInput = z.object({ name: z.string().trim().min(1).max(60), permissions: z.array(Permission) });
 export const UpdateRoleInput = CreateRoleInput.partial();
 export type Role = z.infer<typeof Role>;
 export type CreateRoleInput = z.infer<typeof CreateRoleInput>;

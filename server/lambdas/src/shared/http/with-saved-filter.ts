@@ -20,7 +20,7 @@ export async function resolveFilter<T>(req: Req, allowed: Record<string, string>
   }
   const id = req.query.savedFilterId;
   if (id) {
-    const f = await savedFilterRepo.get(id);
+    const f = id.length > 64 ? null : await savedFilterRepo.get(id);
     if (!f || (!f.isShared && f.ownerId !== req.ctx.userId)) throw notFound('saved filter');
     if (f.match === 'any' && conditions.length === 0) match = 'any';
     conditions.push(...f.conditions);
