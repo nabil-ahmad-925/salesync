@@ -25,7 +25,9 @@
     "calendar": "node run-leads-tests.mjs --collection calendar",
     "calendar:no-gaps": "node run-leads-tests.mjs --collection calendar --no-gaps",
     "projects": "node run-leads-tests.mjs --collection projects",
-    "projects:no-gaps": "node run-leads-tests.mjs --collection projects --no-gaps"
+    "projects:no-gaps": "node run-leads-tests.mjs --collection projects --no-gaps",
+    "canvas": "node run-leads-tests.mjs --collection canvas",
+    "canvas:no-gaps": "node run-leads-tests.mjs --collection canvas --no-gaps"
   },
   "dependencies": {
     "amazon-cognito-identity-js": "^6.3.12"

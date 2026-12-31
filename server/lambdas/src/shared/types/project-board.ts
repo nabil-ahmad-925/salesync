@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Id, IsoTimestamp, IsoDate, InputIsoDate, Html, Audit, count } from './primitives';
+import { Id, IsoTimestamp, IsoDate, InputIsoDate, Html, Audit, count, isSafeLink } from './primitives';
 
 
 export const CalendarDate = IsoDate.refine((v) => { const d = new Date(`${v}T00:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v; }, 'Not a real calendar date');
@@ -38,8 +38,6 @@ export const ProjectComment = z.object({ id: Id, projectId: Id, authorId: Id, co
 const ColumnName = z.string().trim().min(1).max(80);
 const Color = z.string().max(32);
 const Title = z.string().trim().min(1).max(200);
-// Links are rendered as clickable hrefs, so script-like schemes are refused. A bare "example.com" stays allowed.
-const isSafeLink = (s: string): boolean => !/^(javascript|data|vbscript|file):/i.test(s.replace(/[\u0000-\u0020]/g, ''));
 const Link = z.string().max(2000).refine(isSafeLink, 'Links must be web addresses');
 const AbsoluteLink = z.string().url().max(2000).refine(isSafeLink, 'Links must be web addresses');
 // KMS encrypts at most 4096 bytes directly.

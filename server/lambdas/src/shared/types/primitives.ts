@@ -24,6 +24,8 @@ export const InputMoney = z.object({
   amount: z.number().finite().min(-MAX_MONEY_AMOUNT).max(MAX_MONEY_AMOUNT),
   currency: z.string().regex(/^[A-Za-z]{3}$/, 'Currency must be a 3-letter code').transform((c) => c.toUpperCase()),
 });
+// Links are rendered as clickable hrefs, so script-like schemes are refused. A bare "example.com" stays allowed.
+export const isSafeLink = (s: string): boolean => !/^(javascript|data|vbscript|file):/i.test(s.replace(/[\u0000-\u0020]/g, ''));
 export const Address = z.object({
   formatted: z.string(),
   street: z.string().optional(),

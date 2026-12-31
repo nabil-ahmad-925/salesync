@@ -1,0 +1,2190 @@
+{
+  "info": {
+    "name": "Salesync - Canvas",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Canvas folders, canvases, nodes and edges. Creates its own data and deletes it."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1 Folders",
+      "item": [
+        {
+          "name": "Create folder A",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var A='0123456789ABCDEFGHJKMNPQRSTVWXYZ';",
+                  "var id=function(){var s='01';for(var i=0;i<24;i++)s+=A[Math.floor(Math.random()*32)];return s};",
+                  "pm.environment.set('cvRun', Date.now().toString(36));",
+                  "['n1','n2','n3','n4','e1'].forEach(function(k){pm.environment.set('cv_'+k, id())});",
+                  "[\"cvA\", \"cvB\", \"cvC\", \"cvD\", \"gF\", \"gC1\", \"gC2\", \"gC3\"].forEach(function(k){pm.environment.unset(k)});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  if (j.id) pm.environment.set(\"cvA\", j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvas-folders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-FolderA-{{cvRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create folder B inside A",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  if (j.id) pm.environment.set(\"cvB\", j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvas-folders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-FolderB-{{cvRun}}\",\n  \"parentId\": \"{{cvA}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List folders",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"listed\", function(){ pm.expect(j.items.map(function(i){return i.id})).to.include(pm.environment.get('cvA')); });",
+                  "  pm.test(\"listed\", function(){ pm.expect(j.items.map(function(i){return i.id})).to.include(pm.environment.get('cvB')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/canvas-folders"
+          }
+        },
+        {
+          "name": "Rename folder",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvas-folders/{{cvA}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"QA-FolderA2-{{cvRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Folder into itself",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvas-folders/{{cvA}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"parentId\": \"{{cvA}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Folder under its own child",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvas-folders/{{cvA}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"parentId\": \"{{cvB}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete folder with a subfolder",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 409\", function(){}); } else {",
+                  "  pm.test(\"Status is 409\", function(){ pm.expect(pm.response.code).to.be.oneOf([409]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/canvas-folders/{{cvA}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 Canvases",
+      "item": [
+        {
+          "name": "Create canvas in folder B",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  if (j.id) pm.environment.set(\"cvC\", j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-Canvas-{{cvRun}}\",\n  \"folderId\": \"{{cvB}}\",\n  \"tags\": [\n    \"qa\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create second canvas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  if (j.id) pm.environment.set(\"cvD\", j.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-Second-{{cvRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get empty canvas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"empty\", function(){ pm.expect(j.nodes).to.have.length(0); pm.expect(j.edges).to.have.length(0); pm.expect(j.canvas.viewport.zoom).to.eql(1); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/canvases/{{cvC}}"
+          }
+        },
+        {
+          "name": "List by folder",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"listed\", function(){ pm.expect(j.items.map(function(i){return i.id})).to.include(pm.environment.get('cvC')); });",
+                  "  pm.test(\"not listed\", function(){ pm.expect(j.items.map(function(i){return i.id})).to.not.include(pm.environment.get('cvD')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/canvases?folderId={{cvB}}"
+          }
+        },
+        {
+          "name": "Search by title",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"listed\", function(){ pm.expect(j.items.map(function(i){return i.id})).to.include(pm.environment.get('cvC')); });",
+                  "  pm.test(\"not listed\", function(){ pm.expect(j.items.map(function(i){return i.id})).to.not.include(pm.environment.get('cvD')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/canvases?q=qa-canvas-{{cvRun}}"
+          }
+        },
+        {
+          "name": "Rename keeps the rest",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"kept\", function(){ pm.expect(j.tags).to.eql(['qa']); pm.expect(j.folderId).to.eql(pm.environment.get('cvB')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-Canvas2-{{cvRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Save viewport",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"folder kept\", function(){ pm.expect(j.folderId).to.eql(pm.environment.get('cvB')); pm.expect(j.viewport.zoom).to.eql(1.5); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"viewport\": {\n    \"x\": 10,\n    \"y\": 20,\n    \"zoom\": 1.5\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete folder with a canvas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 409\", function(){}); } else {",
+                  "  pm.test(\"Status is 409\", function(){ pm.expect(pm.response.code).to.be.oneOf([409]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/canvas-folders/{{cvB}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 Nodes and edges",
+      "item": [
+        {
+          "name": "Add two nodes and an edge",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"saved\", function(){ pm.expect(j.nodes).to.have.length(2); pm.expect(j.edges).to.have.length(1); pm.expect(j.nodes[0].version).to.eql(0); pm.expect(j.nodes[0].width).to.eql(240); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}/changes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"upsertNodes\": [\n    {\n      \"id\": \"{{cv_n1}}\",\n      \"type\": \"text\",\n      \"markdown\": \"QA\",\n      \"x\": 0,\n      \"y\": 0\n    },\n    {\n      \"id\": \"{{cv_n2}}\",\n      \"type\": \"link\",\n      \"markdown\": \"QA\",\n      \"x\": 300,\n      \"y\": 0,\n      \"url\": \"https://example.com\"\n    }\n  ],\n  \"upsertEdges\": [\n    {\n      \"id\": \"{{cv_e1}}\",\n      \"fromNodeId\": \"{{cv_n1}}\",\n      \"toNodeId\": \"{{cv_n2}}\",\n      \"label\": \"QA\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Move a node",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"text kept, version up\", function(){ pm.expect(j.nodes[0].markdown).to.eql('QA'); pm.expect(j.nodes[0].version).to.eql(1); pm.expect(j.nodes[0].x).to.eql(55); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}/changes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"upsertNodes\": [\n    {\n      \"id\": \"{{cv_n1}}\",\n      \"x\": 55,\n      \"version\": 0\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Stale version",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 409\", function(){}); } else {",
+                  "  pm.test(\"Status is 409\", function(){ pm.expect(pm.response.code).to.be.oneOf([409]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}/changes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"upsertNodes\": [\n    {\n      \"id\": \"{{cv_n1}}\",\n      \"x\": 1,\n      \"version\": 0\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Read it back",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"graph\", function(){ pm.expect(j.nodes).to.have.length(2); pm.expect(j.edges).to.have.length(1); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/canvases/{{cvC}}"
+          }
+        },
+        {
+          "name": "Delete a node",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"edge goes too\", function(){ pm.expect(j.deletedNodeIds).to.have.length(1); pm.expect(j.deletedEdgeIds).to.have.length(1); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}/changes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deleteNodeIds\": [\n    \"{{cv_n2}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete unknown id is a no-op",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}/changes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deleteNodeIds\": [\n    \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 Archive",
+      "item": [
+        {
+          "name": "Archive",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isArchived\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Not in active list",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"not listed\", function(){ pm.expect(j.items.map(function(i){return i.id})).to.not.include(pm.environment.get('cvC')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/canvases?folderId={{cvB}}"
+          }
+        },
+        {
+          "name": "In archived list",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"listed\", function(){ pm.expect(j.items.map(function(i){return i.id})).to.include(pm.environment.get('cvC')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/canvases?archived=true&limit=100"
+          }
+        },
+        {
+          "name": "Restore",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"back in folder\", function(){ pm.expect(j.folderId).to.eql(pm.environment.get('cvB')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isArchived\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5 Validation",
+      "item": [
+        {
+          "name": "Folder: no name",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvas-folders",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Folder: unknown parent",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvas-folders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"x\",\n  \"parentId\": \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Canvas: no title",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Canvas: title too long",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Canvas: unknown folder",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"x\",\n  \"folderId\": \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List: bad archived flag",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/canvases?archived=maybe"
+          }
+        },
+        {
+          "name": "Node: unknown type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}/changes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"upsertNodes\": [\n    {\n      \"id\": \"{{cv_n3}}\",\n      \"type\": \"video\",\n      \"markdown\": \"QA\",\n      \"x\": 0,\n      \"y\": 0\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Node: zero width",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}/changes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"upsertNodes\": [\n    {\n      \"id\": \"{{cv_n3}}\",\n      \"type\": \"text\",\n      \"markdown\": \"QA\",\n      \"x\": 0,\n      \"y\": 0,\n      \"width\": 0\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Node: not a URL",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}/changes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"upsertNodes\": [\n    {\n      \"id\": \"{{cv_n3}}\",\n      \"type\": \"link\",\n      \"markdown\": \"QA\",\n      \"x\": 0,\n      \"y\": 0,\n      \"url\": \"nope\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Node: unknown file",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}/changes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"upsertNodes\": [\n    {\n      \"id\": \"{{cv_n3}}\",\n      \"type\": \"file\",\n      \"markdown\": \"QA\",\n      \"x\": 0,\n      \"y\": 0,\n      \"fileId\": \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Edge: missing node",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}/changes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"upsertEdges\": [\n    {\n      \"id\": \"{{cv_e1}}\",\n      \"fromNodeId\": \"{{cv_n1}}\",\n      \"toNodeId\": \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Same node twice",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}/changes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"upsertNodes\": [\n    {\n      \"id\": \"{{cv_n3}}\",\n      \"type\": \"text\",\n      \"markdown\": \"QA\",\n      \"x\": 0,\n      \"y\": 0\n    },\n    {\n      \"id\": \"{{cv_n3}}\",\n      \"type\": \"text\",\n      \"markdown\": \"QA\",\n      \"x\": 0,\n      \"y\": 0\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Get unknown canvas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/canvases/01AAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        },
+        {
+          "name": "Delete unknown folder",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/canvas-folders/01AAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6 Authentication and permissions",
+      "item": [
+        {
+          "name": "No token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/canvases",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Viewer reads",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/canvases/{{cvC}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot create",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot add folder",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvas-folders",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot draw",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}/changes",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deleteNodeIds\": [\n    \"01AAAAAAAAAAAAAAAAAAAAAAAA\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot delete",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/canvases/{{cvC}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "7 [GAP] rules fixed locally",
+      "item": [
+        {
+          "name": "Blank folder name",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  pm.test(\"remember gF\", function(){ if (j.id) pm.environment.set('gF', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvas-folders",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"   \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Blank canvas title",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  pm.test(\"remember gC1\", function(){ if (j.id) pm.environment.set('gC1', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"   \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Too many tags",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  pm.test(\"remember gC2\", function(){ if (j.id) pm.environment.set('gC2', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-gap-{{cvRun}}\",\n  \"tags\": [\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\",\n    \"t\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Blank tag",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  pm.test(\"remember gC3\", function(){ if (j.id) pm.environment.set('gC3', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-gap-{{cvRun}}\",\n  \"tags\": [\n    \"  \"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "javascript: link node",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}/changes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"upsertNodes\": [\n    {\n      \"id\": \"{{cv_n3}}\",\n      \"type\": \"link\",\n      \"markdown\": \"QA\",\n      \"x\": 0,\n      \"y\": 0,\n      \"url\": \"javascript:alert(1)\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Huge coordinate",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}/changes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"upsertNodes\": [\n    {\n      \"id\": \"{{cv_n4}}\",\n      \"type\": \"text\",\n      \"markdown\": \"QA\",\n      \"x\": 1e+200,\n      \"y\": 0\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Colour too long",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}/changes",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"upsertNodes\": [\n    {\n      \"id\": \"{{cv_n4}}\",\n      \"type\": \"text\",\n      \"markdown\": \"QA\",\n      \"x\": 0,\n      \"y\": 0,\n      \"color\": \"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Negative zoom",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvases/{{cvC}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"viewport\": {\n    \"x\": 0,\n    \"y\": 0,\n    \"zoom\": -1\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Huge canvas id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/canvases/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+          }
+        },
+        {
+          "name": "Huge folder id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/canvas-folders/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"x\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Huge folder filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/canvases?folderId=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+          }
+        }
+      ]
+    },
+    {
+      "name": "8 Cleanup",
+      "item": [
+        {
+          "name": "Delete gap canvas gC1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"gC1\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/canvases/{{gC1}}"
+          }
+        },
+        {
+          "name": "Delete gap canvas gC2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"gC2\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/canvases/{{gC2}}"
+          }
+        },
+        {
+          "name": "Delete gap canvas gC3",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"gC3\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/canvases/{{gC3}}"
+          }
+        },
+        {
+          "name": "Delete gap folder",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"gF\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/canvas-folders/{{gF}}"
+          }
+        },
+        {
+          "name": "Delete canvas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/canvases/{{cvC}}"
+          }
+        },
+        {
+          "name": "Deleted canvas is gone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/canvases/{{cvC}}"
+          }
+        },
+        {
+          "name": "Delete second canvas",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/canvases/{{cvD}}"
+          }
+        },
+        {
+          "name": "Delete folder B",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/canvas-folders/{{cvB}}"
+          }
+        },
+        {
+          "name": "Delete folder A",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/canvas-folders/{{cvA}}"
+          }
+        }
+      ]
+    }
+  ]
+}

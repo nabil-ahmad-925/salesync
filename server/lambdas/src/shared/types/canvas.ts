@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Id, Html, Audit } from './primitives';
+import { Id, Html, Audit, isSafeLink } from './primitives';
 
 export const CanvasFolder = z.object({ id: Id, parentId: Id.nullable(), name: z.string().min(1).max(120), rank: z.string() }).merge(Audit);
 export const Canvas = z.object({
@@ -22,13 +22,26 @@ export const CanvasEdge = z.object({
   id: Id, canvasId: Id, fromNodeId: Id, toNodeId: Id, label: z.string().max(200).nullable(),
   fromSide: Side.nullable(), toSide: Side.nullable(),
 });
-export const CreateFolderInput = z.object({ name: CanvasFolder.shape.name, parentId: Id.nullable().default(null) });
+// Rules for what a client SENDS. The stored schemas above stay lenient so that older records still read back.
+// Numbers are bounded because huge values overflow DynamoDB's number type (a 500).
+const FolderName = z.string().trim().min(1).max(120);
+const Title = z.string().trim().min(1).max(200);
+const Tags = z.array(z.string().trim().min(1).max(40)).max(20);
+const Coordinate = z.number().min(-1e7).max(1e7);
+const Size = z.number().positive().max(1e5);
+const Viewport = z.object({ x: Coordinate, y: Coordinate, zoom: z.number().positive().max(100) });
+// Checks only the fields a change actually sends; the merged node is then validated against CanvasNode.
+export const CanvasNodeFieldsInput = z.object({
+  x: Coordinate, y: Coordinate, width: Size, height: Size, zIndex: z.number().int().min(-1e9).max(1e9), color: z.string().max(32).nullable(),
+  url: z.string().max(2000).refine(isSafeLink, 'Links must be web addresses'),
+}).partial().passthrough();
+export const CreateFolderInput = z.object({ name: FolderName, parentId: Id.nullable().default(null) });
 
-export const UpdateFolderInput = z.object({ name: CanvasFolder.shape.name.optional(), parentId: Id.nullable().optional() });
-export const CreateCanvasInput =z.object({ title: Canvas.shape.title, folderId: Id.nullable().default(null), tags: z.array(z.string()).default([]) });
+export const UpdateFolderInput = z.object({ name: FolderName.optional(), parentId: Id.nullable().optional() });
+export const CreateCanvasInput =z.object({ title: Title, folderId: Id.nullable().default(null), tags: Tags.default([]) });
 export const UpdateCanvasInput = z.object({
-  title: Canvas.shape.title.optional(), folderId: Id.nullable().optional(), tags: z.array(z.string()).optional(),
-  isArchived: z.boolean().optional(), viewport: Canvas.shape.viewport.optional(),
+  title: Title.optional(), folderId: Id.nullable().optional(), tags: Tags.optional(),
+  isArchived: z.boolean().optional(), viewport: Viewport.optional(),
 });
 
 const nodeUpsert = z.object({ id: Id, version: z.number().int().nonnegative().optional() }).passthrough();
@@ -37,7 +50,7 @@ export const CanvasChangesInput = z.object({
   deleteNodeIds: z.array(Id).max(200).default([]),
   upsertEdges: z.array(z.object({ id: Id }).passthrough()).max(200).default([]),
   deleteEdgeIds: z.array(Id).max(200).default([]),
-  viewport: Canvas.shape.viewport.optional(),
+  viewport: Viewport.optional(),
 });
 export type CanvasFolder = z.infer<typeof CanvasFolder>;
 export type Canvas = z.infer<typeof Canvas>;
