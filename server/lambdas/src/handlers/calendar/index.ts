@@ -2,11 +2,11 @@ import { createRouter, withAuth, NoBody, type Req } from '../../shared/http/rout
 import { activityRepo, calendarAccountRepo, emailAccountRepo, schedulingRepo, userRepo } from '../../shared/db/repos';
 import { transact } from '../../shared/db/tx';
 import { newId, nowIso } from '../../shared/db/util';
-import { badRequest, forbidden, HttpError, notFound } from '../../shared/http/errors';
-import { ConnectUrlInput, ImapConnectInput, OAuthCallbackInput, PublicCalendarAccount, PublicEmailAccount, type CalendarAccount, type EmailAccount } from '../../shared/types/accounts';
+import { badRequest, forbidden, HttpError, notFound, conflict } from '../../shared/http/errors';
+import { ConnectUrlInput, ImapConnectInput, OAuthCallbackInput, PublicCalendarAccount, PublicEmailAccount, type CalendarAccount, type EmailAccount, StartSyncInput } from '../../shared/types/accounts';
 import { CreateSchedulingLinkInput, SchedulingLink, isTimeZone } from '../../shared/types/scheduling';
 import { buildConnectUrl, exchangeCode, scopesFor, type OAuthProvider } from '../../shared/integrations/oauth';
-import { calendarProviderFor } from '../../shared/integrations';
+import { calendarProviderFor, mailProviderFor } from '../../shared/integrations';
 import { toLocalParts } from '../../shared/domain/calendar-sync';
 import { encryptSecret } from '../../shared/services';
 import type { StoredCredentials } from '../../shared/integrations/types';
@@ -54,7 +54,7 @@ router.post('/integrations/{provider}/callback', withAuth([...anyOwn], OAuthCall
     const existing = (await emailAccountRepo.all('TYPE#EMAIL_ACCOUNT', { index: 'GSI2' })).find((a) => a.address === tok.email && a.provider === p);
     const base = { credentialsEnc, scopes: scopesFor(p, ['mail']), status: 'connected' as const, statusMessage: null };
     const acct: EmailAccount = existing ? await emailAccountRepo.update(existing.id, { ...base, ...(existing.ownerId === req.ctx.userId ? { isShared: body.isShared } : {}) })
-      : await emailAccountRepo.create({ id: newId(), ownerId: req.ctx.userId, provider: p, address: tok.email, isShared: body.isShared, ...base, syncCursor: null, lastSyncAt: null, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null });
+      : await emailAccountRepo.create({ id: newId(), ownerId: req.ctx.userId, provider: p, address: tok.email, isShared: body.isShared, ...base, syncCursor: null, lastSyncAt: null, visibility: 'private', setupPending: true, syncSince: null, syncFolders: null, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null });
     out.email = PublicEmailAccount.parse(acct);
   }
   if (wantCal) {
@@ -65,6 +65,20 @@ router.post('/integrations/{provider}/callback', withAuth([...anyOwn], OAuthCall
     out.calendar = PublicCalendarAccount.parse(acct);
   }
   return out;
+}));
+
+// A newly connected mailbox waits here until its owner has chosen what to sync.
+async function ownMailbox(req: Req) {
+  const acct = await emailAccountRepo.require(idParam(req, 'account'), 'account');
+  if (acct.ownerId !== req.ctx.userId) throw forbidden('Only the person who connected this mailbox can set it up');
+  return acct;
+}
+router.get('/integrations/accounts/{id}/folders', withAuth('inbox:own', NoBody, async (req) => ({ items: await (await mailProviderFor(await ownMailbox(req))).listFolders() })));
+router.post('/integrations/accounts/{id}/start-sync', withAuth('inbox:own', StartSyncInput, async (req, body) => {
+  const acct = await ownMailbox(req);
+  if (!acct.setupPending) throw conflict('This mailbox is already syncing');
+  const next = await emailAccountRepo.update(acct.id, { visibility: body.visibility, syncFolders: body.folders, syncSince: new Date(Date.now() - body.pastDays * 86_400_000).toISOString(), setupPending: false });
+  return PublicEmailAccount.parse(next);
 }));
 
 router.post('/integrations/imap', withAuth([...anyOwn], ImapConnectInput, async () => {

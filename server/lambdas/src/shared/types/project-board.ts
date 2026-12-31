@@ -21,6 +21,9 @@ export const PortfolioProject = z.object({
 
   progressSource: z.enum(PROGRESS_SOURCES).default('tasks'),
 
+  // Named groups that this project's tasks can be sorted into.
+  taskGroups: z.array(z.object({ id: Id, name: z.string() })).default([]),
+
   taskCount: count.default(0), doneTaskCount: count.default(0),
   archivedAt: IsoTimestamp.nullable().default(null),
 
@@ -54,7 +57,8 @@ const projectEditable = PortfolioProject.omit({
   // List sizes are bounded so one project cannot exceed DynamoDB's 400 KB item limit.
   title: Title, clientName: z.string().max(200).nullable(), liveUrl: Link.nullable(), repoUrl: Link.nullable(),
   techStack: z.array(z.string().max(80)).max(50), attachmentFileIds: z.array(Id).max(100), memberIds: z.array(Id).max(50),
-  looms: z.array(z.object({ id: Id.optional(), title: z.string().max(200), url: AbsoluteLink })).max(50), links: z.array(z.object({ id: Id.optional(), label: z.string().max(200), url: AbsoluteLink })).max(50), checklist: z.array(z.object({ id: Id.optional(), text: z.string().max(500), done: z.boolean() })).max(200) });
+  looms: z.array(z.object({ id: Id.optional(), title: z.string().max(200), url: AbsoluteLink })).max(50), links: z.array(z.object({ id: Id.optional(), label: z.string().max(200), url: AbsoluteLink })).max(50), checklist: z.array(z.object({ id: Id.optional(), text: z.string().max(500), done: z.boolean() })).max(200),
+  taskGroups: z.array(z.object({ id: Id.optional(), name: z.string().trim().min(1).max(80) })).max(50) });
 export const CreateProjectInput = projectEditable.partial().extend({ title: Title, columnId: Id, credentials: z.array(CredentialInput).max(20).optional() });
 export const UpdateProjectInput = projectEditable.partial().extend({ credentials: z.array(CredentialInput).max(20).optional(), version: z.number().int().optional() });
 export const MoveProjectInput = z.object({ columnId: Id, beforeId: Id.nullable().optional(), version: z.number().int().optional() });

@@ -4,13 +4,13 @@ import { pagedQuery } from '../db/repository';
 import { tables } from '../db/client';
 import { eventItem, diffChanges, type TxItem } from '../db/tx';
 import { decodeCursor, encodeCursor, newId, nowIso } from '../db/util';
-import { conflict, notFound, HttpError } from '../http/errors';
+import { badRequest, conflict, notFound, HttpError } from '../http/errors';
 import { Id } from '../types/primitives';
 import type { PortfolioProject } from '../types/project-board';
 import type { CreateProjectTaskInput, ProjectTask, UpdateProjectTaskInput } from '../types/project-task';
 import { assertDateRange, assertTxSize, PROJECT_LIVE, requireColumn, requireLiveProject, transactRetrying } from './projects';
 
-const TASK_EVENT_FIELDS = ['subject', 'phaseId', 'groupId', 'startDate', 'dueDate', 'assigneeIds', 'priority', 'done'] as const;
+const TASK_EVENT_FIELDS = ['subject', 'phaseId', 'groupId', 'startDate', 'dueDate', 'assigneeIds', 'priority', 'done', 'description', 'milestone', 'dependsOn'] as const;
 
 
 const AssigneeLink = z.object({ taskId: Id, userId: Id, projectId: Id, phaseId: Id.nullable(), priority: z.string().nullable() });
@@ -64,16 +64,58 @@ export async function assertTaskReferences(input: { phaseId?: string | null; ass
   }
 }
 
+/** Dependencies stay inside one project and never loop back to the task itself. */
+async function assertDependencies(taskId: string | null, projectId: string, ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  if (taskId && ids.includes(taskId)) throw badRequest('A task cannot depend on itself');
+  const found = await projectTaskRepo.getMany([...new Set(ids)]);
+  if (found.length !== new Set(ids).size || found.some((t) => t.projectId !== projectId)) throw notFound('dependency');
+  if (!taskId) return;
+  const seen = new Set<string>(); let next = found;
+  while (next.length) {
+    if (next.some((t) => t.dependsOn.includes(taskId))) throw badRequest('Those dependencies would form a loop');
+    const more = [...new Set(next.flatMap((t) => t.dependsOn))].filter((id) => !seen.has(id));
+    for (const id of more) seen.add(id);
+    next = more.length ? await projectTaskRepo.getMany(more) : [];
+  }
+}
+
+async function assertParent(projectId: string, parentId: string): Promise<void> {
+  const parent = await projectTaskRepo.get(parentId);
+  if (!parent || parent.projectId !== projectId) throw notFound('parent task');
+  if (parent.parentId) throw badRequest('A subtask cannot have subtasks of its own');
+}
+
+/** Deletes a task and its subtasks, subtasks first, so a failure never leaves one without its parent. */
+export async function deleteTaskTree(task: ProjectTask, actorId: string): Promise<void> {
+  if (!task.parentId) {
+    for (const done of [false, true]) {
+      let cursor: string | undefined;
+      const children: ProjectTask[] = [];
+      do {
+        const page = await projectTaskRepo.query({ index: 'GSI4', pk: taskIndexPk.project(task.projectId, done), limit: 100, cursor, filter: (t) => t.parentId === task.id });
+        children.push(...page.items); cursor = page.nextCursor;
+      } while (cursor);
+      for (const c of children) await deleteTask(c, actorId);
+    }
+  }
+  // Deleting subtasks does not change the parent's own version.
+  await deleteTask(task, actorId);
+}
+
 export async function createTask(input: CreateProjectTaskInput, actorId: string): Promise<ProjectTask> {
   const project = await requireLiveProject(input.projectId);
   if (project.isArchived) throw conflict('Project is archived; unarchive it before adding tasks');
   assertDateRange(input.startDate, input.dueDate);
   await assertTaskReferences(input);
+  if (input.parentId) await assertParent(input.projectId, input.parentId);
+  await assertDependencies(null, input.projectId, input.dependsOn);
   const now = nowIso();
   const done = input.done ?? false;
   const task: ProjectTask = {
     id: newId(), projectId: input.projectId, phaseId: input.phaseId, groupId: input.groupId, subject: input.subject, done, doneAt: done ? now : null,
     startDate: input.startDate, dueDate: input.dueDate, assigneeIds: [...new Set(input.assigneeIds)], priority: input.priority, notesCount: 0, version: 0,
+    description: input.description, milestone: input.milestone, parentId: input.parentId, dependsOn: [...new Set(input.dependsOn)],
     createdAt: now, updatedAt: now, createdBy: actorId, deletedAt: null,
   };
   const items = [
@@ -106,7 +148,10 @@ export async function updateTask(existing: ProjectTask, input: UpdateProjectTask
   const next0 = { ...existing, ...patch };
   assertDateRange(next0.startDate, next0.dueDate);
   await assertTaskReferences({ phaseId: patch.phaseId, assigneeIds: patch.assigneeIds });
+  // Only newly added ones are checked, so a task that lists a since-deleted dependency stays editable.
+  if (patch.dependsOn) await assertDependencies(existing.id, existing.projectId, patch.dependsOn.filter((d) => !existing.dependsOn.includes(d)));
   const fields: Record<string, unknown> = { ...patch };
+  if (patch.dependsOn) fields.dependsOn = [...new Set(patch.dependsOn)];
   if (patch.assigneeIds) fields.assigneeIds = [...new Set(patch.assigneeIds)];
   if (patch.done !== undefined) fields.doneAt = patch.done ? (existing.done ? existing.doneAt : nowIso()) : null;
 

@@ -9,6 +9,11 @@ export const EmailAccount = z.object({
   id: Id, ownerId: Id, provider: MailProviderName, address: z.string().email(), isShared: z.boolean(),
   scopes: z.array(z.string()), credentialsEnc: z.string(), status, statusMessage: z.string().nullable(),
   syncCursor: z.string().nullable(), lastSyncAt: IsoTimestamp.nullable(),
+  // Choices made when connecting. The defaults keep mailboxes connected before these existed working as they did.
+  visibility: z.enum(['shared', 'private']).default('shared'),
+  setupPending: z.boolean().default(false),
+  syncSince: IsoTimestamp.nullable().default(null),
+  syncFolders: z.array(z.string()).nullable().default(null),
 }).merge(Audit);
 export const CalendarAccount = z.object({
   id: Id, ownerId: Id, provider: CalendarProviderName, address: z.string(), isShared: z.boolean(),
@@ -23,6 +28,12 @@ export const ConnectUrlInput = z.object({ redirectUri: z.string().url(), kinds: 
 export const OAuthCallbackInput = z.object({
   code: z.string().min(1), state: z.string().min(1), redirectUri: z.string().url(),
   isShared: z.boolean().default(false),
+});
+export const StartSyncInput = z.object({
+  visibility: z.enum(['shared', 'private']),
+  pastDays: z.number().int().min(0).max(365),
+  // null means every folder except spam, trash and drafts.
+  folders: z.array(z.string().min(1).max(300)).min(1).max(100).nullable(),
 });
 export const ImapConnectInput = z.object({
   address: z.string().email(), imapHost: z.string(), imapPort: z.number().int().default(993),

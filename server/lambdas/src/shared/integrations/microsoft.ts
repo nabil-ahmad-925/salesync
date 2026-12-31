@@ -1,7 +1,7 @@
 import { accessTokenFor } from './oauth';
 import { api } from './http';
 import { stripHtml } from './mime';
-import type { Addr, CalendarChanges, CalendarEventInput, CalendarProvider, MailChanges, MailProvider, OutgoingMail, RemoteMessage } from './types';
+import type { Addr, CalendarChanges, CalendarEventInput, CalendarProvider, MailChanges, MailProvider, OutgoingMail, RemoteMessage, SyncChoice } from './types';
 
 const G = 'https://graph.microsoft.com/v1.0';
 interface MRecipient { emailAddress?: { name?: string; address?: string } }
@@ -23,12 +23,30 @@ export class GraphMailProvider implements MailProvider {
   constructor(private readonly refreshToken: string) {}
   private token() { return accessTokenFor('microsoft', this.refreshToken); }
 
-  async listChanges(cursor: string | null): Promise<MailChanges> {
+  async listFolders() {
+    const t = await this.token();
+    const out: { id: string; name: string }[] = [];
+    let url: string | undefined = `${G}/me/mailFolders?$top=100&$select=id,displayName`;
+    while (url) {
+      const r: { value: { id: string; displayName: string }[]; '@odata.nextLink'?: string } | null = await api(t, url);
+      out.push(...(r?.value ?? []).filter((f) => !['Drafts', 'Junk Email', 'Deleted Items', 'Outbox'].includes(f.displayName)).map((f) => ({ id: f.id, name: f.displayName })));
+      url = r?.['@odata.nextLink'];
+    }
+    return out;
+  }
+
+  async listChanges(cursor: string | null, choice?: SyncChoice): Promise<MailChanges> {
     const t = await this.token();
     const links: Record<string, string> = cursor ? (JSON.parse(cursor) as Record<string, string>) : {};
     const messages: RemoteMessage[] = [];
-    for (const [folder, direction] of [['inbox', 'inbound'], ['sentitems', 'outbound']] as const) {
-      let url: string | undefined = links[folder] ?? `${G}/me/mailFolders/${folder}/messages/delta?$top=50&$select=id,conversationId,subject,bodyPreview,sentDateTime,receivedDateTime,isRead,isDraft,body,from,toRecipients,ccRecipients,bccRecipients`;
+    let folders: [string, 'inbound' | 'outbound'][] = [['inbox', 'inbound'], ['sentitems', 'outbound']];
+    if (choice) {
+      const sent = (await api<{ id: string }>(t, `${G}/me/mailFolders/sentitems?$select=id`))?.id;
+      folders = (choice.folders ?? (await this.listFolders()).map((f) => f.id)).map((id) => [id, id === sent ? 'outbound' : 'inbound']);
+    }
+    const since = choice?.since ? `&$filter=${encodeURIComponent(`receivedDateTime ge ${choice.since}`)}` : '';
+    for (const [folder, direction] of folders) {
+      let url: string | undefined = links[folder] ?? `${G}/me/mailFolders/${folder}/messages/delta?$top=50&$select=id,conversationId,subject,bodyPreview,sentDateTime,receivedDateTime,isRead,isDraft,body,from,toRecipients,ccRecipients,bccRecipients${since}`;
       let pages = 0;
       while (url && pages++ < 20) {
         const res: { value: MMessage[]; '@odata.nextLink'?: string; '@odata.deltaLink'?: string } | null = await api(t, url);

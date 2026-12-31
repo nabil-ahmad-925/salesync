@@ -43,6 +43,8 @@ const canSee = (req: Req, t: Pick<EmailThread, 'ownerId' | 'accountId' | 'links'
 };
 // Changing a thread (archiving) needs the mailbox itself: your own, or one shared with you. Reading a linked CRM record is enough to SEE a thread, not to move it.
 const hasMailbox = (req: Req, t: Pick<EmailThread, 'ownerId' | 'accountId'>, shared: Set<string>) => t.ownerId === req.ctx.userId || shared.has(t.accountId);
+// A private mailbox's mail stays with its owner, even when it is linked to records others can see.
+const privateToOthers = async (req: Req) => new Set((await emailAccountRepo.all('TYPE#EMAIL_ACCOUNT', { index: 'GSI2' })).filter((a) => a.visibility === 'private' && !a.isShared && a.ownerId !== req.ctx.userId).map((a) => a.id));
 const sharedIds = async (req: Req) => new Set((await accessibleAccounts(req)).filter((a) => a.isShared || a.ownerId === req.ctx.userId).map((a) => a.id));
 
 const LINK_REPOS = { contactIds: contactRepo, organizationIds: orgRepo, leadIds: leadRepo, dealIds: dealRepo } as const;
@@ -69,7 +71,8 @@ router.get('/inbox/threads', withAuth(PERM, NoBody, async (req) => {
   if (linkTo) {
     if (!req.can(linkTo.perm)) throw forbidden();
     const ids = await listChildIds(linkTo, 'THREAD#', { limit, cursor: req.query.cursor });
-    return { items: (await threadRepo.getMany(ids.items)).sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt)), nextCursor: ids.nextCursor };
+    const hidden = await privateToOthers(req);
+    return { items: (await threadRepo.getMany(ids.items)).filter((t) => !hidden.has(t.accountId)).sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt)), nextCursor: ids.nextCursor };
   }
   const folder = req.query.folder ?? 'inbox';
   const accountId = accountParam ?? accounts[0]?.id;
@@ -86,7 +89,7 @@ router.get('/inbox/threads', withAuth(PERM, NoBody, async (req) => {
 
 router.get('/inbox/threads/{id}', withAuth(PERM, NoBody, async (req) => {
   const thread = await threadRepo.require(idParam(req, 'thread'), 'thread');
-  if (!canSee(req, thread, await sharedIds(req))) throw forbidden('This thread is private to its mailbox');
+  if (!canSee(req, thread, await sharedIds(req)) || (await privateToOthers(req)).has(thread.accountId)) throw forbidden('This thread is private to its mailbox');
   const res = await doc.send(new QueryCommand({ TableName: tables.emailMessages, KeyConditionExpression: 'PK = :p AND begins_with(SK, :m)', ExpressionAttributeValues: { ':p': `THREAD#${thread.id}`, ':m': 'MSG#' } }));
   const messages = await Promise.all((res.Items ?? []).map(async (i) => ({ ...EmailMessage.parse(i), bodyHtml: await getObjectText(String(i.bodyS3Key)).catch(() => '') })));
   if (thread.isUnread && (thread.ownerId === req.ctx.userId)) await threadRepo.update(thread.id, { isUnread: false });
@@ -95,7 +98,7 @@ router.get('/inbox/threads/{id}', withAuth(PERM, NoBody, async (req) => {
 
 router.post('/inbox/threads/{id}/link', withAuth(PERM, LinkThreadInput, async (req, body) => {
   const thread = await threadRepo.require(idParam(req, 'thread'), 'thread');
-  if (!canSee(req, thread, await sharedIds(req))) throw forbidden();
+  if (!canSee(req, thread, await sharedIds(req)) || (await privateToOthers(req)).has(thread.accountId)) throw forbidden();
   await validateLinks(req, body.links, 'thread link');
   const { item, next } = threadRepo.buildUpdate(thread, { links: body.links });
   const added = body.links.dealIds.filter((d) => !thread.links.dealIds.includes(d));

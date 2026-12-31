@@ -94,6 +94,7 @@ export class ApiGatewayStack extends cdk.Stack {
         ['POST', '/projects/{id}/credentials/{credId}/reveal'],
         ['GET', '/project-tasks'], ['POST', '/project-tasks'], ['GET', '/project-tasks/{id}'], ['PATCH', '/project-tasks/{id}'],
         ['DELETE', '/project-tasks/{id}'], ['POST', '/project-tasks/{id}/done'], ['POST', '/project-tasks/{id}/undone'],
+        ['GET', '/project-tasks/{id}/notes'], ['POST', '/project-tasks/{id}/notes'], ['PATCH', '/project-tasks/{id}/notes/{noteId}'], ['DELETE', '/project-tasks/{id}/notes/{noteId}'],
       ],
       canvas: [
         ['GET', '/canvas-folders'], ['POST', '/canvas-folders'], ['PATCH', '/canvas-folders/{id}'], ['DELETE', '/canvas-folders/{id}'],
@@ -102,7 +103,8 @@ export class ApiGatewayStack extends cdk.Stack {
       ],
       calendar: [
         ['POST', '/integrations/{provider}/connect-url'], ['POST', '/integrations/{provider}/callback'], ['POST', '/integrations/imap'],
-        ['GET', '/integrations/accounts'], ['DELETE', '/integrations/accounts/{id}'], ['GET', '/calendar/events'],
+        ['GET', '/integrations/accounts'], ['DELETE', '/integrations/accounts/{id}'],
+        ['GET', '/integrations/accounts/{id}/folders'], ['POST', '/integrations/accounts/{id}/start-sync'], ['GET', '/calendar/events'],
         ['GET', '/scheduling-links'], ['POST', '/scheduling-links'], ['PATCH', '/scheduling-links/{id}'], ['DELETE', '/scheduling-links/{id}'],
         ['GET', '/scheduling-links/{id}/slots'],
       ],

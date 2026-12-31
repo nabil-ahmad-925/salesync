@@ -12,8 +12,12 @@ export interface MailChanges { messages: RemoteMessage[]; nextCursor: string }
 export interface OutgoingMail { from: string; to: string[]; cc: string[]; bcc: string[]; subject: string; bodyHtml: string }
 
                                                                                                     
+export interface MailFolder { id: string; name: string }
+/** What the owner chose to sync. Without it, a mailbox syncs its inbox and sent mail as before. */
+export interface SyncChoice { since: string | null; folders: string[] | null }
 export interface MailProvider {
-  listChanges(cursor: string | null): Promise<MailChanges>;
+  listFolders(): Promise<MailFolder[]>;
+  listChanges(cursor: string | null, choice?: SyncChoice): Promise<MailChanges>;
   send(mail: OutgoingMail): Promise<{ providerMessageId: string | null; providerThreadId: string | null }>;
 }
 

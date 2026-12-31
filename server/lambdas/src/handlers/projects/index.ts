@@ -14,8 +14,9 @@ import {
 import { decryptSecret, encryptSecret } from '../../shared/services';
 import { z } from 'zod';
 import { appendRank, assertDateRange, assertDealsExist, assertMembersExist, computeProgress, PROJECT_LIVE, rankBefore, requireColumn, requireLiveProject, transactRetrying as transact } from '../../shared/domain/projects';
-import { createTask, deleteProject, deleteTask, getTask, listTasks, updateTask } from '../../shared/domain/project-tasks';
-import { CreateProjectTaskInput, SetTaskDoneInput, UpdateProjectTaskInput } from '../../shared/types/project-task';
+import { createTask, deleteProject, deleteTaskTree, getTask, listTasks, updateTask } from '../../shared/domain/project-tasks';
+import { addTaskNote, editTaskNote, listTaskNotes, removeTaskNote } from '../../shared/domain/task-notes';
+import { CreateProjectTaskInput, SetTaskDoneInput, TaskNoteInput, UpdateProjectTaskInput } from '../../shared/types/project-task';
 import { CalendarDate } from '../../shared/types/project-board';
 import { Id } from '../../shared/types/primitives';
 
@@ -122,7 +123,7 @@ router.post('/projects', withAuth('projects:write', CreateProjectInput, async (r
     id: newId(), columnId: body.columnId, rank, title: body.title, summary: body.summary ?? '', descriptionHtml: body.descriptionHtml ?? '',
     clientName: body.clientName ?? null, liveUrl: body.liveUrl ?? null, repoUrl: body.repoUrl ?? null, completedOn: body.completedOn ?? null,
     techStack: body.techStack ?? [], tags: body.tags ?? [], looms: withIds(body.looms), links: withIds(body.links), credentials: await buildCredentials(body.credentials),
-    checklist: withIds(body.checklist), attachmentFileIds: body.attachmentFileIds ?? [], coverFileId: body.coverFileId ?? null, memberIds: body.memberIds ?? [],
+    checklist: withIds(body.checklist), taskGroups: withIds(body.taskGroups), attachmentFileIds: body.attachmentFileIds ?? [], coverFileId: body.coverFileId ?? null, memberIds: body.memberIds ?? [],
     startDate: body.startDate ?? null, endDate: body.endDate ?? null, linkedDealIds: [...new Set(body.linkedDealIds ?? [])], progressSource: body.progressSource ?? 'tasks',
     taskCount: 0, doneTaskCount: 0, archivedAt: null,
     isArchived: false, version: 0, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null,
@@ -135,11 +136,12 @@ router.get('/projects/{id}', withAuth('projects:read', NoBody, async (req) => (a
 
 router.patch('/projects/{id}', withAuth('projects:write', UpdateProjectInput, async (req, body) => {
   const existing = await requireLiveProject(idParam(req, 'project'));
-  const { version, credentials, looms, links, checklist, ...rest } = body;
+  const { version, credentials, looms, links, checklist, taskGroups, ...rest } = body;
   const patch: Record<string, unknown> = { ...rest };
   if (looms) patch.looms = withIds(looms);
   if (links) patch.links = withIds(links);
   if (checklist) patch.checklist = withIds(checklist);
+  if (taskGroups) patch.taskGroups = withIds(taskGroups);
   if (rest.linkedDealIds) { patch.linkedDealIds = [...new Set(rest.linkedDealIds)]; await assertDealsExist(rest.linkedDealIds); }
   // Only newly added members are checked, so a project that already lists a removed user stays editable.
   if (rest.memberIds) await assertMembersExist(rest.memberIds.filter((m) => !existing.memberIds.includes(m)));
@@ -229,7 +231,7 @@ router.get('/project-tasks', withAuth('projects:read', NoBody, async (req) => {
 router.post('/project-tasks', withAuth('projects:write', CreateProjectTaskInput, (req, body) => createTask(body, req.ctx.userId), { status: 201 }));
 router.get('/project-tasks/{id}', withAuth('projects:read', NoBody, (req) => getTask(idParam(req, 'task'))));
 router.patch('/project-tasks/{id}', withAuth('projects:write', UpdateProjectTaskInput, async (req, body) => updateTask(await getTask(idParam(req, 'task')), body, req.ctx.userId)));
-router.delete('/project-tasks/{id}', withAuth('projects:delete', NoBody, async (req) => { await deleteTask(await getTask(idParam(req, 'task')), req.ctx.userId); return { ok: true }; }));
+router.delete('/project-tasks/{id}', withAuth('projects:delete', NoBody, async (req) => { await deleteTaskTree(await getTask(idParam(req, 'task')), req.ctx.userId); return { ok: true }; }));
 router.post('/project-tasks/{id}/done', withAuth('projects:write', SetTaskDoneInput, async (req, body) => {
   const t = await getTask(idParam(req, 'task'));
   return t.done ? t : updateTask(t, { done: true, version: body.version }, req.ctx.userId);
@@ -237,6 +239,16 @@ router.post('/project-tasks/{id}/done', withAuth('projects:write', SetTaskDoneIn
 router.post('/project-tasks/{id}/undone', withAuth('projects:write', SetTaskDoneInput, async (req, body) => {
   const t = await getTask(idParam(req, 'task'));
   return !t.done ? t : updateTask(t, { done: false, version: body.version }, req.ctx.userId);
+}));
+
+router.get('/project-tasks/{id}/notes', withAuth('projects:read', NoBody, async (req) => listTaskNotes(await getTask(idParam(req, 'task')), pageLimit(req.query, 100), req.query.cursor)));
+router.post('/project-tasks/{id}/notes', withAuth('projects:write', TaskNoteInput, async (req, body) => addTaskNote(await getTask(idParam(req, 'task')), body.content, req.ctx.userId), { status: 201 }));
+// A note can be changed or removed by whoever wrote it, or by someone allowed to delete project records.
+router.patch('/project-tasks/{id}/notes/{noteId}', withAuth('projects:write', TaskNoteInput, async (req, body) =>
+  editTaskNote(await getTask(idParam(req, 'task')), req.params.noteId!, body.content, { userId: req.ctx.userId, moderator: req.can('projects:delete') })));
+router.delete('/project-tasks/{id}/notes/{noteId}', withAuth('projects:write', NoBody, async (req) => {
+  await removeTaskNote(await getTask(idParam(req, 'task')), req.params.noteId!, { userId: req.ctx.userId, moderator: req.can('projects:delete') });
+  return { ok: true };
 }));
 
 export const handler = router.handle;
