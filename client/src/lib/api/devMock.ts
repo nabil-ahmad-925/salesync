@@ -12,7 +12,24 @@ const contact = { id: 'pe1', firstName: '[Sample] Mark', lastName: 'Evans', name
 const org = (id: string, name: string) => ({ id, name, ownerId: 'u1', followerIds: [], labelIds: [], address: null, website: null, linkedinUrl: null, industryId: null, annualRevenue: null, numberOfEmployees: null, contactsCount: 1, openDealsCount: 1, closedDealsCount: 0, totalActivities: 0, doneActivities: 0, undoneActivities: 0, lastActivityAt: null, nextActivityAt: null, createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null });
 const lead = { id: 'le1', title: 'kjhg', ownerId: 'u1', labelIds: ['l1'], value: { amount: 455, currency: 'PKR' }, expectedCloseDate: '2026-12-09', contactId: 'pe1', organizationId: 'o1', sourceOrigin: 'manual', sourceChannelId: 'c1', sourceChannelRef: null, nextActivityId: null, nextActivityAt: null, totalActivities: 0, doneActivities: 0, undoneActivities: 0, lastActivityAt: null, isArchived: false, archivedAt: null, convertedDealId: null, convertedAt: null, sequenceIds: [], bccToken: 'x', createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null };
 
-export function devMock(method: string, path: string, body?: unknown): unknown {
+/** Preview-only: unlike a fixed answer, this follows the from/to dates and the channel filter, so the page reacts like the real API does. */
+function mockInsights(q: Record<string, string | number | boolean | null | undefined>) {
+  const day = (d: Date) => d.toISOString().slice(0, 10);
+  const to = String(q.to || day(new Date())); const from = String(q.from || day(new Date(Date.parse(to) - 29 * 86_400_000)));
+  const chans = [{ id: 'c1', name: 'LinkedIn', color: '#0a66c2', k: 1 }, { id: 'c2', name: 'Upwork', color: '#14a800', k: 0.45 }].filter((c) => !q.channelId || c.id === q.channelId);
+  const hash = (s: string) => [...s].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 9973, 7);
+  const days: string[] = []; for (let t = Date.parse(from); t <= Date.parse(to) && days.length < 400; t += 86_400_000) days.push(day(new Date(t)));
+  const per = (c: (typeof chans)[number], d: string) => { const reached = Math.round((2 + (hash(c.id + d) % 6)) * c.k); return { reached, replies: Math.round(reached * (0.15 + (hash(d + c.id) % 20) / 100)) }; };
+  const daily = days.map((date) => ({ date, reached: chans.reduce((n, c) => n + per(c, date).reached, 0), replies: chans.reduce((n, c) => n + per(c, date).replies, 0) }));
+  const perChannel = chans.map((c) => { const r = days.reduce((n, d) => n + per(c, d).reached, 0); const p = days.reduce((n, d) => n + per(c, d).replies, 0);
+    return { channel: { id: c.id, name: c.name, color: c.color }, reached: r, replies: p, responseRate: r ? Math.round((p / r) * 1000) / 10 : 0, leads: Math.round(p * 0.5), meetings: Math.round(p * 0.35), dealsWon: Math.round(p * 0.1) }; });
+  const sum = (k: 'reached' | 'replies' | 'leads' | 'meetings' | 'dealsWon') => perChannel.reduce((n, c) => n + c[k], 0);
+  const reached = sum('reached'); const replies = sum('replies');
+  return { range: { from, to }, totals: { reached, replies, responseRate: reached ? Math.round((replies / reached) * 1000) / 10 : 0, leadsCreated: sum('leads'), dealsCreated: sum('dealsWon') + 2, dealsWon: sum('dealsWon'), dealsLost: 1, wonValue: sum('dealsWon') * 18000, meetingsBooked: sum('meetings'), meetingsLast7Days: Math.round(sum('meetings') / 4), meetingsLast30Days: sum('meetings') },
+    funnel: [{ stage: 'Reached', count: reached }, { stage: 'Replies', count: replies }, { stage: 'Leads', count: sum('leads') }, { stage: 'Meetings', count: sum('meetings') }, { stage: 'Deals won', count: sum('dealsWon') }], daily, perChannel };
+}
+
+export function devMock(method: string, path: string, body?: unknown, query?: Record<string, string | number | boolean | null | undefined>): unknown {
   if (method !== 'GET') {
                                                                                                      
     const mv = /^\/deals\/(\w+)\/(move|won|lost|reopen)$/.exec(path); const d = mv && deals.find((x) => x.id === mv[1]);
@@ -39,7 +56,7 @@ export function devMock(method: string, path: string, body?: unknown): unknown {
     case '/contacts/duplicates': return page([[contact, { ...contact, id: 'pe2' }]]);
     case '/integrations/accounts': return { emailAccounts: [], calendarAccounts: [] };
     case '/project-board': return { columns: [] };
-    case '/insights/overview': return { range: { from: '', to: '' }, totals: { reached: 120, replies: 31, responseRate: 26, leadsCreated: 14, dealsCreated: 6, dealsWon: 2, dealsLost: 1, wonValue: 54000, meetingsBooked: 9, meetingsLast7Days: 3, meetingsLast30Days: 9 }, funnel: [{ stage: 'Reached', count: 120 }, { stage: 'Replies', count: 31 }, { stage: 'Leads', count: 14 }, { stage: 'Meetings', count: 9 }, { stage: 'Deals won', count: 2 }], daily: Array.from({ length: 14 }, (_, i) => ({ date: `2026-12-${String(i + 1).padStart(2, '0')}`, reached: 4 + ((i * 7) % 9), replies: (i * 3) % 5 })), perChannel: [{ channel: { id: 'c1', name: 'LinkedIn', color: '#0a66c2' }, reached: 90, replies: 24, responseRate: 27, leads: 10, meetings: 7, dealsWon: 1 }, { channel: { id: 'c2', name: 'Upwork', color: '#14a800' }, reached: 30, replies: 7, responseRate: 23, leads: 4, meetings: 2, dealsWon: 1 }] };
+    case '/insights/overview': return mockInsights(query ?? {});
     default: break;
   }
   let m = /^\/deals\/(\w+)$/.exec(path); if (m) return { ...(deals.find((d) => d.id === m![1]) ?? deals[0]!), contact, organization: org('o1', '[Sample] Axiom Telecom'), participants: [], originLead: { id: 'le1', title: 'kjhg' }, pipeline };

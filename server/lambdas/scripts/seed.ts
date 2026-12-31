@@ -56,7 +56,7 @@ async function seedAdmin(adminRoleId: string) {
 async function seedChannels() {
   const existing = await channelRepo.all('CONFIG#CHANNEL');
   const out: Record<string, string> = {};
-  for (const [order, [key, name, color]] of ([['linkedin', 'LinkedIn', '#0a66c2'], ['upwork', 'Upwork', '#14a800'], ['campaigns', 'Campaigns', '#f59e0b']] as const).entries()) {
+  for (const [order, [key, name, color]] of ([['linkedin', 'LinkedIn', '#0a66c2'], ['upwork', 'Upwork', '#14a800']] as const).entries()) {
     const found = existing.find((c) => c.key === key);
     out[key] = found?.id ?? (await channelRepo.create(Channel.parse({ ...audit(), key, name, color, order, isActive: true }))).id;
   }

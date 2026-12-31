@@ -1,0 +1,2144 @@
+{
+  "info": {
+    "name": "Salesync - Calendar",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Scheduling links, slots, events, integrations. Never disconnects an account or completes a sign-in."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1 Scheduling links",
+      "item": [
+        {
+          "name": "Me (admin)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('calRun', Date.now().toString(36));",
+                  "['calLink','calOther','calRep','calHasCal','g1','g2','g3'].forEach(function(k){pm.environment.unset(k)});",
+                  "var d=new Date(Date.now()+3*86400000); pm.environment.set('calDate', d.toISOString().slice(0,10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"remember me\", function(){ pm.environment.set('calMe', j.user.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/me"
+          }
+        },
+        {
+          "name": "Connected accounts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"no credentials leak\", function(){ pm.expect(JSON.stringify(j)).to.not.include('credentialsEnc'); });",
+                  "  pm.test(\"has a usable calendar?\", function(){ var mine=j.calendarAccounts.filter(function(a){return a.ownerId===pm.environment.get('calMe') && a.status!=='disconnected'}); if (mine.length && mine[0].status==='connected') pm.environment.set('calHasCal','1'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/integrations/accounts"
+          }
+        },
+        {
+          "name": "Create link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  pm.test(\"remember id\", function(){ pm.environment.set('calLink', j.id); });",
+                  "  pm.test(\"defaults\", function(){ pm.expect(j.bufferMinutes).to.eql(0); pm.expect(j.minNoticeHours).to.eql(4); pm.expect(j.maxDaysAhead).to.eql(30); pm.expect(j.isActive).to.eql(true); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"qa-{{calRun}}\",\n  \"title\": \"QA-Meet\",\n  \"durationOptions\": [\n    30\n  ],\n  \"weeklyHours\": {\n    \"mon\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"tue\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"wed\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"thu\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"fri\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"sat\": [],\n    \"sun\": []\n  },\n  \"timezone\": \"Asia/Karachi\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create second link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  pm.test(\"remember id\", function(){ pm.environment.set('calOther', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"qa2-{{calRun}}\",\n  \"title\": \"QA-Meet\",\n  \"durationOptions\": [\n    30\n  ],\n  \"weeklyHours\": {\n    \"mon\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"tue\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"wed\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"thu\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"fri\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"sat\": [],\n    \"sun\": []\n  },\n  \"timezone\": \"Asia/Karachi\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Duplicate slug",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"qa-{{calRun}}\",\n  \"title\": \"QA-Meet\",\n  \"durationOptions\": [\n    30\n  ],\n  \"weeklyHours\": {\n    \"mon\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"tue\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"wed\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"thu\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"fri\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"sat\": [],\n    \"sun\": []\n  },\n  \"timezone\": \"Asia/Karachi\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "List links",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"listed\", function(){ pm.expect(j.items.map(function(l){return l.id})).to.include(pm.environment.get('calLink')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links"
+          }
+        },
+        {
+          "name": "Edit title keeps the rest",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"kept\", function(){ pm.expect(j.slug).to.eql('qa-'+pm.environment.get('calRun')); pm.expect(j.timezone).to.eql('Asia/Karachi'); pm.expect(j.maxDaysAhead).to.eql(30); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links/{{calLink}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"QA-Meet-2\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 Validation",
+      "item": [
+        {
+          "name": "Create: empty body",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create: bad slug",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"Bad Slug!\",\n  \"title\": \"QA-Meet\",\n  \"durationOptions\": [\n    30\n  ],\n  \"weeklyHours\": {\n    \"mon\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"tue\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"wed\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"thu\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"fri\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"sat\": [],\n    \"sun\": []\n  },\n  \"timezone\": \"Asia/Karachi\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create: empty title",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"qa-v1-{{calRun}}\",\n  \"title\": \"\",\n  \"durationOptions\": [\n    30\n  ],\n  \"weeklyHours\": {\n    \"mon\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"tue\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"wed\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"thu\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"fri\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"sat\": [],\n    \"sun\": []\n  },\n  \"timezone\": \"Asia/Karachi\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create: no durations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"qa-v2-{{calRun}}\",\n  \"title\": \"QA-Meet\",\n  \"durationOptions\": [],\n  \"weeklyHours\": {\n    \"mon\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"tue\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"wed\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"thu\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"fri\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"sat\": [],\n    \"sun\": []\n  },\n  \"timezone\": \"Asia/Karachi\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create: negative duration",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"qa-v3-{{calRun}}\",\n  \"title\": \"QA-Meet\",\n  \"durationOptions\": [\n    -30\n  ],\n  \"weeklyHours\": {\n    \"mon\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"tue\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"wed\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"thu\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"fri\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"sat\": [],\n    \"sun\": []\n  },\n  \"timezone\": \"Asia/Karachi\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create: unknown weekday",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"qa-v4-{{calRun}}\",\n  \"title\": \"QA-Meet\",\n  \"durationOptions\": [\n    30\n  ],\n  \"weeklyHours\": {\n    \"mon\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"tue\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"wed\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"thu\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"fri\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"sat\": [],\n    \"sun\": [],\n    \"xyz\": []\n  },\n  \"timezone\": \"Asia/Karachi\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create: negative buffer",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"qa-v5-{{calRun}}\",\n  \"title\": \"QA-Meet\",\n  \"durationOptions\": [\n    30\n  ],\n  \"weeklyHours\": {\n    \"mon\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"tue\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"wed\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"thu\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"fri\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"sat\": [],\n    \"sun\": []\n  },\n  \"timezone\": \"Asia/Karachi\",\n  \"bufferMinutes\": -1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create: zero days ahead",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"qa-v6-{{calRun}}\",\n  \"title\": \"QA-Meet\",\n  \"durationOptions\": [\n    30\n  ],\n  \"weeklyHours\": {\n    \"mon\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"tue\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"wed\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"thu\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"fri\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"sat\": [],\n    \"sun\": []\n  },\n  \"timezone\": \"Asia/Karachi\",\n  \"maxDaysAhead\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Edit unknown link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links/01AAAAAAAAAAAAAAAAAAAAAAAA",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete unknown link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links/01AAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 Slots",
+      "item": [
+        {
+          "name": "Slots for a day",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"calHasCal\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"slots are times\", function(){ pm.expect(j.slots).to.be.an('array'); j.slots.forEach(function(s){pm.expect(s).to.match(/^\\d\\d:\\d\\d$/)}); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links/{{calLink}}/slots?date={{calDate}}"
+          }
+        },
+        {
+          "name": "Slots: no date",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links/{{calLink}}/slots"
+          }
+        },
+        {
+          "name": "Slots: impossible date",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links/{{calLink}}/slots?date=2031-02-30"
+          }
+        },
+        {
+          "name": "Slots: past date",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links/{{calLink}}/slots?date=2020-01-01"
+          }
+        },
+        {
+          "name": "Slots: too far ahead",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links/{{calLink}}/slots?date=2099-01-01"
+          }
+        },
+        {
+          "name": "Deactivate second link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links/{{calOther}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isActive\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Slots: inactive link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links/{{calOther}}/slots?date={{calDate}}"
+          }
+        },
+        {
+          "name": "Slots: unknown link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links/01AAAAAAAAAAAAAAAAAAAAAAAA/slots?date={{calDate}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4 Calendar events",
+      "item": [
+        {
+          "name": "Events in a range",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"items\", function(){ pm.expect(j.items).to.be.an('array'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/calendar/events?from=2031-01-01&to=2031-01-31"
+          }
+        },
+        {
+          "name": "Events: no range",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/calendar/events"
+          }
+        },
+        {
+          "name": "Events: only from",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/calendar/events?from=2031-01-01"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5 Integrations",
+      "item": [
+        {
+          "name": "Google connect URL",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"a google url\", function(){ pm.expect(j.url).to.include('accounts.google.com'); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/integrations/google/connect-url",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"redirectUri\": \"http://localhost:3000/integrations/callback/\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Connect URL: unsupported provider",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/integrations/yahoo/connect-url",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"redirectUri\": \"http://localhost:3000/integrations/callback/\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Connect URL: bad redirectUri",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/integrations/google/connect-url",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"redirectUri\": \"nope\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Connect URL: empty kinds",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/integrations/google/connect-url",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"redirectUri\": \"http://localhost:3000/integrations/callback/\",\n  \"kinds\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Callback: missing fields",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/integrations/google/callback",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Callback: garbage state",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/integrations/google/callback",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"x\",\n  \"state\": \"!!!\",\n  \"redirectUri\": \"http://localhost:3000/integrations/callback/\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Callback: someone else's sign-in",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/integrations/google/callback",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"x\",\n  \"state\": \"eyJ1IjogIm90aGVyIiwgImsiOiBbIm1haWwiXX0\",\n  \"redirectUri\": \"http://localhost:3000/integrations/callback/\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "IMAP is not available",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 501\", function(){}); } else {",
+                  "  pm.test(\"Status is 501\", function(){ pm.expect(pm.response.code).to.be.oneOf([501]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/integrations/imap",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"address\": \"a@example.com\",\n  \"imapHost\": \"h\",\n  \"smtpHost\": \"h\",\n  \"username\": \"u\",\n  \"password\": \"not-a-real-password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Disconnect unknown account",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/integrations/accounts/01AAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6 Authentication and permissions",
+      "item": [
+        {
+          "name": "GET /scheduling-links without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "POST /scheduling-links without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /calendar/events?from=2031-01-01&to=2031-01-02 without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/calendar/events?from=2031-01-01&to=2031-01-02",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "GET /integrations/accounts without a token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = false;",
+                  "if (SKIP) { pm.test.skip(\"Status is 401\", function(){}); } else {",
+                  "  pm.test(\"Status is 401\", function(){ pm.expect(pm.response.code).to.be.oneOf([401]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/integrations/accounts",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot GET /scheduling-links",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot POST /scheduling-links",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"qa-view-{{calRun}}\",\n  \"title\": \"QA-Meet\",\n  \"durationOptions\": [\n    30\n  ],\n  \"weeklyHours\": {\n    \"mon\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"tue\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"wed\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"thu\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"fri\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"sat\": [],\n    \"sun\": []\n  },\n  \"timezone\": \"Asia/Karachi\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot GET /calendar/events?from=2031-01-01&to=2031-01-02",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/calendar/events?from=2031-01-01&to=2031-01-02",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot GET /integrations/accounts",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/integrations/accounts",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Viewer cannot POST /integrations/google/connect-url",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenViewer\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/integrations/google/connect-url",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenViewer}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"redirectUri\": \"http://localhost:3000/integrations/callback/\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rep does not see admin's links",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "  pm.test(\"hidden\", function(){ pm.expect(j.items.map(function(l){return l.id})).to.not.include(pm.environment.get('calLink')); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Rep cannot edit admin's link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links/{{calLink}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"hacked\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Rep cannot delete admin's link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links/{{calLink}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Rep cannot read slots of admin's link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"tokenRepA\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 403\", function(){}); } else {",
+                  "  pm.test(\"Status is 403\", function(){ pm.expect(pm.response.code).to.be.oneOf([403]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links/{{calLink}}/slots?date={{calDate}}",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenRepA}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "7 [GAP] rules fixed locally",
+      "item": [
+        {
+          "name": "Only the weekdays you work",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 201\", function(){}); } else {",
+                  "  pm.test(\"Status is 201\", function(){ pm.expect(pm.response.code).to.be.oneOf([201]); });",
+                  "  pm.test(\"remember id if created\", function(){ if (j.id) pm.environment.set('g1', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"qg1-{{calRun}}\",\n  \"title\": \"QA-Meet\",\n  \"durationOptions\": [\n    30\n  ],\n  \"weeklyHours\": {\n    \"mon\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"12:00\"\n      }\n    ]\n  },\n  \"timezone\": \"Asia/Karachi\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Edit slug to a taken one",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links/{{calOther}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"qa-{{calRun}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Unknown time zone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  pm.test(\"remember id if created\", function(){ if (j.id) pm.environment.set('g2', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"qg2-{{calRun}}\",\n  \"title\": \"QA-Meet\",\n  \"durationOptions\": [\n    30\n  ],\n  \"weeklyHours\": {\n    \"mon\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"tue\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"wed\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"thu\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"fri\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"sat\": [],\n    \"sun\": []\n  },\n  \"timezone\": \"Mars/Base\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "End before start",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "  pm.test(\"remember id if created\", function(){ if (j.id) pm.environment.set('g3', j.id); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"qg3-{{calRun}}\",\n  \"title\": \"QA-Meet\",\n  \"durationOptions\": [\n    30\n  ],\n  \"weeklyHours\": {\n    \"mon\": [\n      {\n        \"start\": \"17:00\",\n        \"end\": \"09:00\"\n      }\n    ],\n    \"tue\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"wed\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"thu\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"fri\": [\n      {\n        \"start\": \"09:00\",\n        \"end\": \"17:00\"\n      }\n    ],\n    \"sat\": [],\n    \"sun\": []\n  },\n  \"timezone\": \"Asia/Karachi\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Events: from after to",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/calendar/events?from=2031-02-02&to=2031-01-01"
+          }
+        },
+        {
+          "name": "Events: not dates",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/calendar/events?from=abc&to=def"
+          }
+        },
+        {
+          "name": "Huge link id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Huge account id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/integrations/accounts/zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+          }
+        },
+        {
+          "name": "Callback: null state",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 400\", function(){}); } else {",
+                  "  pm.test(\"Status is 400\", function(){ pm.expect(pm.response.code).to.be.oneOf([400]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/integrations/google/callback",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"x\",\n  \"state\": \"bnVsbA\",\n  \"redirectUri\": \"http://localhost:3000/integrations/callback/\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "8 Cleanup",
+      "item": [
+        {
+          "name": "Delete link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links/{{calLink}}"
+          }
+        },
+        {
+          "name": "Delete second link",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200\", function(){}); } else {",
+                  "  pm.test(\"Status is 200\", function(){ pm.expect(pm.response.code).to.be.oneOf([200]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links/{{calOther}}"
+          }
+        },
+        {
+          "name": "Deleted link is gone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"token\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 404\", function(){}); } else {",
+                  "  pm.test(\"Status is 404\", function(){ pm.expect(pm.response.code).to.be.oneOf([404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/scheduling-links/{{calLink}}",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Cleanup gap g1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"g1\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links/{{g1}}"
+          }
+        },
+        {
+          "name": "Cleanup gap g2",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"g2\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links/{{g2}}"
+          }
+        },
+        {
+          "name": "Cleanup gap g3",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var j={}; try{j=pm.response.json();}catch(e){}",
+                  "var SKIP = !pm.environment.get(\"g3\");",
+                  "if (SKIP) { pm.test.skip(\"Status is 200/404\", function(){}); } else {",
+                  "  pm.test(\"Status is 200/404\", function(){ pm.expect(pm.response.code).to.be.oneOf([200, 404]); });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/scheduling-links/{{g3}}"
+          }
+        }
+      ]
+    }
+  ]
+}
