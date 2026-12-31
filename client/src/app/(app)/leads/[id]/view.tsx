@@ -15,10 +15,11 @@ function Inner({ l, reload }: { l: LeadFull; reload: () => Promise<unknown> }) {
       <div className="detail-head"><h1>{l.title}</h1>
         {l.convertedDealId && <a className="btn" href={`/deals/${l.convertedDealId}/`}>View deal</a>}
         {act.canConvert && <Button variant="primary" onClick={act.openConvert}>Convert to deal</Button>}
+        {act.openEdit && <Button onClick={act.openEdit}><Icon name="pencil" size={16} /> Edit</Button>}
         {act.canWrite && <Button busy={act.a.busy} onClick={act.archive}><Icon name="archive" size={16} /> {l.isArchived ? 'Unarchive' : 'Archive'}</Button>}
         {act.canDelete && <Pop trigger={(t) => <button className="btn icon" onClick={t} aria-label="More"><Icon name="more" size={18} /></button>}><button style={{ color: 'var(--bad)' }} onClick={act.remove}><Icon name="trash" size={16} /> Delete lead</button></Pop>}</div>
       <ErrorBox error={act.a.error} />
-      <Layout left={<LeadSections l={l} />} right={<RecordTabs kind="lead" id={l.id} leadId={l.id} contactId={l.contactId} organizationId={l.organizationId} onChanged={reload} />} />
+      <Layout left={<LeadSections l={l} onEdit={act.openEdit} />} right={<RecordTabs kind="lead" id={l.id} leadId={l.id} contactId={l.contactId} organizationId={l.organizationId} onChanged={reload} />} />
       {act.modal}
     </SubLayout>
   );

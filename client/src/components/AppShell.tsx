@@ -2,14 +2,17 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { DEV_BYPASS, configureAuth, getAccessToken, login, logout } from '@/lib/auth';
-import { get } from '@/lib/api/client';
+import { ApiError, get } from '@/lib/api/client';
 import type { User } from '@shared/types/user';
 import type { Permission } from '@shared/types/permissions';
 import { Loading, initials } from './ui';
+import { allowedFor, homeFor } from '@/lib/routing';
 import { Icon, type IconName } from './icons';
+import { GuideToasts, SampleDataButton, showTipsAgain, type SampleInfo } from './GettingStarted';
 
 export interface Me { user: User; role: { id: string; name: string } | null; permissions: Permission[] }
-const MeContext = createContext<{ me: Me; can: (p: Permission) => boolean } | null>(null);
+// isPlatformAdmin: Salesync's own admins, who can create customer companies. The server decides; this only shows or hides the menu.
+const MeContext = createContext<{ me: Me; can: (p: Permission) => boolean; isPlatformAdmin: boolean; refreshMe: () => Promise<void> } | null>(null);
 export const useMe = () => { const c = useContext(MeContext); if (!c) throw new Error('useMe outside AppShell'); return c; };
 
 const CrumbCtx = createContext<(c: string[]) => void>(() => undefined);
@@ -26,6 +29,7 @@ const NAV: { href: string; label: string; icon: IconName }[] = [
   { href: '/leads/', label: 'Leads', icon: 'leads' }, { href: '/insights/', label: 'Insights', icon: 'insights' }, { href: '/inbox/', label: 'Sales Inbox', icon: 'inbox' },
 ];
 const MORE: typeof NAV = [{ href: '/projects/', label: 'Projects', icon: 'projects' }, { href: '/canvas/', label: 'Canvas', icon: 'canvas' }, { href: '/settings/', label: 'Settings', icon: 'settings' }];
+const COMPANIES: (typeof NAV)[number] = { href: '/companies/', label: 'Companies', icon: 'org' };
 const ADD: { label: string; href: string; icon: IconName }[] = [
   { label: 'Deal', href: '/deals/?new=1', icon: 'deals' }, { label: 'Lead', href: '/leads/?new=1', icon: 'leads' }, { label: 'Contact', href: '/contacts/?new=contact', icon: 'contact' },
   { label: 'Organization', href: '/contacts/?new=org', icon: 'org' }, { label: 'Activity', href: '/calendar/?new=1', icon: 'activities' },
@@ -60,49 +64,75 @@ export function Pop({ trigger, children, align }: { trigger: (toggle: () => void
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const [me, setMe] = useState<Me | null>(null); const [error, setError] = useState<string>(); const [crumbs, setCrumbs] = useState<string[]>([]); const [more, setMore] = useState(false);
-  const [subOpen, setSubOpen] = useState(true); const [hasSub, setHasSub] = useState(false);
+  const [me, setMe] = useState<Me | null>(null); const [error, setError] = useState<unknown>(); const [crumbs, setCrumbs] = useState<string[]>([]); const [moreOpen, setMoreOpen] = useState(false);
+  const [subOpen, setSubOpen] = useState(true); const [hasSub, setHasSub] = useState(false); const [platform, setPlatform] = useState<boolean | null>(null);
+  const [sample, setSample] = useState<SampleInfo | null>(null);
   useEffect(() => { setSubOpen(localStorage.getItem('subnav') !== 'closed'); }, []);
   useEffect(() => {
     configureAuth();
     (async () => {
       if (!(await getAccessToken())) { await login(); return; }
-      try { setMe(await get<Me>('/me')); }
-      catch (e) { setError((e as Error).message); }
+      try {
+        // All three before showing anything: the platform admin gets a different, smaller app, and a new company's first open
+        // waits while its sample records are made (a few seconds, once), so the first screen already shows them.
+        const [m, access, samples] = await Promise.all([
+          get<Me>('/me'), get<{ isPlatformAdmin: boolean }>('/platform/access').catch(() => ({ isPlatformAdmin: false })),
+          get<SampleInfo>('/sample-data').catch(() => null),
+        ]);
+        setPlatform(access.isPlatformAdmin); setSample(samples); setMe(m);
+      }
+      catch (e) { setError(e); }
     })();
   }, []);
-  if (error) return <div className="main"><div className="err">Could not load your account: {error}. <button className="btn" onClick={() => logout()}>Sign out</button></div></div>;
-  if (!me) return <Loading />;
+  // A typed or bookmarked address this person can't use (the platform admin on a CRM page, anyone else on Companies): one hop home.
+  const away = !!me && platform !== null && !allowedFor(path, platform);
+  useEffect(() => { if (away && me && platform !== null) window.location.replace(homeFor(me, platform)); }, [away]);
+  // The sign-in worked but Salesync refused the account: it was deactivated, or has no Salesync record.
+  if (error instanceof ApiError && error.status === 403) return <NoAccess />;
+  if (error instanceof ApiError && error.status === 401) return <Loading />; // on its way to the sign-in page
+  if (error) return <div className="main"><div className="err">Could not load your account: {(error as Error).message}. <button className="btn" onClick={() => location.reload()}>Try again</button> <button className="btn" onClick={() => logout()}>Sign out</button></div></div>;
+  if (!me || platform === null || away) return <Loading />;
   const can = (p: Permission) => DEV_BYPASS || me.permissions.includes(p);
   const active = (href: string) => path.startsWith(href.slice(0, -1));
-  const current = [...NAV, ...MORE].find((n) => active(n.href));
+  // Company admins manage their team in Settings → Team. The platform admin has no team and no CRM.
+  const showTeam = can('users:manage') && !platform;
+  const nav = platform ? [COMPANIES] : NAV;
+  const more = platform ? [] : MORE;
+  const refreshMe = async () => setMe(await get<Me>('/me'));
+  const current = [...nav, ...more].find((n) => active(n.href));
   const trail = crumbs.length ? crumbs : current ? [current.label] : [];
   return (
-    <MeContext.Provider value={{ me, can }}>
+    <MeContext.Provider value={{ me, can, isPlatformAdmin: platform, refreshMe }}>
       <CrumbCtx.Provider value={setCrumbs}><SubCtx.Provider value={{ open: subOpen, setHas: setHasSub }}>
         <div className="shell">
           <nav className="side" aria-label="Main">
             <div className="logo">salesync</div>
-            {NAV.map((n) => <a key={n.href} href={n.href} className={active(n.href) ? 'active' : ''}><Icon name={n.icon} size={20} /><span className="l">{n.label}</span></a>)}
-            <a href="#" className={MORE.some((n) => active(n.href)) ? 'active' : ''} onClick={(e) => { e.preventDefault(); setMore(!more); }} aria-expanded={more}><Icon name="more" size={20} /><span className="l">More</span></a>
-            {more && MORE.map((n) => <a key={n.href} href={n.href} className={active(n.href) ? 'active' : ''} style={{ marginLeft: 14 }}><Icon name={n.icon} size={18} /><span className="l">{n.label}</span></a>)}
+            {nav.map((n) => <a key={n.href} href={n.href} className={active(n.href) ? 'active' : ''}><Icon name={n.icon} size={20} /><span className="l">{n.label}</span></a>)}
+            {more.length > 0 && <a href="#" className={more.some((n) => active(n.href)) ? 'active' : ''} onClick={(e) => { e.preventDefault(); setMoreOpen(!moreOpen); }} aria-expanded={moreOpen}><Icon name="more" size={20} /><span className="l">More</span></a>}
+            {moreOpen && more.map((n) => <a key={n.href} href={n.href} className={active(n.href) ? 'active' : ''} style={{ marginLeft: 14 }}><Icon name={n.icon} size={18} /><span className="l">{n.label}</span></a>)}
             <div className="spacer" />
           </nav>
           <div className="frame">
             <header className="topbar">
               {hasSub && <button className="collapse-btn" aria-label={subOpen ? 'Hide side panel' : 'Show side panel'} title={subOpen ? 'Hide side panel' : 'Show side panel'} onClick={() => { localStorage.setItem('subnav', subOpen ? 'closed' : 'open'); setSubOpen(!subOpen); }}><Icon name="collapse" size={22} style={subOpen ? undefined : { transform: 'scaleX(-1)' }} /></button>}
               <div className="crumb">{trail.map((c, i) => <span key={c + i} style={{ display: 'contents' }}>{i > 0 && <span className="sep">/</span>}<span className={i < trail.length - 1 ? 'dim' : ''}>{c}</span></span>)}</div>
-              <GlobalSearch />
-              <Pop trigger={(t) => <button className="round" aria-label="Add new" onClick={t}><Icon name="plus" size={20} /></button>}>
-                {ADD.map((a) => <a key={a.label} href={a.href}><Icon name={a.icon} size={16} />{a.label}</a>)}
-              </Pop>
+              {platform ? <div className="grow" style={{ flex: 1 }} /> : <>
+                <GlobalSearch />
+                <Pop trigger={(t) => <button className="round" aria-label="Add new" onClick={t}><Icon name="plus" size={20} /></button>}>
+                  {ADD.map((a) => <a key={a.label} href={a.href}><Icon name={a.icon} size={16} />{a.label}</a>)}
+                </Pop></>}
               <Pop trigger={(t) => <button className="me" aria-label="Account" onClick={t}>{initials(me.user.name)}</button>}>
                 <div style={{ padding: '8px 10px' }}><strong>{me.user.name}</strong><div className="muted" style={{ fontSize: 12 }}>{me.user.email}</div></div>
-                <a href="/settings/"><Icon name="settings" size={16} />Settings</a>
+                <a href="/account/"><Icon name="contact" size={16} />My account</a>
+                <button onClick={() => showTipsAgain(me.user.id)}><Icon name="info" size={16} />Show tips again</button>
+                {showTeam && <a href="/settings/?tab=team"><Icon name="team" size={16} />Team</a>}
+                {!platform && <a href="/settings/"><Icon name="settings" size={16} />Settings</a>}
                 <button onClick={() => void logout()}><Icon name="logout" size={16} />Sign out</button>
               </Pop>
             </header>
             <div className="body"><main className="main">{children}</main></div>
+            {sample && !platform && <SampleDataButton info={sample} />}
+            <GuideToasts userId={me.user.id} path={path} platform={platform} admin={showTeam} sample={sample} />
           </div>
         </div>
       </SubCtx.Provider></CrumbCtx.Provider>
@@ -110,7 +140,19 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-                                                                                                                  
+function NoAccess() {
+  return (
+    <div className="main" style={{ display: 'grid', placeItems: 'center', minHeight: '70vh' }}>
+      <div className="card" role="alert" style={{ maxWidth: 440, padding: '28px 28px 22px', textAlign: 'center' }}>
+        <Icon name="lock" size={28} />
+        <h1 style={{ fontSize: 20, margin: '10px 0 6px' }}>Your account isn&apos;t active</h1>
+        <p className="muted" style={{ margin: '0 0 18px' }}>Your company&apos;s admin has deactivated your Salesync account, or it hasn&apos;t been set up yet. Ask them to give you access again.</p>
+        <button className="btn primary" onClick={() => void logout()}>Sign out</button>
+      </div>
+    </div>
+  );
+}
+
 export function SubLayout({ nav, children }: { nav: ReactNode; children: ReactNode }) {
   const { open, setHas } = useContext(SubCtx);
   useEffect(() => { setHas(true); return () => setHas(false); }, [setHas]);

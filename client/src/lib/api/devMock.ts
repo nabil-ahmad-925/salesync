@@ -29,8 +29,155 @@ function mockInsights(q: Record<string, string | number | boolean | null | undef
     funnel: [{ stage: 'Reached', count: reached }, { stage: 'Replies', count: replies }, { stage: 'Leads', count: sum('leads') }, { stage: 'Meetings', count: sum('meetings') }, { stage: 'Deals won', count: sum('dealsWon') }], daily, perChannel };
 }
 
+// Preview companies for the platform admin's Companies screen. Creating one adds it here until the page reloads.
+const companies: Record<string, unknown>[] = [
+  { id: 'platform', name: 'Salesync', adminName: 'Husnain Abbas', adminEmail: 'dev@example.com', adminUserId: 'u1', status: 'active', createdAt: '2026-11-02T09:00:00.000Z', createdBy: 'u1', adminStatus: 'active', isPlatform: true },
+  { id: 't-acme', name: 'Acme Corp', adminName: 'Ayesha Khan', adminEmail: 'ayesha@acme.example', adminUserId: 'u9', status: 'active', createdAt: '2026-12-20T09:00:00.000Z', createdBy: 'u1', adminStatus: 'invited', isPlatform: false },
+];
+
+// Preview team for the Team screen and My account. Changes stay until the page reloads.
+const meUser = { id: 'u1', tenantId: 'platform', email: 'dev@example.com', name: 'Husnain Abbas', roleId: 'r-admin', isActive: true, avatarUrl: null, timezone: null as string | null, lastLoginAt: ts, createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null };
+const sysRole = (name: string) => ({ id: `r-${name}`, name, permissions: [], isSystem: true, createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null });
+const roles = ['admin', 'manager', 'rep', 'viewer'].map(sysRole);
+const person = (id: string, name: string, email: string, role: string, inviteStatus: string, extra: Record<string, unknown> = {}) => ({ ...meUser, id, name, email, roleId: `r-${role}`, inviteStatus, lastLoginAt: inviteStatus === 'invited' ? null : ts, ...extra });
+const team: Record<string, unknown>[] = [
+  { ...meUser, inviteStatus: 'active' },
+  person('u2', 'Sara Malik', 'sara@example.com', 'manager', 'active'),
+  person('u3', 'Bilal Ahmed', 'bilal@example.com', 'rep', 'active'),
+  person('u4', 'Zainab Raza', 'zainab@example.com', 'rep', 'invited'),
+  person('u5', 'Omar Farooq', 'omar@example.com', 'viewer', 'disabled', { isActive: false }),
+];
+
+// Preview: the sample-data button shows until clicked (this page load only).
+const sampleState = { status: 'ready', count: 38, canClear: true };
+
+
+// Preview activities, saved filters and availability. Changes stay until the page reloads.
+const dayOff = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const act = (id: string, type: string, subject: string, day: number, time: string | null, extra: Record<string, unknown> = {}) => ({ id, type, subject, done: false, doneAt: null, dueDate: dayOff(day), dueTime: time, durationMinutes: time ? 30 : null, priority: null, ownerId: 'u1', dealId: null, leadId: null, contactId: null, organizationId: null, participantIds: [], attendeeEmails: [], location: null, videoLink: null, note: null, calendarAccountId: null, externalEventId: null, calendarSyncPending: false, calendarSyncError: null, calendarSyncAction: null, pendingOldCalendarAccountId: null, pendingOldExternalEventId: null, calendarEventRemoved: false, pendingLookupExternalEventId: null, createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null, ...extra });
+const acts: Record<string, unknown>[] = [
+  act('a1', 'meeting', '[Sample] Contract decision: review terms', 0, '11:00', { dealId: 'd3', contactId: 'pe1', organizationId: 'o1', priority: 'high', durationMinutes: 60 }),
+  act('a2', 'meeting', '[Sample] Introduce Projects to the team', 0, null),
+  act('a3', 'call', '[Sample] Security decision: reminder call', 1, '15:30', { dealId: 'd2', contactId: 'pe1', organizationId: 'o1', priority: 'medium' }),
+  act('a4', 'call', '[Sample] Pricing follow-up', -4, '10:00', { done: true, doneAt: ts, dealId: 'd2' }),
+  act('a5', 'task', '[Sample] Send proposal draft', -1, null, { leadId: 'le1', priority: 'low' }),
+  act('a6', 'email', '[Sample] Share case study', 3, '09:00', { contactId: 'pe1', ownerId: 'u2' }),
+  act('a7', 'lunch', '[Sample] Lunch with Bluecore', 2, '13:00', { organizationId: 'o2', durationMinutes: 90, location: 'Cafe Aylanto' }),
+  act('a8', 'deadline', '[Sample] Tender submission', 6, null, { dealId: 'd3' }),
+];
+const savedFilters: Record<string, unknown>[] = [];
+const schedLinks: Record<string, unknown>[] = [{ id: 'sl1', ownerId: 'u1', slug: 'sales-call', title: 'Sales call', durationOptions: [30, 45], weeklyHours: { mon: [{ start: '09:00', end: '17:00' }], tue: [{ start: '09:00', end: '17:00' }], wed: [{ start: '09:00', end: '13:00' }] }, timezone: 'Asia/Karachi', bufferMinutes: 10, minNoticeHours: 4, maxDaysAhead: 30, isActive: true, createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null }];
+type Q = Record<string, string | number | boolean | null | undefined>;
+function listActs(q: Q, own = false) {
+  let xs = acts.filter((a) => !a.deletedAt);
+  if (q.from) xs = xs.filter((a) => String(a.dueDate) >= String(q.from)); if (q.to) xs = xs.filter((a) => String(a.dueDate) <= String(q.to));
+  if (q.done === 'false' || q.done === 'true') xs = xs.filter((a) => a.done === (q.done === 'true'));
+  if (q.type) xs = xs.filter((a) => a.type === q.type);
+  if (own || q.mine) xs = xs.filter((a) => a.ownerId === 'u1'); else if (q.ownerId) xs = xs.filter((a) => a.ownerId === q.ownerId);
+  for (const k of ['dealId', 'leadId', 'contactId', 'organizationId']) if (q[k]) xs = xs.filter((a) => a[k] === q[k]);
+  if (q.filter) { try { const f = JSON.parse(String(q.filter)) as { match: string; conditions: { field: string; operator: string; value?: unknown }[] }; const t = (a: Record<string, unknown>, c: { field: string; operator: string; value?: unknown }) => { const v = a[c.field]; const empty = v === null || v === undefined || v === ''; return c.operator === 'is_empty' ? empty : c.operator === 'is_not_empty' ? !empty : c.operator === 'in' ? Array.isArray(c.value) && c.value.includes(v) : c.operator === 'contains' ? String(v ?? '').toLowerCase().includes(String(c.value ?? '').toLowerCase()) : c.operator === 'eq' ? v === c.value : true; }; xs = xs.filter((a) => (f.match === 'any' ? f.conditions.some((c) => t(a, c)) : f.conditions.every((c) => t(a, c)))); } catch { /* ignore */ } }
+  return { items: xs.map((a) => ({ ...a })) };
+}
+function mockActivityWrite(method: string, path: string, body: unknown): unknown {
+  const b = (body ?? {}) as Record<string, unknown>;
+  if (method === 'POST' && path === '/activities') { const a = act(`a${Date.now()}`, String(b.type), String(b.subject), 0, null, { ...b, createdAt: new Date().toISOString() }); acts.push(a); return a; }
+  let m = /^\/activities\/(\w+)\/done$/.exec(path); if (m) { const a = acts.find((x) => x.id === m![1]); if (a) Object.assign(a, { done: b.done !== false, doneAt: b.done !== false ? new Date().toISOString() : null }); return a; }
+  m = /^\/activities\/(\w+)$/.exec(path); if (m) { const a = acts.find((x) => x.id === m![1]); if (!a) return {}; if (method === 'DELETE') { a.deletedAt = ts; return { ok: true }; } Object.assign(a, b); return a; }
+  if (method === 'POST' && path === '/saved-filters') { const f = { id: `f${Date.now()}`, ownerId: 'u1', isShared: false, match: 'all', ...b }; savedFilters.push(f); return f; }
+  m = /^\/saved-filters\/(\w+)$/.exec(path); if (m) { const i = savedFilters.findIndex((x) => x.id === m![1]); if (method === 'DELETE') { savedFilters.splice(i, 1); return { ok: true }; } Object.assign(savedFilters[i]!, b); return savedFilters[i]; }
+  if (method === 'POST' && path === '/scheduling-links') { const l = { id: `sl${Date.now()}`, ownerId: 'u1', bufferMinutes: 0, minNoticeHours: 4, maxDaysAhead: 30, isActive: true, ...b }; schedLinks.push(l); return l; }
+  m = /^\/scheduling-links\/(\w+)$/.exec(path); if (m) { const i = schedLinks.findIndex((x) => x.id === m![1]); if (method === 'DELETE') { schedLinks.splice(i, 1); return { ok: true }; } Object.assign(schedLinks[i]!, b); return schedLinks[i]; }
+  return undefined;
+}
+
+// Preview only: a small project board with tasks.
+const day = (n: number) => { const d = new Date(Date.now() + n * 86_400_000); return d.toISOString().slice(0, 10); };
+const phases = [['ph1', 'Kick-off', '#2563eb'], ['ph2', 'Setup', '#7c3aed'], ['ph3', 'Testing', '#e0a100'], ['ph4', 'Go-Live', '#16a34a']].map(([id, name, color], i) => ({ id: id!, name: name!, color: color!, rank: `r${i}` }));
+const project = (id: string, title: string, columnId: string, extra: Record<string, unknown> = {}) => ({ id, title, columnId, rank: id, summary: '', clientName: null as string | null, liveUrl: null, repoUrl: null, completedOn: null as string | null,
+  techStack: [] as string[], tags: [] as string[], startDate: null as string | null, endDate: null as string | null, linkedDealIds: [] as string[], progressSource: 'tasks', memberIds: ['u1'], looms: [], links: [], credentials: [], checklist: [] as { done: boolean }[],
+  attachmentFileIds: [] as string[], isArchived: false, archivedAt: null as string | null, version: 0, createdAt: ts, updatedAt: ts, createdBy: 'u1', ...extra });
+const projects = [
+  project('pr1', '[Sample] Clinic booking system', 'ph2', { clientName: 'Crescent Health', tags: ['Web'], startDate: day(-12), endDate: day(24), linkedDealIds: ['d2'] }),
+  project('pr2', '[Sample] Company website', 'ph1', { clientName: 'Bluecore Systems', startDate: day(-30), endDate: day(-2), memberIds: ['u2'] }),
+  project('pr3', '[Sample] Support desk rollout', 'ph3', { clientName: 'Axiom Telecom', tags: ['Support', 'Web'], startDate: day(5), endDate: day(60), memberIds: ['u1', 'u3'] }),
+];
+const ptask = (id: string, projectId: string, phaseId: string, subject: string, due: number, done = false, priority: string | null = null) => ({ id, projectId, phaseId, groupId: null, subject, done, doneAt: done ? ts : null, startDate: null, dueDate: day(due), assigneeIds: ['u1'], priority, notesCount: 0, description: '', milestone: false, parentId: null as string | null, dependsOn: [] as string[], version: 0, createdAt: ts, updatedAt: ts, createdBy: 'u1' });
+const ptasks = [ptask('t1', 'pr1', 'ph2', 'Agree the booking flow', -6, true), ptask('t2', 'pr1', 'ph2', 'Design the booking screens', 3, false, 'high'), ptask('t3', 'pr1', 'ph3', 'Test with clinic staff', 18), ptask('t4', 'pr2', 'ph1', 'Collect page content', -4, false, 'medium'), ptask('t5', 'pr3', 'ph3', 'Write the test plan', 12, false, 'low')];
+const pnotes: { id: string; taskId: string; authorId: string; content: string; createdAt: string; updatedAt: string }[] = [];
+function shownProject(p: (typeof projects)[number]) {
+  const fromList = p.progressSource === 'checklist'; const all = fromList ? p.checklist : ptasks.filter((t) => t.projectId === p.id);
+  const done = all.filter((t) => t.done).length;
+  return { ...p, progress: { source: p.progressSource, done, total: all.length, percent: all.length ? Math.round((done / all.length) * 100) : 0 } };
+}
+function listTasks(q: Record<string, unknown>) {
+  const status = q.status || 'open'; const who = q.assigneeId === 'me' ? 'u1' : q.assigneeId;
+  return ptasks.filter((t) => (status === 'all' || t.done === (status === 'done')) && (!q.projectId || t.projectId === q.projectId) && (!q.phaseId || t.phaseId === q.phaseId) && (!q.priority || t.priority === q.priority)
+    && (!who || t.assigneeIds.includes(String(who))) && (!q.dueFrom || t.dueDate >= String(q.dueFrom)) && (!q.dueTo || t.dueDate <= String(q.dueTo))).map((t) => ({ ...t }));
+}
+// Preview only: a mailbox can be "connected" without any real provider.
+const mailboxes: { id: string; ownerId: string; provider: string; address: string; isShared: boolean; status: string; statusMessage: null; lastSyncAt: string | null; setupPending: boolean }[] = [];
+function mockMailWrite(method: string, path: string, body: unknown): unknown {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const c = /^\/integrations\/(google|microsoft)\/connect-url$/.exec(path);
+  if (method === 'POST' && c && (b.kinds as string[] | undefined)?.join() === 'mail') {
+    mailboxes.splice(0, mailboxes.length, { id: 'mb1', ownerId: 'u1', provider: c[1]!, address: String(b.loginHint), isShared: false, status: 'connected', statusMessage: null, lastSyncAt: null, setupPending: true });
+    return { preview: true };
+  }
+  if (method === 'POST' && /\/start-sync$/.test(path)) { Object.assign(mailboxes[0]!, { setupPending: false, lastSyncAt: new Date().toISOString() }); return mailboxes[0]; }
+  return undefined;
+}
+function mockProjectWrite(method: string, path: string, body: unknown): unknown {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const nm = /^\/project-tasks\/(\w+)\/notes(?:\/(\w+))?$/.exec(path); if (nm) {
+    const t = ptasks.find((x) => x.id === nm[1])!; const i = pnotes.findIndex((x) => x.id === nm[2]);
+    if (method === 'DELETE') { pnotes.splice(i, 1); t.notesCount--; return { ok: true }; }
+    if (method === 'PATCH') return Object.assign(pnotes[i]!, b);
+    const now = new Date().toISOString(); const n = { id: `n${Date.now()}`, taskId: t.id, authorId: 'u1', content: String(b.content), createdAt: now, updatedAt: now }; pnotes.unshift(n); t.notesCount++; return n;
+  }
+  if (method === 'POST' && path === '/projects') { const p = project(`pr${Date.now()}`, String(b.title), String(b.columnId), b); projects.push(p); return shownProject(p); }
+  if (method === 'POST' && path === '/project-columns') { const c = { id: `ph${Date.now()}`, name: String(b.name), color: String(b.color), rank: `r${phases.length}` }; const at = phases.findIndex((x) => x.id === b.beforeId); phases.splice(at < 0 ? phases.length : at, 0, c); phases.forEach((x, i) => { x.rank = `r${String(i).padStart(3, '0')}`; }); return c; }
+  let m = /^\/project-columns\/(\w+)$/.exec(path); if (m) { const i = phases.findIndex((x) => x.id === m![1]); if (method === 'DELETE') { phases.splice(i, 1); return { ok: true }; } Object.assign(phases[i]!, b); return phases[i]; }
+  if (method === 'POST' && path === '/project-tasks') { const t = { ...ptask(`t${Date.now()}`, '', '', '', 0), dueDate: null, assigneeIds: [], ...b } as unknown as (typeof ptasks)[number]; ptasks.push(t); return t; }
+  m = /^\/project-tasks\/(\w+)(\/(done|undone))?$/.exec(path); if (m) { const i = ptasks.findIndex((x) => x.id === m![1]); if (method === 'DELETE') { ptasks.splice(i, 1); return { ok: true }; } Object.assign(ptasks[i]!, m[3] ? { done: m[3] === 'done' } : b); return ptasks[i]; }
+  m = /^\/projects\/(\w+)(\/(move|archive|unarchive))?$/.exec(path); if (m) { const i = projects.findIndex((x) => x.id === m![1]); const p = projects[i]; if (!p) return undefined; if (method === 'DELETE') { projects.splice(i, 1); return { ok: true }; }
+    Object.assign(p, m[3] === 'archive' ? { isArchived: true, archivedAt: new Date().toISOString() } : m[3] === 'unarchive' ? { isArchived: false, columnId: b.columnId ?? p.columnId } : m[3] === 'move' ? { columnId: b.columnId } : b); return shownProject(p); }
+  return undefined;
+}
+
+// Canvas preview: two folders and one board with a note and a link on it.
+const cvFolders: Record<string, unknown>[] = [{ id: 'cf1', parentId: null, name: 'Sales playbooks', rank: 'a', createdAt: ts, updatedAt: ts }, { id: 'cf2', parentId: 'cf1', name: 'Onboarding', rank: 'b', createdAt: ts, updatedAt: ts }];
+const cvBoards: Record<string, unknown>[] = [{ id: 'cv1', folderId: null, title: 'Account plan', tags: ['planning'], isArchived: false, viewport: { x: 0, y: 0, zoom: 1 }, createdAt: ts, updatedAt: ts }];
+const cvNode = (id: string, x: number, y: number, extra: Record<string, unknown>) => ({ id, canvasId: 'cv1', x, y, width: 260, height: 140, zIndex: 0, color: null, version: 0, ...extra });
+const cvNodes: Record<string, unknown>[] = [cvNode('n1', 80, 80, { type: 'text', markdown: 'Goals for this account', color: '#3b73d9' }), cvNode('n2', 460, 200, { type: 'link', url: 'https://example.com' })];
+const cvEdges: Record<string, unknown>[] = [{ id: 'e1', canvasId: 'cv1', fromNodeId: 'n1', toNodeId: 'n2', label: 'research', fromSide: 'right', toSide: 'left' }];
+function mockCanvas(method: string, path: string, body: unknown, q: Record<string, unknown> = {}): unknown {
+  const b = (body ?? {}) as Record<string, unknown>; const now = new Date().toISOString();
+  if (path === '/canvas-folders') { if (method === 'GET') return { items: cvFolders }; const f = { parentId: null, ...b, id: `cf${Date.now()}`, rank: 'z', createdAt: now, updatedAt: now }; cvFolders.push(f); return f; }
+  let m = /^\/canvas-folders\/(\w+)$/.exec(path);
+  if (m) { const i = cvFolders.findIndex((f) => f.id === m![1]); if (method === 'DELETE') { cvFolders.splice(i, 1); return { ok: true }; } return Object.assign(cvFolders[i]!, b); }
+  if (path === '/canvases') {
+    if (method === 'POST') { const c = { folderId: null, tags: [], ...b, id: `cv${Date.now()}`, isArchived: false, viewport: { x: 0, y: 0, zoom: 1 }, createdAt: now, updatedAt: now }; cvBoards.push(c); return c; }
+    const text = q.q ? String(q.q).toLowerCase() : ''; const archived = !!q.archived;
+    return { items: cvBoards.filter((c) => c.isArchived === archived && (!q.tag || (c.tags as string[]).includes(String(q.tag))) && (text ? String(c.title).toLowerCase().includes(text) : archived || c.folderId === (q.folderId ?? null))) };
+  }
+  m = /^\/canvases\/(\w+)(\/changes)?$/.exec(path); if (!m) return undefined;
+  const c = cvBoards.find((x) => x.id === m![1]); if (!c) return undefined;
+  if (m[2]) {
+    const put = (list: Record<string, unknown>[], items: Record<string, unknown>[], extra: (x: Record<string, unknown>) => Record<string, unknown>) => items.map((x) => { const i = list.findIndex((y) => y.id === x.id); const next = { ...(list[i] ?? {}), ...x, ...extra(x), canvasId: c.id }; if (i < 0) list.push(next); else list[i] = next; return next; });
+    const drop = (list: Record<string, unknown>[], ids: string[]) => ids.forEach((id) => { const i = list.findIndex((y) => y.id === id); if (i >= 0) list.splice(i, 1); });
+    const nodes = put(cvNodes, b.upsertNodes as Record<string, unknown>[], (x) => ({ version: x.version === undefined ? 0 : Number(x.version) + 1 }));
+    put(cvEdges, b.upsertEdges as Record<string, unknown>[], () => ({})); drop(cvNodes, b.deleteNodeIds as string[]); drop(cvEdges, b.deleteEdgeIds as string[]);
+    return { nodes };
+  }
+  if (method === 'GET') return { canvas: c, nodes: cvNodes.filter((n) => n.canvasId === c.id), edges: cvEdges.filter((e) => e.canvasId === c.id) };
+  if (method === 'DELETE') { cvBoards.splice(cvBoards.indexOf(c), 1); return { ok: true }; }
+  return Object.assign(c, b, { updatedAt: now });
+}
+
 export function devMock(method: string, path: string, body?: unknown, query?: Record<string, string | number | boolean | null | undefined>): unknown {
+  if (/^\/canvas/.test(path)) return mockCanvas(method, path, body, query);
   if (method !== 'GET') {
+    const w = mockActivityWrite(method, path, body) ?? mockProjectWrite(method, path, body) ?? mockMailWrite(method, path, body); if (w !== undefined) return w;
                                                                                                      
     const mv = /^\/deals\/(\w+)\/(move|won|lost|reopen)$/.exec(path); const d = mv && deals.find((x) => x.id === mv[1]);
     if (d && mv) {
@@ -38,24 +185,64 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
       else d.status = mv[2] === 'reopen' ? 'open' : mv[2]!;
       return d;
     }
+    if (method === 'POST' && path === '/tenants') {
+      const b = body as { companyName: string; adminName: string; adminEmail: string };
+      if (companies.some((c) => c.adminEmail === b.adminEmail)) throw new Error('That email already has a Salesync account. Each person can belong to one company only.');
+      const c = { id: `t-${Date.now()}`, name: b.companyName, adminName: b.adminName, adminEmail: b.adminEmail, adminUserId: 'u-new', status: 'active', createdAt: new Date().toISOString(), createdBy: 'u1', adminStatus: 'invited', isPlatform: false };
+      companies.unshift(c); return c;
+    }
+    if (/^\/tenants\/[^/]+\/resend-invite$/.test(path)) return { ok: true };
+    if (method === 'PATCH' && path === '/me') { Object.assign(meUser, body); Object.assign(team[0]!, body); return meUser; }
+    if (method === 'POST' && path === '/users') {
+      const b = body as { name: string; email: string; roleId: string };
+      if (team.some((u) => u.email === b.email)) throw new Error('That email already has a Salesync account. Each person can belong to one company only.');
+      const u = { ...meUser, id: `u-${Date.now()}`, name: b.name, email: b.email, roleId: b.roleId, lastLoginAt: null, inviteStatus: 'invited' };
+      team.push(u); return u;
+    }
+    const um = /^\/users\/([^/]+)(\/role|\/resend-invite)?$/.exec(path); const tu = um && team.find((u) => u.id === um[1]);
+    if (tu && um) {
+      if (um[2] === '/resend-invite') return { ok: true };
+      const b = body as { roleId?: string; isActive?: boolean };
+      Object.assign(tu, b, b.isActive === false ? { inviteStatus: 'disabled' } : b.isActive === true ? { inviteStatus: tu.lastLoginAt ? 'active' : 'invited' } : {});
+      return tu;
+    }
+    if (method === 'DELETE' && path === '/sample-data') { sampleState.status = 'cleared'; sampleState.canClear = false; return { ...sampleState }; }
+    // Lead edits and archive/unarchive change the sample lead, so the screens show the result in preview.
+    if (method === 'PATCH' && /^\/leads\/\w+$/.test(path)) { Object.assign(lead, body); return lead; }
+    const la = /^\/leads\/\w+\/(archive|unarchive)$/.exec(path);
+    if (la) { Object.assign(lead, { isArchived: la[1] === 'archive', archivedAt: la[1] === 'archive' ? new Date().toISOString() : null }); return lead; }
     return {};
   }
   const page = (items: unknown[]) => ({ items });
   switch (path) {
-    case '/me': return { user: { id: 'u1', email: 'dev@example.com', name: 'Husnain Abbas', roleId: 'admin', isActive: true, avatarUrl: null, timezone: 'UTC' }, role: { id: 'admin', name: 'admin' }, permissions: [] };
+    case '/me': return { user: { ...meUser }, role: { id: 'r-admin', name: 'admin' }, permissions: [] };
+    case '/users': return page(team.map((u) => ({ ...u })));
+    case '/roles': return page(roles);
     case '/pipelines': return page([pipeline, pipeline2]);
     case '/channels': return page([{ id: 'c1', key: 'linkedin', name: 'LinkedIn', color: '#0a66c2', order: 0, isActive: true }, { id: 'c2', key: 'upwork', name: 'Upwork', color: '#14a800', order: 1, isActive: true }]);
     case '/labels': return page([{ id: 'l1', name: 'HOT', color: '#d8452f', entityTypes: ['contact', 'organization', 'lead', 'deal'] }, { id: 'l2', name: 'WARM', color: '#e0a100', entityTypes: ['lead', 'deal'] }]);
     case '/field-options': return page([{ id: 'st1', fieldKey: 'contact.status', label: 'connection request sent', color: '#64748b', order: 0, isActive: true }]);
-    case '/users-directory': return page([{ ...owner, email: 'husnain@irislabs.net', avatarUrl: null }]);
+    case '/users-directory': return page([{ ...owner, email: 'husnain@irislabs.net', avatarUrl: null }, { id: 'u2', name: 'Sara Malik', email: 'sara@example.com', avatarUrl: null }, { id: 'u3', name: 'Bilal Ahmed', email: 'bilal@example.com', avatarUrl: null }]);
+    case '/calendar/events': return listActs(query ?? {}, true);
+    case '/saved-filters': return page(savedFilters);
+    case '/scheduling-links': return page(schedLinks);
+    case '/search': { const t = String(query?.q ?? '').toLowerCase(); const hit = (s: string) => s.toLowerCase().includes(t);
+      return { deals: deals.filter((d) => hit(d.title)), leads: hit(lead.title) ? [lead] : [], contacts: hit(contact.name) ? [contact] : [], organizations: [org('o1', '[Sample] Axiom Telecom'), org('o2', '[Sample] Bluecore Systems')].filter((o) => hit(o.name)) }; }
     case '/deals/board': return { pipeline: { id: 'p1', name: pipeline.name, stages }, columns: stages.map((s) => { const ds = deals.filter((d) => d.stageId === s.id && d.status === 'open'); return { stage: s, deals: ds, totals: { count: ds.length, byCurrency: ds.length ? { PKR: ds.reduce((n, d) => n + d.value.amount, 0) } : {} } }; }) };
     case '/deals': return page(deals);
     case '/leads': return page([lead]);
     case '/contacts': return page([contact]);
     case '/organizations': return page([org('o1', '[Sample] Axiom Telecom'), org('o2', '[Sample] Bluecore Systems')]);
     case '/contacts/duplicates': return page([[contact, { ...contact, id: 'pe2' }]]);
-    case '/integrations/accounts': return { emailAccounts: [], calendarAccounts: [] };
-    case '/project-board': return { columns: [] };
+    case '/integrations/accounts': return { emailAccounts: mailboxes.map((m) => ({ ...m })), calendarAccounts: [] };
+    case '/project-board': return { columns: phases.map((c) => ({ ...c, cards: [] })) };
+    case '/projects': return page(projects.filter((x) => !x.isArchived).map(shownProject));
+    case '/projects/archived': return page(projects.filter((x) => x.isArchived).map(shownProject));
+    case '/project-tasks': return page(listTasks(query ?? {}));
+    // Preview only: act as the platform admin on the Companies page and as a company admin elsewhere, so both menus can be seen.
+    case '/sample-data': return { ...sampleState };
+    case '/platform/access': return { isPlatformAdmin: typeof window !== 'undefined' && window.location.pathname.startsWith('/companies') };
+    case '/tenants': return { items: companies };
     case '/insights/overview': return mockInsights(query ?? {});
     default: break;
   }
@@ -63,7 +250,12 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
   m = /^\/leads\/(\w+)$/.exec(path); if (m) return { ...lead, contact, organization: org('o1', '[Sample] Axiom Telecom') };
   m = /^\/contacts\/(\w+)$/.exec(path); if (m) return { ...contact, organization: org('o1', '[Sample] Axiom Telecom') };
   m = /^\/organizations\/(\w+)$/.exec(path); if (m) return { ...org('o1', '[Sample] Axiom Telecom'), contacts: [contact] };
+  m = /^\/projects\/(\w+)$/.exec(path); if (m) return shownProject(projects.find((x) => x.id === m![1]) ?? projects[0]!);
+  m = /^\/project-tasks\/(\w+)\/notes$/.exec(path); if (m) return page(pnotes.filter((n) => n.taskId === m![1]));
+  if (/^\/integrations\/accounts\/\w+\/folders$/.test(path)) return page([{ id: 'INBOX', name: 'Inbox' }, { id: 'SENT', name: 'Sent' }, { id: 'Label_1', name: 'Clients' }]);
   if (path.startsWith('/view-preferences/')) return { columns: [], sortBy: null, sortDirection: null, dealCardFields: [], lastPipelineId: null, activeFilterId: null };
-  if (path === '/activities') return page([{ id: 'a1', type: 'call', subject: '[Sample] Contract decision: follow up', done: false, doneAt: null, dueDate: '2026-12-10', dueTime: null, durationMinutes: null, priority: null, ownerId: 'u1', dealId: 'd3', leadId: null, contactId: 'pe1', organizationId: null, participantIds: [], attendeeEmails: [], location: null, videoLink: null, note: null, calendarAccountId: null, externalEventId: null, createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null }, { id: 'a2', type: 'meeting', subject: '[Sample] Introduce Projects to the team', done: false, doneAt: null, dueDate: '2026-12-19', dueTime: '10:00', durationMinutes: 30, priority: null, ownerId: 'u1', dealId: null, leadId: null, contactId: null, organizationId: null, participantIds: [], attendeeEmails: [], location: null, videoLink: null, note: null, calendarAccountId: null, externalEventId: null, createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null }]);
+  if (path === '/activities') return listActs(query ?? {});
+  m = /^\/activities\/(\w+)$/.exec(path); if (m) return acts.find((a) => a.id === m![1]);
+  m = /^\/scheduling-links\/(\w+)\/slots$/.exec(path); if (m) return { calendarAccountId: 'c', timezone: 'Asia/Karachi', duration: 30, slots: ['09:00', '09:40', '10:20', '11:00', '14:00', '14:40'] };
   return page([]);
 }

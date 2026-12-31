@@ -1,13 +1,14 @@
 'use client';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { get, post, patch, del, uploadFile, type Page } from '@/lib/api/client';
 import { useFetch } from '@/lib/hooks';
 import { Button, ErrorBox, dateTime, useAction } from './ui';
 import { useMe } from './AppShell';
 import { useRef_ } from './Ref';
 import { Icon, type IconName } from './icons';
-import type { Note } from '@shared/types/note';
-import type { FileRecord } from '@shared/types/file';
+import { ActivityModal } from './ActivityModal';
+import type { Note, NoteComment } from '@shared/types/note';
+import type { FileRecord, ALLOWED_MIME as ServerMime } from '@shared/types/file';
 import type { Activity } from '@shared/types/activity';
 import type { CrmEvent } from '@shared/types/event';
 import type { EmailThread } from '@shared/types/email';
@@ -44,7 +45,7 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
   const mails = useFetch(() => (can('inbox:own') ? get<Page<EmailThread>>('/inbox/threads', q) : Promise.resolve({ items: [] as EmailThread[] })), [kind, id]);
   const events = useFetch(() => get<{ items: CrmEvent[] }>('/history', { entityType: kind, entityId: id }), [kind, id]);
   const [composer, setComposer] = useState<Composer>(notesFirst ? 'notes' : 'activity'); const [expand, setExpand] = useState(false); const [filter, setFilter] = useState<Filter>('all'); const [openComposer, setOpenComposer] = useState(false);
-  const a = useAction(); const fileInput = useRef<HTMLInputElement>(null);
+  const a = useAction(); const [editAct, setEditAct] = useState<Activity | null>(null);
   const [text, setText] = useState(''); const [f, setF] = useState({ type: 'call' as (typeof TYPES)[number], subject: '', dueDate: new Date().toISOString().slice(0, 10), dueTime: '' });
   const who = (uid: string) => users.find((u) => u.id === uid)?.name ?? 'Someone';
   const refresh = async () => { await Promise.all([notes.reload(), acts.reload(), files.reload(), events.reload()]); onChanged?.(); };
@@ -55,16 +56,11 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
   const pinned = (notes.data?.items ?? []).filter((n) => n.pinned);
   const today = new Date().toISOString().slice(0, 10);
 
-  const noteCard = (n: Note) => (
-    <div className="item note"><div className={expand ? '' : 'clamp'} style={{ whiteSpace: 'pre-wrap' }}>{n.contentText}</div>
-      <div className="meta">{who(n.authorId)}{n.createdVia === 'api' ? ' (API)' : ''} · {dateTime(n.createdAt)}
-        {can('notes:write') && <> · <a href="#" onClick={async (e) => { e.preventDefault(); await patch(`/notes/${n.id}`, { pinned: !n.pinned }); await refresh(); }}>{n.pinned ? 'Unpin' : 'Pin to Focus'}</a></>}
-        {(can('notes:delete') || (n.authorId === me.user.id && can('notes:delete_own'))) && <> · <a href="#" style={{ color: 'var(--bad)' }} onClick={async (e) => { e.preventDefault(); await del(`/notes/${n.id}`); await refresh(); }}>Delete</a></>}</div></div>
-  );
+  const noteCard = (n: Note) => <NoteItem n={n} expand={expand} who={who} onChanged={refresh} />;
   const actCard = (x: Activity) => (
     <div className="item" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
       <button className={`done-dot ${x.done ? 'on' : ''}`} disabled={!can('activities:write')} aria-label={`Mark ${x.subject} ${x.done ? 'not done' : 'done'}`} onClick={() => toggleDone(x)}>{x.done && <Icon name="check" size={13} />}</button>
-      <div><div style={{ fontWeight: 600, textDecoration: x.done ? 'line-through' : undefined, color: !x.done && x.dueDate < today ? 'var(--bad)' : undefined }}>{x.subject}</div>
+      <div><button className="linkish" title="Open activity" onClick={() => setEditAct(x)} style={{ fontWeight: 600, textAlign: 'left', textDecoration: x.done ? 'line-through' : undefined, color: !x.done && x.dueDate < today ? 'var(--bad)' : 'var(--text)' }}>{x.subject}</button>
         <div className="meta">{x.type} · {x.dueDate}{x.dueTime ? ` ${x.dueTime}` : ''} · {who(x.ownerId)}</div></div></div>
   );
 
@@ -101,9 +97,10 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
             <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Take a note…" aria-label="New note" style={{ border: 0, outline: 0, minHeight: text ? 90 : 44, resize: 'vertical' }} />
             {text && <div className="actions" style={{ marginTop: 0 }}><Button onClick={() => setText('')} disabled={!text}>Clear</Button><Button variant="primary" busy={a.busy} disabled={!text.trim()} onClick={() => a.run(async () => { await post('/notes', { contentHtml: `<p>${esc(text).replace(/\n/g, '<br>')}</p>`, links: links(kind, id) }); setText(''); await refresh(); })}>Save</Button></div>}</> : <div className="muted">Your role cannot add notes.</div>)}
           {composer === 'email' && <div>Emails you link to this record in the Sales Inbox appear in the timeline below. <a href="/inbox/">Open Sales Inbox</a></div>}
-          {composer === 'files' && (can('files:write') ? <>
-            <input ref={fileInput} type="file" hidden onChange={(e) => { const file = e.target.files?.[0]; if (file) void a.run(async () => { await uploadFile(file, links(kind, id)); await refresh(); }); e.target.value = ''; }} />
-            <Button busy={a.busy} onClick={() => fileInput.current?.click()}><Icon name="file" size={16} /> Upload a file (max 25 MB)</Button></> : <div className="muted">Your role cannot upload files.</div>)}
+          {composer === 'files' && (can('files:write') ? <FileDrop busy={a.busy} onFiles={(files) => a.run(async () => {
+            for (const f of files) await uploadFile(f, links(kind, id));
+            await refresh();
+          })} /> : <div className="muted">Your role cannot upload files.</div>)}
         </div>
       </div>
       <ErrorBox error={err} />
@@ -122,6 +119,7 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
       </div>
       {shown.length === 0 && <div className="muted" style={{ padding: 12 }}>Nothing here yet.</div>}
       {shown.slice(0, compact ? 20 : 200).map((x) => <div key={x.key} className="tl"><span className="dot"><Icon name={x.icon} size={18} /></span>{x.node}</div>)}
+      {editAct && <ActivityModal activity={editAct} onClose={() => setEditAct(null)} onSaved={() => { setEditAct(null); void refresh(); }} />}
     </div>
   );
 }
@@ -149,4 +147,87 @@ function QuickSchedule({ onCreate, onMore }: { onCreate: (b: { type: string; sub
       <div className="chips2"><button onClick={() => go('1h')}>In 1h</button><button onClick={() => go('3h')}>In 3h</button><button onClick={() => go('tomorrow')}>Tomorrow</button><button onClick={() => go('week')}>Next week</button><button className="blue" onClick={onMore}>+ Other</button></div>
     </div>
   );
+}
+
+/** Notes are stored as HTML; turn it back into plain text with its line breaks (the server's contentText collapses them). */
+const htmlToText = (html: string) => html
+  .replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|h[1-6]|tr|blockquote)>/gi, '\n').replace(/<[^>]+>/g, '')
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
+  .trim();
+const textToHtml = (text: string) => `<p>${esc(text).replace(/\n/g, '<br>')}</p>`;
+
+function NoteItem({ n, expand, who, onChanged }: { n: Note; expand: boolean; who: (id: string) => string; onChanged: () => Promise<void> }) {
+  const { can, me } = useMe(); const a = useAction();
+  const [editing, setEditing] = useState(false); const [draft, setDraft] = useState('');
+  const [comments, setComments] = useState<NoteComment[] | null>(null); const [showComments, setShowComments] = useState(false); const [reply, setReply] = useState('');
+  const text = htmlToText(n.contentHtml) || n.contentText;
+  // Same rule as the server: the author may edit, and so may anyone allowed to delete any note.
+  const canEdit = can('notes:write') && (n.authorId === me.user.id || can('notes:delete'));
+  const canDelete = can('notes:delete') || (n.authorId === me.user.id && can('notes:delete_own'));
+  const loadComments = () => a.run(async () => { setComments((await get<Page<NoteComment>>(`/notes/${n.id}/comments`)).items); });
+  const link = (label: string, onClick: () => void, color?: string) => <> · <a href="#" style={color ? { color } : undefined} onClick={(e) => { e.preventDefault(); onClick(); }}>{label}</a></>;
+  return (
+    <div className="item note">
+      {editing ? <>
+        <textarea value={draft} onChange={(e) => setDraft(e.target.value)} aria-label="Edit note" autoFocus style={{ width: '100%', minHeight: 90, resize: 'vertical' }} />
+        <div className="actions" style={{ marginTop: 6 }}><Button small onClick={() => setEditing(false)}>Cancel</Button>
+          <Button small variant="primary" busy={a.busy} disabled={!draft.trim() || draft.trim() === text} onClick={() => a.run(async () => { await patch(`/notes/${n.id}`, { contentHtml: textToHtml(draft.trim()) }); setEditing(false); await onChanged(); })}>Save</Button></div>
+      </> : <div className={expand ? '' : 'clamp'} style={{ whiteSpace: 'pre-wrap' }}>{text}</div>}
+      <div className="meta">{who(n.authorId)}{n.createdVia === 'api' ? ' (API)' : ''} · {dateTime(n.createdAt)}{n.updatedAt !== n.createdAt && <span title={dateTime(n.updatedAt)}> · edited</span>}
+        {!editing && canEdit && link('Edit', () => { setDraft(text); setEditing(true); })}
+        {can('notes:write') && link(n.pinned ? 'Unpin' : 'Pin to Focus', () => void a.run(async () => { await patch(`/notes/${n.id}`, { pinned: !n.pinned }); await onChanged(); }))}
+        {link(showComments ? 'Hide comments' : comments ? `Comments (${comments.length})` : 'Comments', () => { if (!showComments && !comments) void loadComments(); setShowComments(!showComments); })}
+        {canDelete && link('Delete', () => { if (confirm('Delete this note?')) void a.run(async () => { await del(`/notes/${n.id}`); await onChanged(); }); }, 'var(--bad)')}</div>
+      <ErrorBox error={a.error} />
+      {showComments && <div style={{ marginTop: 8, borderTop: '1px solid #f1e3a0', paddingTop: 8 }}>
+        {!comments ? <div className="muted">Loading…</div> : comments.length === 0 && <div className="muted">No comments yet.</div>}
+        {comments?.map((c) => <div key={c.id} style={{ marginBottom: 6 }}><div style={{ whiteSpace: 'pre-wrap' }}>{c.content}</div><div className="meta">{who(c.authorId)} · {dateTime(c.createdAt)}</div></div>)}
+        {can('notes:write') && <div className="row" style={{ alignItems: 'flex-start' }}><textarea value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Add a comment" aria-label="Add a comment" maxLength={5000} style={{ flex: 1, minHeight: 38, resize: 'vertical' }} />
+          <Button small variant="primary" busy={a.busy} disabled={!reply.trim()} onClick={() => a.run(async () => { const c = await post<NoteComment>(`/notes/${n.id}/comments`, { content: reply.trim() }); setComments((x) => [...(x ?? []), c]); setReply(''); })}>Comment</Button></div>}
+      </div>}
+    </div>
+  );
+}
+
+// Browsers often leave the type empty for .md and .csv files; fall back on the extension so the server's type list accepts them.
+const BY_EXT: Record<string, string> = { md: 'text/markdown', csv: 'text/csv', txt: 'text/plain', pdf: 'application/pdf', zip: 'application/zip' };
+// Copies of the server's limits in shared/types/file.ts. The shared folder is CommonJS, so the browser
+// bundle can import only its types; the `satisfies` check fails typecheck if this list drifts from the server's.
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+const ALLOWED_MIME = [
+  'application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'text/plain', 'text/csv', 'text/markdown',
+  'application/zip', 'application/msword', 'application/vnd.ms-excel', 'application/vnd.ms-powerpoint',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+] as const satisfies Readonly<typeof ServerMime>;
+const ALLOWED = new Set<string>(ALLOWED_MIME);
+const MAX_MB = MAX_UPLOAD_BYTES / 1024 / 1024;
+
+/** Upload area: click to pick or drop files on it. Checks size and type first, with the same limits the server enforces. */
+function FileDrop({ busy, onFiles }: { busy: boolean; onFiles: (files: File[]) => void }) {
+  const input = useRef<HTMLInputElement>(null); const [over, setOver] = useState(false); const [problems, setProblems] = useState<string[]>([]);
+  const take = (list: FileList | null) => {
+    const ok: File[] = []; const bad: string[] = [];
+    for (const f of Array.from(list ?? [])) {
+      const type = f.type || BY_EXT[f.name.split('.').pop()?.toLowerCase() ?? ''] || '';
+      if (f.size === 0) bad.push(`${f.name}: the file is empty`);
+      else if (f.size > MAX_UPLOAD_BYTES) bad.push(`${f.name}: larger than ${MAX_MB} MB`);
+      else if (!ALLOWED.has(type)) bad.push(`${f.name}: this file type is not allowed`);
+      else ok.push(type === f.type ? f : new File([f], f.name, { type }));
+    }
+    setProblems(bad);
+    if (ok.length) onFiles(ok);
+  };
+  const drag = (e: DragEvent, on: boolean) => { e.preventDefault(); e.stopPropagation(); setOver(on); };
+  return <>
+    <input ref={input} type="file" multiple hidden onChange={(e) => { take(e.target.files); e.target.value = ''; }} />
+    <div role="button" tabIndex={0} aria-label="Upload files" onClick={() => !busy && input.current?.click()} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && !busy && input.current?.click()}
+      onDragEnter={(e) => drag(e, true)} onDragOver={(e) => drag(e, true)} onDragLeave={(e) => drag(e, false)} onDrop={(e) => { drag(e, false); if (!busy) take(e.dataTransfer.files); }}
+      style={{ border: `2px dashed ${over ? 'var(--link)' : 'var(--line)'}`, background: over ? 'var(--sel)' : undefined, borderRadius: 10, padding: '18px 12px', textAlign: 'center', cursor: busy ? 'wait' : 'pointer' }}>
+      <Icon name="file" size={20} /><div style={{ fontWeight: 600, marginTop: 4 }}>{busy ? 'Uploading…' : 'Drop files here or click to choose'}</div>
+      <div className="muted" style={{ fontSize: 12.5 }}>PDF, images, Office documents, text, CSV, Markdown or ZIP · up to {MAX_MB} MB each</div>
+    </div>
+    {problems.length > 0 && <div className="err" role="alert" style={{ marginTop: 8 }}>{problems.map((p) => <div key={p}>{p}</div>)}</div>}
+  </>;
 }

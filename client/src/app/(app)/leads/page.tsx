@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { get, type Page } from '@/lib/api/client';
+import { del, get, post, type Page } from '@/lib/api/client';
 import { useDebounced } from '@/lib/hooks';
 import { Badge, Button, Empty, ErrorBox, dateOnly, dateTime, money } from '@/components/ui';
 import { Pop, SubItem, SubLayout, useCrumbs, useMe } from '@/components/AppShell';
@@ -14,7 +14,7 @@ const FIELDS = [{ key: 'title', label: 'Title', type: 'text' as const }, { key: 
 const ORIGIN: Record<string, string> = { manual: 'Manually created', import: 'Import', api: 'API', web_form: 'Web form', integration: 'Integration' };
 
 export default function Leads() {
-  const { can } = useMe(); const ref = useRef_();
+  const { can, me } = useMe(); const ref = useRef_();
   const [archived, setArchived] = useState(false); const [mine, setMine] = useState(false); const [q, setQ] = useState(''); const dq = useDebounced(q);
   useCrumbs('Leads', archived ? 'Leads Archive' : 'Leads Inbox');
   const [saved, setSaved] = useState(''); const [adhoc, setAdhoc] = useState<AdHoc | null>(null); const [labelId, setLabel] = useState('');
@@ -30,6 +30,22 @@ export default function Leads() {
     } catch (e) { setError(e); } finally { setLoading(false); }
   }, [archived, mine, dq, labelId, saved, adhoc]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { setSel(new Set()); }, [archived, mine, dq, labelId, saved, adhoc]); // a new list starts with nothing selected
+
+  // Bulk actions: the API has no bulk route, so each lead is sent on its own and failures are counted, not fatal.
+  const [bulkBusy, setBulkBusy] = useState(false); const [bulkMsg, setBulkMsg] = useState<string>();
+  const chosen = items.filter((l) => sel.has(l.id));
+  const canDeleteLead = (l: Lead) => can('leads:delete') || (can('leads:delete_own') && l.ownerId === me.user.id);
+  const archivable = chosen.filter((l) => !(archived && l.convertedDealId)); // converted leads cannot be unarchived
+  const deletable = chosen.filter(canDeleteLead);
+  async function bulk(verb: string, targets: Lead[], call: (l: Lead) => Promise<unknown>) {
+    setBulkBusy(true); setBulkMsg(undefined);
+    let failed = 0;
+    for (const l of targets) { try { await call(l); } catch { failed++; } }
+    const skipped = chosen.length - targets.length; const done = targets.length - failed;
+    setBulkMsg(`${done} lead${done === 1 ? '' : 's'} ${verb}.${failed ? ` ${failed} failed.` : ''}${skipped ? ` ${skipped} skipped (not allowed).` : ''}`);
+    setSel(new Set()); setBulkBusy(false); await load();
+  }
   const defs: ColumnDef<Lead>[] = [
     { key: 'title', label: 'Title', render: (l) => <a className="plain" href={`/leads/${l.id}/`} onClick={(e) => { e.preventDefault(); setOpenId(l.id); }}>{l.title}</a> },
     { key: 'next', label: 'Next activity', render: (l) => (l.nextActivityAt ? dateOnly(l.nextActivityAt) : <span className="warn"><Icon name="warning" size={15} /> No activity</span>) },
@@ -60,6 +76,17 @@ export default function Leads() {
         </Pop>
       </div>
       <ErrorBox error={error} />
+      {bulkMsg && <div className="muted" role="status" style={{ margin: '0 0 8px' }}>{bulkMsg} <button className="linkish" onClick={() => setBulkMsg(undefined)}>Dismiss</button></div>}
+      {sel.size > 0 && <div className="bar bulk" role="toolbar" aria-label="Selected leads">
+        <b style={{ fontWeight: 600 }}>{sel.size} selected</b>
+        {can('leads:write') && <Button small busy={bulkBusy} disabled={!archivable.length} onClick={() => void bulk(archived ? 'unarchived' : 'archived', archivable, (l) => post(`/leads/${l.id}/${archived ? 'unarchive' : 'archive'}`))}>
+          <Icon name={archived ? 'inboxTray' : 'archive'} size={15} /> {archived ? 'Unarchive' : 'Archive'}</Button>}
+        {(can('leads:delete') || can('leads:delete_own')) && <Button small variant="danger" busy={bulkBusy} disabled={!deletable.length}
+          title={deletable.length < chosen.length ? 'You can delete only your own leads' : undefined}
+          onClick={() => { if (confirm(`Delete ${deletable.length} lead${deletable.length === 1 ? '' : 's'}? This cannot be undone from here.`)) void bulk('deleted', deletable, (l) => del(`/leads/${l.id}`)); }}>
+          <Icon name="trash" size={15} /> Delete{deletable.length && deletable.length < chosen.length ? ` (${deletable.length})` : ''}</Button>}
+        <button className="linkish" onClick={() => setSel(new Set())}>Clear selection</button>
+      </div>}
       <ListTable rows={items} cols={cols} defs={defs} visible={visible} save={save} selected={sel} setSelected={setSel}
         rowMenu={(l) => <><button onClick={() => setOpenId(l.id)}><Icon name="board" size={16} /> Quick view</button><a href={`/leads/${l.id}/`}><Icon name="leads" size={16} /> Open</a></>} />
       {!loading && items.length === 0 && <Empty>{archived ? 'No archived leads.' : 'Your leads inbox is empty. Add a lead to get started.'}</Empty>}

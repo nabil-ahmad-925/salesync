@@ -2,8 +2,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { del, get, patch, post, type Page } from '@/lib/api/client';
 import { Button, Empty, ErrorBox, Field, Loading, Modal, dateTime, useAction } from '@/components/ui';
-import { connect, useAccounts } from '@/components/Accounts';
-import { Pop, SubItem, SubLayout, useCrumbs, useMe } from '@/components/AppShell';
+import { useAccounts } from '@/components/Accounts';
+import { PermissionStep, SyncStep, providerFor, type MailProviderKey } from '@/components/ConnectEmail';
+import { SubItem, SubLayout, useCrumbs, useMe } from '@/components/AppShell';
 import { Icon, type IconName } from '@/components/icons';
 import { RecordPicker } from '@/components/RecordPicker';
 import type { EmailDraft, EmailMessage, EmailThread } from '@shared/types/email';
@@ -33,8 +34,9 @@ export default function Inbox() {
   useEffect(() => { void load(); }, [load]);
 
   useCrumbs('Sales Inbox');
-  if (accts && accounts.length === 0) return <InboxWelcome error={acctErr} />;
-  if (!accts) return <Loading />;
+  if (!accts) return acctErr ? <ErrorBox error={acctErr} /> : <Loading />;
+  // Until a mailbox of yours has been told what to sync, this is still the welcome screen.
+  if (accounts.every((a) => a.setupPending)) return <InboxWelcome error={acctErr} pending={accounts[0]} onChanged={reloadAccts} />;
   const outbox = drafts.filter((d) => d.status !== 'draft'); const plain = drafts.filter((d) => d.status === 'draft');
   const rows = folder === 'outbox' ? outbox : plain;
   return (
@@ -135,16 +137,23 @@ const FAQ: [IconName, string, string][] = [
 ];
 
                                                                                
-function InboxWelcome({ error }: { error: unknown }) {
-  const { me, can } = useMe(); const [email, setEmail] = useState(me.user.email); const [shared, setShared] = useState(false); const [err, setErr] = useState<unknown>();
-  const go = (p: 'google' | 'microsoft') => connect(p, ['mail'], shared).catch(setErr);
-  const guess = /@(gmail|googlemail)\./i.test(email) ? 'google' : /@(outlook|hotmail|live|msn)\./i.test(email) ? 'microsoft' : null;
+function InboxWelcome({ error, pending, onChanged }: { error: unknown; pending?: { id: string; address: string; provider: string }; onChanged: () => Promise<void> }) {
+  const { me, can } = useMe(); const [email, setEmail] = useState(me.user.email); const [shared, setShared] = useState(false);
+  const [step, setStep] = useState<'permissions' | 'sync' | null>(null);
+  // Coming back from Google or Microsoft lands on /inbox/?setup=<mailbox>, which opens the second step.
+  useEffect(() => { if (pending && new URLSearchParams(window.location.search).get('setup')) { setStep('sync'); window.history.replaceState(null, '', '/inbox/'); } }, [pending?.id]);
+  const address = pending?.address ?? email;
+  const guess: MailProviderKey | null = pending ? (pending.provider === 'microsoft' ? 'microsoft' : 'google') : providerFor(email);
   return (
     <SubLayout nav={<>
       <button className="btn primary" disabled style={{ width: '100%', justifyContent: 'center', padding: 10, marginBottom: 8, opacity: 0.55 }}><Icon name="plus" size={16} /> New email</button>
       {FOLDERS.map(([f, ic, l]) => <SubItem key={f} icon={ic} on={f === 'inbox'}>{l}</SubItem>)}
     </>}>
-      <ErrorBox error={error ?? err} />
+      <ErrorBox error={error} />
+      {pending && <div className="banner"><Icon name="mail" size={22} /><div className="grow"><b>{pending.address} is connected.</b><div>Choose what to sync to start seeing your email here.</div></div>
+        <Button variant="primary" onClick={() => setStep('sync')}>Start sync</Button></div>}
+      {step === 'permissions' && <PermissionStep email={address} provider={guess} shared={shared} onClose={() => setStep(null)} onPreview={() => void onChanged().then(() => setStep('sync'))} />}
+      {step === 'sync' && pending && <SyncStep accountId={pending.id} onBack={() => setStep('permissions')} onClose={() => setStep(null)} onStarted={() => { setStep(null); void onChanged(); }} />}
       <div className="hero">
         <div style={{ display: 'flex', gap: 40, alignItems: 'center' }}>
           <div style={{ flex: 1 }}>
@@ -152,8 +161,7 @@ function InboxWelcome({ error }: { error: unknown }) {
             {can('inbox:own') ? <>
               <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Your email address" style={{ width: 340, maxWidth: '100%', margin: '26px 0 10px', display: 'block', padding: '10px 12px' }} />
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                {guess ? <button className="btn primary" onClick={() => void go(guess)}>Get started</button>
-                  : <Pop align="left" trigger={(t) => <button className="btn primary" onClick={t}>Get started</button>}><button onClick={() => void go('google')}>Continue with Google</button><button onClick={() => void go('microsoft')}>Continue with Microsoft</button></Pop>}
+                <button className="btn primary" disabled={!/^\S+@\S+\.\S+$/.test(email.trim())} onClick={() => setStep('permissions')}>Get started</button>
                 <a className="btn" href="#faq"><Icon name="info" size={16} /> How it works</a>
               </div>
               <label className="muted" style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, fontSize: 13 }}><input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} /> Shared mailbox (the whole team can see it)</label>

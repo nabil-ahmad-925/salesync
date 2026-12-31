@@ -1,53 +1,86 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { get, post, type Page } from '@/lib/api/client';
-import { Button, ErrorBox, Field, Modal, Empty, dateOnly, useAction } from '@/components/ui';
-import { Pop, useCrumbs, useMe } from '@/components/AppShell';
-import { Icon, type IconName } from '@/components/icons';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { del, get, patch, post, put, type Page } from '@/lib/api/client';
+import { Button, ErrorBox, Empty, dateTime } from '@/components/ui';
+import { useCrumbs, useMe } from '@/components/AppShell';
+import { Icon } from '@/components/icons';
 import { useRef_ } from '@/components/Ref';
 import { ConnectedAccounts, useAccounts } from '@/components/Accounts';
+import { FilterBuilder, type FieldDef } from '@/components/FilterBuilder';
+import { ActivityModal, type ActivityDefaults } from '@/components/ActivityModal';
+import { ActivityCalendar, rangeLabel, shiftAnchor, type CalMode } from '@/components/ActivityCalendar';
+import { MeetingScheduler } from '@/components/MeetingScheduler';
+import {
+  Drop, LinkPicker, PRIORITIES, PriorityBadge, RangePicker, TYPES, TYPE_ICON, TYPE_LABEL, addDays, canDelete, canModify, clock, dayLabel, durationLabel, iso, weekStartOf, useLinked,
+  type ActType, type Linked, type Ref,
+} from '@/components/ActivityKit';
 import type { Activity } from '@shared/types/activity';
+import type { SavedFilter } from '@shared/types/config';
 
-const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const ICON: Record<string, IconName> = { call: 'phone', meeting: 'meeting', task: 'clock', deadline: 'flag', email: 'mail', lunch: 'lunch' };
-const COLOR: Record<string, string> = { call: '#b42318', meeting: '#1f7a3a', task: '#6a4fd0', deadline: '#1c5fd3', email: '#1c5fd3', lunch: '#b25e09' };
 type Period = 'todo' | 'overdue' | 'today' | 'tomorrow' | 'week' | 'nextweek' | 'custom';
-const PERIODS: [Exclude<Period, 'custom'>, string][] = [['todo', 'To do'], ['overdue', 'Overdue'], ['today', 'Today'], ['tomorrow', 'Tomorrow'], ['week', 'This week'], ['nextweek', 'Next week']];
-const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(d.getDate() + n); return x; };
+const PERIODS: [Exclude<Period, 'custom'>, string][] = [['todo', 'To-do'], ['overdue', 'Overdue'], ['today', 'Today'], ['tomorrow', 'Tomorrow'], ['week', 'This week'], ['nextweek', 'Next week']];
 const range = (p: Period, custom: { from: string; to: string }): { from?: string; to?: string } => {
-  const t = new Date(); const today = iso(t); const monday = addDays(t, -((t.getDay() + 6) % 7));
+  const t = new Date(); const today = iso(t); const weekStart = weekStartOf(t);
   if (p === 'overdue') return { to: iso(addDays(t, -1)) };
   if (p === 'today') return { from: today, to: today };
   if (p === 'tomorrow') { const d = iso(addDays(t, 1)); return { from: d, to: d }; }
-  if (p === 'week') return { from: iso(monday), to: iso(addDays(monday, 6)) };
-  if (p === 'nextweek') return { from: iso(addDays(monday, 7)), to: iso(addDays(monday, 13)) };
+  if (p === 'week') return { from: iso(weekStart), to: iso(addDays(weekStart, 6)) };
+  if (p === 'nextweek') return { from: iso(addDays(weekStart, 7)), to: iso(addDays(weekStart, 13)) };
   if (p === 'custom') return { from: custom.from || undefined, to: custom.to || undefined };
   return {};
 };
 
-                                                                                                                    
-const nameCache = new Map<string, Promise<string>>();
-function useLinkedNames(items: Activity[]) {
-  const [names, setNames] = useState<Record<string, string>>({});
-  useEffect(() => {
-    const want: [string, string][] = [];
-    for (const a of items) { if (a.dealId) want.push(['deals', a.dealId]); if (a.contactId) want.push(['contacts', a.contactId]); if (a.organizationId) want.push(['organizations', a.organizationId]); if (a.leadId) want.push(['leads', a.leadId]); }
-    let live = true;
-    void Promise.all(want.map(async ([kind, id]) => {
-      if (!nameCache.has(id)) nameCache.set(id, get<{ title?: string; name?: string }>(`/${kind}/${id}`).then((r) => r.title ?? r.name ?? '').catch(() => ''));
-      return [id, await nameCache.get(id)!] as const;
-    })).then((pairs) => { if (live) setNames(Object.fromEntries(pairs)); });
-    return () => { live = false; };
-  }, [items]);
-  return names;
-}
+// Ready-made filters, each one built only from what the activities API can filter on.
+type AdHoc = { match: 'all' | 'any'; conditions: SavedFilter['conditions'] };
+const LINKS = ['dealId', 'leadId', 'contactId', 'organizationId'];
+const none: AdHoc = { match: 'all', conditions: LINKS.map((field) => ({ field, operator: 'is_empty' as const })) };
+const some: AdHoc = { match: 'any', conditions: LINKS.map((field) => ({ field, operator: 'is_not_empty' as const })) };
+type Preset = 'unlinked' | 'overdue-linked' | 'overdue-unlinked' | 'deactivated';
+const PRESETS: { key: Preset; label: string; admin?: boolean }[] = [
+  { key: 'unlinked', label: 'Activities not linked to any deal, lead, person or organization' },
+  { key: 'deactivated', label: 'Undone activities assigned to deactivated users', admin: true },
+  { key: 'overdue-linked', label: 'Undone overdue activities linked to items' },
+  { key: 'overdue-unlinked', label: 'Undone overdue activities not linked to any item' },
+];
+type Sel = { kind: 'preset'; key: Preset } | { kind: 'saved'; id: string; name: string } | { kind: 'adhoc'; f: AdHoc } | null;
+
+const FIELDS: FieldDef[] = [
+  { key: 'subject', label: 'Subject', type: 'text' }, { key: 'type', label: 'Type (call, meeting, task, deadline, email, lunch)', type: 'text' },
+  { key: 'priority', label: 'Priority (high, medium, low)', type: 'text' }, { key: 'dueDate', label: 'Due date (YYYY-MM-DD)', type: 'text' },
+  { key: 'dueTime', label: 'Start time (HH:MM)', type: 'text' }, { key: 'durationMinutes', label: 'Duration in minutes', type: 'number' },
+  { key: 'location', label: 'Location', type: 'text' }, { key: 'note', label: 'Note', type: 'text' }, { key: 'attendeeEmails', label: 'Guest email', type: 'text' },
+  { key: 'dealId', label: 'Linked deal', type: 'text' }, { key: 'leadId', label: 'Linked lead', type: 'text' },
+  { key: 'contactId', label: 'Contact person', type: 'text' }, { key: 'organizationId', label: 'Organization', type: 'text' },
+];
 
 export default function ActivitiesPage() {
-  const { can } = useMe(); const { users } = useRef_(); useCrumbs('Activities');
-  const [view, setView] = useState<'list' | 'calendar'>('list'); const [form, setForm] = useState<string | null>(null); const [showAccts, setShowAccts] = useState(false); const [bannerOff, setBannerOff] = useState(false);
-  const [mine, setMine] = useState(true); const [showDone, setShowDone] = useState(false); const [count, setCount] = useState(0); const [tick, setTick] = useState(0);
+  const { can, me } = useMe(); const { users } = useRef_(); useCrumbs('Activities');
   const { data: accts } = useAccounts();
-  useEffect(() => { if (new URLSearchParams(window.location.search).get('new')) setForm(iso(new Date())); setBannerOff(localStorage.getItem('acts.banner') === 'off'); }, []);
+  const [view, setView] = useState<'list' | 'calendar'>('list');
+  const [owner, setOwner] = useState('me'); const [type, setType] = useState<'all' | ActType>('all');
+  const [period, setPeriod] = useState<Period>('todo'); const [custom, setCustom] = useState({ from: '', to: '' });
+  const [showDone, setShowDone] = useState(false); const [sel, setSel] = useState<Sel>(null);
+  const [cal, setCal] = useState<{ mode: CalMode; anchor: string }>(() => ({ mode: 'week', anchor: iso(new Date()) }));
+  const [modal, setModal] = useState<{ activity?: Activity; defaults?: ActivityDefaults } | null>(null);
+  const [showAccts, setShowAccts] = useState(false); const [scheduler, setScheduler] = useState(false); const [bannerOff, setBannerOff] = useState(true);
+  const [builder, setBuilder] = useState<{ saved?: SavedFilter } | null>(null); const [savedTick, setSavedTick] = useState(0);
+  const [tick, setTick] = useState(0); const [count, setCount] = useState<{ n: number; more: boolean }>({ n: 0, more: false });
+  useEffect(() => {
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.get('new')) setModal({ defaults: { dueDate: iso(new Date()) } });
+    // A link straight to one activity (/calendar/?activity=<id>) opens it.
+    const one = qs.get('activity');
+    if (one) get<Activity>(`/activities/${encodeURIComponent(one)}`).then((a) => setModal({ activity: a })).catch(() => undefined);
+    setView(qs.get('view') === 'calendar' || localStorage.getItem('acts.view') === 'calendar' ? 'calendar' : 'list');
+    setShowDone(localStorage.getItem('acts.done') === '1'); setBannerOff(localStorage.getItem('acts.banner') === 'off');
+  }, []);
+  const pickView = (v: 'list' | 'calendar') => { setView(v); localStorage.setItem('acts.view', v); };
+  const ownerName = (id: string) => (id === 'me' ? me.user.name : id === 'everyone' ? 'Everyone' : users.find((u) => u.id === id)?.name ?? 'Deactivated user');
+  const filterLabel = sel?.kind === 'saved' ? sel.name : sel?.kind === 'preset' ? 'Suggested filter' : sel?.kind === 'adhoc' ? `Filter (${sel.f.conditions.length})` : ownerName(owner);
+  const open = (a: Activity) => setModal({ activity: a });
+  const added = () => { setModal(null); setTick((n) => n + 1); };
+  const canAdd = can('activities:write');
+
   return (
     <>
       {accts && accts.calendarAccounts.length === 0 && !bannerOff && !showAccts && can('calendar:own') && <div className="banner big">
@@ -56,122 +89,320 @@ export default function ActivitiesPage() {
         <Button onClick={() => setShowAccts(true)}>Open calendar sync</Button>
         <button className="close" aria-label="Dismiss" onClick={() => { setBannerOff(true); localStorage.setItem('acts.banner', 'off'); }}><Icon name="x" size={18} /></button></div>}
       {showAccts && <div className="card" style={{ marginBottom: 12 }}><div className="fhead" style={{ marginBottom: 8 }}><b className="grow">Calendar sync</b><button className="tbtn" aria-label="Close" onClick={() => setShowAccts(false)}><Icon name="x" size={16} /></button></div><ConnectedAccounts kinds={['calendar']} /></div>}
+
       <div className="bar">
-        <div className="seg" role="group" aria-label="View"><button className={view === 'list' ? 'on' : ''} aria-label="List view" onClick={() => setView('list')}><Icon name="list" /></button><button className={view === 'calendar' ? 'on' : ''} aria-label="Calendar view" onClick={() => setView('calendar')}><Icon name="activities" /></button></div>
-        {can('activities:write') && <div className="split green"><Button variant="primary" onClick={() => setForm(iso(new Date()))}><Icon name="plus" size={16} /> Activity</Button>
-          <Pop trigger={(t) => <Button variant="primary" aria-label="More add options" onClick={t}><Icon name="chevronDown" size={14} /></Button>}>
-            <button onClick={() => setForm(iso(new Date()))}><Icon name="plus" size={16} /> Add activity</button>
-            <button onClick={() => setShowAccts(true)}><Icon name="sync" size={16} /> Calendar sync settings</button>
-          </Pop></div>}
+        <div className="seg" role="group" aria-label="View"><button className={view === 'list' ? 'on' : ''} aria-label="List view" aria-pressed={view === 'list'} onClick={() => pickView('list')}><Icon name="list" /></button><button className={view === 'calendar' ? 'on' : ''} aria-label="Calendar view" aria-pressed={view === 'calendar'} onClick={() => pickView('calendar')}><Icon name="activities" /></button></div>
+        {canAdd && <div className="split green"><Button variant="primary" onClick={() => setModal({ defaults: { dueDate: view === 'calendar' ? cal.anchor : iso(new Date()) } })}><Icon name="plus" size={16} /> Activity</Button>
+          {can('calendar:own') && <Drop trigger={(t) => <Button variant="primary" aria-label="More add options" onClick={t}><Icon name="chevronDown" size={14} /></Button>}>
+            {(close) => <button onClick={() => { setShowAccts(true); close(); }}><Icon name="sync" size={16} /> Sync calendars</button>}
+          </Drop>}</div>}
+        {can('calendar:own') && <Drop width={330} trigger={(t, o) => <button className={`btn ${o ? 'on' : ''}`} onClick={t}><Icon name="activities" size={16} /> Meeting scheduler <Icon name="chevronDown" size={14} /></button>}>
+          {(close) => <div className="sched-menu"><div className="cap">General availability</div><p>Share your availability for certain meeting types like sales calls and demos.</p>
+            <button className="blue" onClick={() => { setScheduler(true); close(); }}><Icon name="gear" size={16} /> Manage availability</button></div>}
+        </Drop>}
         <div className="grow" />
-        {view === 'list' && <span className="count"><button className="tbtn" style={{ padding: 2 }} onClick={() => setTick(tick + 1)} aria-label="Refresh"><Icon name="refresh" size={17} /></button><b style={{ fontWeight: 600 }}>{count} activit{count === 1 ? 'y' : 'ies'}</b><span className="muted" title="Activities matching the type, period and filter"><Icon name="info" size={17} /></span></span>}
-        <Pop trigger={(t) => <button className={`btn ${!mine || showDone ? 'on' : ''}`} onClick={t}><Icon name="filter" size={16} /> Filter <Icon name="chevronDown" size={14} /></button>}>
-          <div style={{ padding: 8, display: 'grid', gap: 10, width: 230 }} onClick={(e) => e.stopPropagation()}>
-            <label style={{ display: 'flex', gap: 8 }}><input type="radio" checked={mine} onChange={() => setMine(true)} /> My activities</label>
-            <label style={{ display: 'flex', gap: 8 }}><input type="radio" checked={!mine} onChange={() => setMine(false)} /> Everyone&apos;s activities</label>
-            <hr style={{ width: '100%' }} />
-            <label style={{ display: 'flex', gap: 8 }}><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Show done activities</label>
-          </div>
-        </Pop>
-        <Pop trigger={(t) => <button className="btn icon" aria-label="More" onClick={t}><Icon name="more" size={16} /></button>}>
-          <button onClick={() => setShowAccts(true)}><Icon name="sync" size={16} /> Calendar sync settings</button>
-          <button onClick={() => setView(view === 'list' ? 'calendar' : 'list')}><Icon name={view === 'list' ? 'activities' : 'list'} size={16} /> {view === 'list' ? 'Show calendar' : 'Show list'}</button>
-        </Pop>
+        {view === 'list' ? <>
+          <span className="count"><button className="tbtn" style={{ padding: 2 }} onClick={() => setTick(tick + 1)} aria-label="Refresh" title="Refresh"><Icon name="refresh" size={17} /></button><b style={{ fontWeight: 600 }}>{count.n}{count.more ? '+' : ''} activit{count.n === 1 ? 'y' : 'ies'}</b><span className="muted" title="Activities matching the type, period and filter. More load at the bottom of the list."><Icon name="info" size={17} /></span></span>
+          <Drop align="right" width={390} trigger={(t, o) => <button className={`btn ${sel || owner !== 'me' || o ? 'on' : ''}`} onClick={t}><Icon name="filter" size={16} /> <span className="flabel">{filterLabel}</span> <Icon name="chevronDown" size={14} /></button>}>
+            {(close) => <FilterPanel owner={owner} sel={sel} savedTick={savedTick} close={close} onOwner={(o) => { setOwner(o); if (sel?.kind === 'preset' && sel.key === 'deactivated') setSel(null); }} onSel={setSel}
+              onNew={() => setBuilder({})} onEdit={(f) => setBuilder({ saved: f })} onDeleted={(id) => { if (sel?.kind === 'saved' && sel.id === id) setSel(null); setSavedTick((n) => n + 1); }} />}
+          </Drop>
+          <Drop align="right" width={240} trigger={(t) => <button className="btn icon" aria-label="More" onClick={t}><Icon name="more" size={16} /></button>}>
+            {(close) => <>
+              <label className="menu-check"><input type="checkbox" checked={showDone} onChange={(e) => { setShowDone(e.target.checked); localStorage.setItem('acts.done', e.target.checked ? '1' : '0'); }} /> Show done activities</label>
+              {can('calendar:own') && <button onClick={() => { setShowAccts(true); close(); }}><Icon name="sync" size={16} /> Calendar sync settings</button>}
+            </>}
+          </Drop>
+        </> : <>
+          <Drop align="right" width={200} trigger={(t) => <button className="btn" onClick={t}>{rangeLabel(cal.mode, cal.anchor)} <Icon name="chevronDown" size={14} /></button>}>
+            {(close) => <>{(['day', 'week', 'month'] as CalMode[]).map((m) => <button key={m} onClick={() => { setCal({ ...cal, mode: m }); close(); }}>{m === 'day' ? 'Day' : m === 'week' ? 'Week' : 'Month'}{cal.mode === m && <Icon name="check" size={15} style={{ marginLeft: 'auto', color: 'var(--link)' }} />}</button>)}
+              <hr /><label className="menu-check" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 4 }}>Go to date<input type="date" value={cal.anchor} onChange={(e) => { if (e.target.value) { setCal({ ...cal, anchor: e.target.value }); close(); } }} /></label></>}
+          </Drop>
+          <div className="seg navseg"><button aria-label="Previous" onClick={() => setCal({ ...cal, anchor: shiftAnchor(cal.mode, cal.anchor, -1) })}><Icon name="chevronRight" size={16} style={{ transform: 'rotate(180deg)' }} /></button>
+            <button onClick={() => setCal({ ...cal, anchor: iso(new Date()) })}>Today</button>
+            <button aria-label="Next" onClick={() => setCal({ ...cal, anchor: shiftAnchor(cal.mode, cal.anchor, 1) })}><Icon name="chevronRight" size={16} /></button></div>
+          <Drop align="right" width={300} trigger={(t, o) => <button className={`btn on-blue ${o ? 'on' : ''}`} onClick={t}><Icon name="filter" size={16} /> <span className="flabel">{ownerName(owner)}</span> <Icon name="chevronDown" size={14} /></button>}>
+            {(close) => <OwnerList owner={owner} onPick={(o) => { setOwner(o); close(); }} />}
+          </Drop>
+        </>}
       </div>
-      {view === 'list' ? <ListView users={users} mine={mine} showDone={showDone} onCount={setCount} tick={tick} /> : <MonthView onNew={(d) => setForm(d)} />}
-      {form && <ActivityForm date={form} onClose={() => setForm(null)} onSaved={() => { setForm(null); setTick((n) => n + 1); }} />}
-    </>
-  );
-}
 
-function ListView({ users, mine, showDone, onCount, tick }: { users: { id: string; name: string }[]; mine: boolean; showDone: boolean; onCount: (n: number) => void; tick: number }) {
-  const { can } = useMe();
-  const [type, setType] = useState('all'); const [period, setPeriod] = useState<Period>('todo'); const [custom, setCustom] = useState({ from: '', to: '' });
-  const [items, setItems] = useState<Activity[]>([]); const [error, setError] = useState<unknown>(); const [loading, setLoading] = useState(true); const [sel, setSel] = useState<Set<string>>(new Set());
-  const load = useCallback(async () => {
-    setLoading(true);
-    try { const r = await get<Page<Activity>>('/activities', { ...range(period, custom), done: showDone ? 'all' : 'false', mine: mine || undefined, limit: 100 }); setItems(r.items); setError(undefined); } catch (e) { setError(e); } finally { setLoading(false); }
-  }, [period, custom, mine, showDone, tick]);                                                   
-  useEffect(() => { void load(); }, [load]);
-  const names = useLinkedNames(items);
-  const today = iso(new Date());
-  const shown = items.filter((a) => type === 'all' || a.type === type).sort((a, b) => `${a.dueDate} ${a.dueTime ?? ''}`.localeCompare(`${b.dueDate} ${b.dueTime ?? ''}`));
-  useEffect(() => { onCount(shown.length); }, [shown.length, onCount]);
-  const toggle = async (a: Activity) => { try { await post(`/activities/${a.id}/done`, { done: !a.done }); await load(); } catch (e) { setError(e); } };
-  const all = shown.length > 0 && shown.every((a) => sel.has(a.id));
-  return (
-    <>
       <div className="bar" style={{ gap: 6 }}>
-        <div className="tpills">
-          <button className={`all ${type === 'all' ? 'on' : ''}`} onClick={() => setType('all')}>All</button><span className="sep" />
-          {Object.keys(ICON).map((t) => <button key={t} className={type === t ? 'on' : ''} onClick={() => setType(type === t ? 'all' : t)}><Icon name={ICON[t]!} size={15} />{t[0]!.toUpperCase() + t.slice(1)}</button>)}
+        <div className="tpills" role="group" aria-label="Activity type">
+          <button className={`all ${type === 'all' ? 'on' : ''}`} aria-pressed={type === 'all'} onClick={() => setType('all')}>All</button><span className="sep" />
+          {TYPES.filter((t) => t !== 'lunch').map((t) => <button key={t} className={type === t ? 'on' : ''} aria-pressed={type === t} onClick={() => setType(type === t ? 'all' : t)}><Icon name={TYPE_ICON[t]} size={15} />{TYPE_LABEL[t]}</button>)}
         </div>
         <div className="grow" />
-        <div className="periods">
-          {PERIODS.map(([k, l]) => <button key={k} className={period === k ? 'on' : ''} onClick={() => setPeriod(k)}>{l}</button>)}
-          <Pop trigger={(t) => <button className={period === 'custom' ? 'on' : ''} onClick={t}>{period === 'custom' && (custom.from || custom.to) ? `${custom.from || '…'} – ${custom.to || '…'}` : 'Select period'} <Icon name="chevronDown" size={13} style={{ verticalAlign: -2 }} /></button>}>
-            <div style={{ padding: 8, display: 'grid', gap: 8, width: 220 }} onClick={(e) => e.stopPropagation()}>
-              <Field label="From"><input type="date" value={custom.from} onChange={(e) => { setCustom({ ...custom, from: e.target.value }); setPeriod('custom'); }} /></Field>
-              <Field label="To"><input type="date" value={custom.to} onChange={(e) => { setCustom({ ...custom, to: e.target.value }); setPeriod('custom'); }} /></Field>
-            </div>
-          </Pop>
-        </div>
+        {view === 'list' && <div className="periods" role="group" aria-label="Period">
+          {PERIODS.map(([k, l]) => <button key={k} className={period === k ? 'on' : ''} aria-pressed={period === k} onClick={() => setPeriod(k)}>{l}</button>)}
+          <Drop align="right" width={590} trigger={(t) => <button className={period === 'custom' ? 'on' : ''} onClick={t}>{period === 'custom' && custom.from ? `${dayLabel(custom.from)} – ${dayLabel(custom.to || custom.from)}` : 'Select period'} <Icon name="chevronDown" size={13} style={{ verticalAlign: -2 }} /></button>}>
+            {(close) => <RangePicker from={custom.from} to={custom.to} onCancel={close} onApply={(from, to) => { setCustom({ from, to }); setPeriod('custom'); close(); }} />}
+          </Drop>
+        </div>}
       </div>
-      <ErrorBox error={error} />
-      <table className="table"><thead><tr><th className="chk"><input type="checkbox" aria-label="Select all" checked={all} onChange={() => setSel(all ? new Set() : new Set(shown.map((a) => a.id)))} /></th><th style={{ width: 70 }}>Done</th><th>Subject</th><th>Deal</th><th>Priority</th><th>Contact contact</th><th>Organization</th><th>Due date</th><th>Owner</th></tr></thead>
-        <tbody>{shown.map((a) => { const over = !a.done && a.dueDate < today; const tod = !a.done && a.dueDate === today; const tone = over ? 'var(--bad)' : tod ? 'var(--ok)' : undefined; return (
-          <tr key={a.id} className={sel.has(a.id) ? 'sel' : ''}><td className="chk"><input type="checkbox" aria-label="Select" checked={sel.has(a.id)} onChange={() => { const n = new Set(sel); if (n.has(a.id)) n.delete(a.id); else n.add(a.id); setSel(n); }} /></td>
-            <td style={{ textAlign: 'center' }}><button className={`done-dot ${a.done ? 'on' : ''}`} disabled={!can('activities:write')} aria-label={`Mark ${a.subject} ${a.done ? 'not done' : 'done'}`} onClick={() => toggle(a)}>{a.done && <Icon name="check" size={13} />}</button></td>
-            <td style={{ color: tone ?? 'var(--link)', textDecoration: a.done ? 'line-through' : undefined, maxWidth: 320, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={a.subject}><Icon name={ICON[a.type]!} size={16} style={{ verticalAlign: -3, marginRight: 6 }} />{a.subject}</td>
-            <td style={{ maxWidth: 240, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.dealId ? <a href={`/deals/${a.dealId}/`} style={{ color: tone }}>{names[a.dealId] || 'Deal'}</a> : a.leadId ? <a href={`/leads/${a.leadId}/`} style={{ color: tone }}>{names[a.leadId] || 'Lead'}</a> : ''}</td>
-            <td>{a.priority ?? ''}</td>
-            <td>{a.contactId && <a className="chipname" href={`/contacts/${a.contactId}/`} style={{ color: tone }}>{names[a.contactId] || 'Contact'}</a>}</td>
-            <td>{a.organizationId && <a href={`/organizations/${a.organizationId}/`}>{names[a.organizationId] || 'Organization'}</a>}</td>
-            <td style={{ color: tone }}>{dateOnly(a.dueDate)}{a.dueTime ? ` ${a.dueTime}` : ''}</td>
-            <td>{users.find((u) => u.id === a.ownerId)?.name}</td></tr>); })}</tbody></table>
-      {!loading && shown.length === 0 && <Empty>No activities here. Add one with “+ Activity”.</Empty>}
+
+      {view === 'list'
+        ? <ListView owner={owner} type={type} period={period} custom={custom} showDone={showDone} sel={sel} tick={tick} onOpen={open} onCount={setCount} />
+        : <ActivityCalendar mode={cal.mode} anchor={cal.anchor} owner={owner} type={type} tick={tick} onOpen={open} onDay={(d) => setCal({ mode: 'day', anchor: d })}
+          onNew={(d) => canAdd && setModal({ defaults: { ...d, ownerId: owner !== 'me' && owner !== 'everyone' ? owner : undefined } })} />}
+
+      {modal && <ActivityModal activity={modal.activity} defaults={modal.defaults} onClose={() => setModal(null)} onSaved={added} />}
+      {scheduler && <MeetingScheduler onClose={() => setScheduler(false)} />}
+      {builder && <FilterBuilder fields={FIELDS} title={builder.saved ? 'Edit filter' : 'New filter'}
+        initial={builder.saved ? { match: builder.saved.match, conditions: builder.saved.conditions } : { match: 'all', conditions: [{ field: 'subject', operator: 'contains', value: '' }] }}
+        initialName={builder.saved?.name} initialShared={builder.saved?.isShared} onClose={() => setBuilder(null)}
+        onApply={(f) => setSel({ kind: 'adhoc', f })}
+        onSave={async (name, isShared, f) => {
+          const s = builder.saved ? await patch<SavedFilter>(`/saved-filters/${builder.saved.id}`, { name, isShared, ...f }) : await post<SavedFilter>('/saved-filters', { name, entityType: 'activity', isShared, ...f });
+          setSel({ kind: 'saved', id: s.id, name: s.name }); setSavedTick((n) => n + 1);
+        }} />}
     </>
   );
 }
 
-function MonthView({ onNew }: { onNew: (date: string) => void }) {
-  const [month, setMonth] = useState(() => { const d = new Date(); d.setDate(1); return d; });
-  const [items, setItems] = useState<Activity[]>([]); const [error, setError] = useState<unknown>();
-  const days = useMemo(() => { const start = new Date(month); start.setDate(1 - ((start.getDay() + 6) % 7)); return Array.from({ length: 42 }, (_, i) => { const d = new Date(start); d.setDate(start.getDate() + i); return d; }); }, [month]);
-  const load = useCallback(async () => {
-    try { const r = await get<Page<Activity>>('/calendar/events', { from: iso(days[0]!), to: iso(days[41]!) }); setItems(r.items); setError(undefined); } catch (e) { setError(e); }
-  }, [days]);
-  useEffect(() => { void load(); }, [load]);
-  const byDay = useMemo(() => { const m = new Map<string, Activity[]>(); for (const a of items) m.set(a.dueDate, [...(m.get(a.dueDate) ?? []), a]); return m; }, [items]);
-  const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
+/** Pick whose activities to see. */
+function OwnerList({ owner, onPick, q = '' }: { owner: string; onPick: (o: string) => void; q?: string }) {
+  const { me } = useMe(); const { users } = useRef_();
+  const rows = [{ id: 'everyone', name: 'Everyone' }, { id: 'me', name: `${me.user.name} (You)` }, ...users.filter((u) => u.id !== me.user.id)].filter((r) => r.name.toLowerCase().includes(q.toLowerCase()));
+  return <div className="fp-list">{rows.map((r) => <button key={r.id} onClick={() => onPick(r.id)} className={owner === r.id ? 'on' : ''}>
+    <Icon name={r.id === 'everyone' ? 'team' : 'contact'} size={15} />{r.name}{owner === r.id && <Icon name="check" size={15} style={{ marginLeft: 'auto' }} />}</button>)}
+    {rows.length === 0 && <div className="muted" style={{ padding: 8 }}>No one matches.</div>}</div>;
+}
+
+/** The Filter menu: Owners and Filters tabs, one search box, ready-made and saved filters. */
+function FilterPanel({ owner, sel, savedTick, close, onOwner, onSel, onNew, onEdit, onDeleted }: {
+  owner: string; sel: Sel; savedTick: number; close: () => void; onOwner: (o: string) => void; onSel: (s: Sel) => void; onNew: () => void; onEdit: (f: SavedFilter) => void; onDeleted: (id: string) => void;
+}) {
+  const { me, can } = useMe();
+  const [tab, setTab] = useState<'owners' | 'filters'>(sel ? 'filters' : 'owners'); const [q, setQ] = useState('');
+  const [saved, setSaved] = useState<SavedFilter[]>([]); const [err, setErr] = useState<unknown>();
+  useEffect(() => { get<{ items: SavedFilter[] }>('/saved-filters', { entityType: 'activity' }).then((r) => setSaved(r.items)).catch(setErr); }, [savedTick]);
+  const match = (s: string) => s.toLowerCase().includes(q.toLowerCase());
+  const mineOrAdmin = (f: SavedFilter) => f.ownerId === me.user.id || can('settings:manage');
+  return (
+    <div className="fp" onClick={(e) => e.stopPropagation()}>
+      <div className="fp-search"><Icon name="search" size={16} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search owner or filter" aria-label="Search owner or filter" autoFocus /></div>
+      <div className="fp-tabs" role="tablist"><button role="tab" aria-selected={tab === 'owners'} className={tab === 'owners' ? 'on' : ''} onClick={() => setTab('owners')}><Icon name="contact" size={18} />Owners</button>
+        <button role="tab" aria-selected={tab === 'filters'} className={tab === 'filters' ? 'on' : ''} onClick={() => setTab('filters')}><Icon name="filter" size={18} />Filters</button></div>
+      {tab === 'owners' ? <OwnerList owner={owner} q={q} onPick={(o) => { onOwner(o); close(); }} /> : <div className="fp-list">
+        <ErrorBox error={err} />
+        {PRESETS.filter((p) => (!p.admin || can('users:manage')) && match(p.label)).map((p) => { const on = sel?.kind === 'preset' && sel.key === p.key;
+          return <button key={p.key} className={on ? 'on' : ''} onClick={() => { onSel(on ? null : { kind: 'preset', key: p.key }); close(); }}>{p.label}{on && <Icon name="check" size={15} style={{ marginLeft: 'auto', flex: 'none' }} />}</button>; })}
+        {saved.filter((f) => match(f.name)).length > 0 && <div className="cap">Saved filters</div>}
+        {saved.filter((f) => match(f.name)).map((f) => { const on = sel?.kind === 'saved' && sel.id === f.id;
+          return <div key={f.id} className={`fp-saved ${on ? 'on' : ''}`}><button onClick={() => { onSel(on ? null : { kind: 'saved', id: f.id, name: f.name }); close(); }}>{f.name}{f.isShared && <span className="muted"> · shared</span>}{on && <Icon name="check" size={15} style={{ marginLeft: 'auto' }} />}</button>
+            {mineOrAdmin(f) && <><button className="tbtn" aria-label={`Edit ${f.name}`} onClick={() => { onEdit(f); close(); }}><Icon name="pencil" size={14} /></button>
+              <button className="tbtn" aria-label={`Delete ${f.name}`} onClick={async () => { if (!confirm(`Delete the filter “${f.name}”?`)) return; try { await del(`/saved-filters/${f.id}`); onDeleted(f.id); } catch (e) { setErr(e); } }}><Icon name="trash" size={14} /></button></>}</div>; })}
+        <hr /><button className="blue" onClick={() => { onNew(); close(); }}><Icon name="plus" size={15} /> Add new filter</button>
+        {sel && <button onClick={() => { onSel(null); close(); }}><Icon name="x" size={15} /> Clear filter</button>}
+      </div>}
+    </div>
+  );
+}
+
+// ---- List view ----
+type EditKind = 'subject' | 'priority' | 'due' | 'duration' | 'owner' | 'contact' | 'org' | 'deal' | 'location' | 'note';
+interface Col { key: string; label: string; render: (a: Activity) => ReactNode; edit?: EditKind; off?: boolean }
+
+function ListView({ owner, type, period, custom, showDone, sel, tick, onOpen, onCount }: {
+  owner: string; type: 'all' | ActType; period: Period; custom: { from: string; to: string }; showDone: boolean; sel: Sel; tick: number; onOpen: (a: Activity) => void; onCount: (c: { n: number; more: boolean }) => void;
+}) {
+  const { can, me } = useMe(); const { users } = useRef_();
+  const [items, setItems] = useState<Activity[]>([]); const [cursor, setCursor] = useState<string>(); const [error, setError] = useState<unknown>(); const [loading, setLoading] = useState(true);
+  const [picked, setPicked] = useState<Set<string>>(new Set()); const [bulkBusy, setBulkBusy] = useState(false); const [bulkMsg, setBulkMsg] = useState<string>();
+  const [gone, setGone] = useState<string[]>([]);
+  useEffect(() => { if (sel?.kind === 'preset' && sel.key === 'deactivated') get<{ items: { id: string; isActive: boolean }[] }>('/users').then((r) => setGone(r.items.filter((u) => !u.isActive).map((u) => u.id))).catch(() => setGone([])); }, [sel]);
+  const query = useMemo(() => {
+    const q: Record<string, string | number | boolean | undefined> = { ...range(period, custom), done: showDone ? 'all' : 'false', limit: 50, type: type === 'all' ? undefined : type,
+      ...(owner === 'me' ? { mine: true } : owner === 'everyone' ? {} : { ownerId: owner }) };
+    const yesterday = iso(addDays(new Date(), -1));
+    if (sel?.kind === 'saved') q.savedFilterId = sel.id;
+    if (sel?.kind === 'adhoc') q.filter = JSON.stringify(sel.f);
+    if (sel?.kind === 'preset') {
+      if (sel.key === 'unlinked') q.filter = JSON.stringify(none);
+      if (sel.key === 'overdue-linked' || sel.key === 'overdue-unlinked') Object.assign(q, { done: 'false', from: undefined, to: yesterday, filter: JSON.stringify(sel.key === 'overdue-linked' ? some : none) });
+      if (sel.key === 'deactivated') Object.assign(q, { done: 'false', mine: undefined, ownerId: undefined, filter: JSON.stringify({ match: 'all', conditions: [{ field: 'ownerId', operator: 'in', value: gone.length ? gone : ['none'] }] }) });
+    }
+    return q;
+  }, [owner, type, period, custom, showDone, sel, gone]);
+  const load = useCallback(async (after?: string) => {
+    setLoading(true);
+    try { const r = await get<Page<Activity>>('/activities', { ...query, cursor: after }); setItems((x) => (after ? [...x, ...r.items] : r.items)); setCursor(r.nextCursor ?? undefined); setError(undefined); } catch (e) { setError(e); } finally { setLoading(false); }
+  }, [query]);
+  useEffect(() => { void load(); setPicked(new Set()); }, [load, tick]);
+  const names = useLinked(items);
+  const rows = useMemo(() => [...items].sort((a, b) => `${a.dueDate} ${a.dueTime ?? '99'}`.localeCompare(`${b.dueDate} ${b.dueTime ?? '99'}`)), [items]);
+  useEffect(() => { onCount({ n: rows.length, more: !!cursor }); }, [rows.length, cursor, onCount]);
+  const today = iso(new Date());
+  const tone = (a: Activity) => (a.done ? undefined : a.dueDate < today ? 'var(--bad)' : a.dueDate === today ? 'var(--ok)' : undefined);
+  const mod = (a: Activity) => can('activities:write') && canModify(a, me.user.id, can);
+  const userName = (id: string) => users.find((u) => u.id === id)?.name ?? (id === me.user.id ? me.user.name : 'Deactivated user');
+  const refresh = () => void load();
+  const toggle = async (a: Activity) => { try { await post(`/activities/${a.id}/done`, { done: !a.done }); refresh(); } catch (e) { setError(e); } };
+  const nm = (id: string | null) => (id ? names[id] : undefined);
+
+  const cols: Col[] = [
+    { key: 'done', label: 'Done', render: (a) => <button className={`done-dot ${a.done ? 'on' : ''}`} disabled={!mod(a)} aria-label={`Mark ${a.subject} ${a.done ? 'not done' : 'done'}`} onClick={() => void toggle(a)}>{a.done && <Icon name="check" size={13} />}</button> },
+    { key: 'subject', label: 'Subject', edit: 'subject', render: (a) => <button className="subj" style={{ color: tone(a) ?? 'var(--link)' }} onClick={() => onOpen(a)} title={a.subject}><Icon name={TYPE_ICON[a.type as ActType]} size={16} /><span className={a.done ? 'struck' : ''}>{a.subject}</span></button> },
+    { key: 'type', label: 'Type', off: true, render: (a) => TYPE_LABEL[a.type as ActType] },
+    { key: 'deal', label: 'Deal', edit: 'deal', render: (a) => (a.dealId ? <a href={`/deals/${a.dealId}/`} style={{ color: tone(a) }}>{nm(a.dealId)?.name || 'Deal'}</a> : a.leadId ? <a href={`/leads/${a.leadId}/`} style={{ color: tone(a) }}>{nm(a.leadId)?.name || 'Lead'} <span className="muted">(lead)</span></a> : null) },
+    { key: 'priority', label: 'Priority', edit: 'priority', render: (a) => <PriorityBadge p={a.priority} /> },
+    { key: 'contact', label: 'Contact person', edit: 'contact', render: (a) => a.contactId && <a className="chipname" href={`/contacts/${a.contactId}/`} style={{ color: tone(a) }}>{nm(a.contactId)?.name || 'Contact'}</a> },
+    { key: 'email', label: 'Email', render: (a) => { const e = nm(a.contactId)?.email; return e && <a className="chipname" href={`mailto:${e}`}>{e}</a>; } },
+    { key: 'phone', label: 'Phone', render: (a) => { const p = nm(a.contactId)?.phone; return p && <a href={`tel:${p}`}>{p}</a>; } },
+    { key: 'organization', label: 'Organization', edit: 'org', render: (a) => a.organizationId && <a href={`/organizations/${a.organizationId}/`} style={{ color: tone(a) }}>{nm(a.organizationId)?.name || 'Organization'}</a> },
+    { key: 'due', label: 'Due date', edit: 'due', render: (a) => <span style={{ color: tone(a) }}>{dayLabel(a.dueDate)}{a.dueTime ? `, ${clock(a.dueTime)}` : ''}</span> },
+    { key: 'duration', label: 'Duration', edit: 'duration', render: (a) => durationLabel(a.durationMinutes) },
+    { key: 'owner', label: 'Assigned to user', edit: 'owner', render: (a) => <span style={{ color: tone(a) }}>{userName(a.ownerId)}</span> },
+    { key: 'location', label: 'Location', edit: 'location', off: true, render: (a) => a.location },
+    { key: 'video', label: 'Video call', off: true, render: (a) => a.videoLink && <a href={a.videoLink} target="_blank" rel="noopener noreferrer">Join</a> },
+    { key: 'note', label: 'Note', edit: 'note', off: true, render: (a) => a.note && <span title={a.note}>{a.note}</span> },
+    { key: 'guests', label: 'Guests', off: true, render: (a) => a.attendeeEmails.join(', ') },
+    { key: 'people', label: 'Other participants', off: true, render: (a) => a.participantIds.map((p) => nm(p)?.name).filter(Boolean).join(', ') },
+    { key: 'created', label: 'Add time', off: true, render: (a) => dateTime(a.createdAt) },
+    { key: 'doneAt', label: 'Marked as done time', off: true, render: (a) => (a.doneAt ? dateTime(a.doneAt) : '') },
+  ];
+  const { visible, save } = useColumnPrefs('activities.list', cols);
+  const shown = cols.filter((c) => visible[c.key]);
+  const all = rows.length > 0 && rows.every((r) => picked.has(r.id));
+  const targets = rows.filter((r) => picked.has(r.id));
+
+  // There is no bulk route, so each activity is sent on its own and failures are counted, not fatal.
+  async function bulk(verb: string, list: Activity[], call: (a: Activity) => Promise<unknown>) {
+    setBulkBusy(true); setBulkMsg(undefined); let ok = 0; let failed = 0;
+    for (const a of list) { try { await call(a); ok++; } catch { failed++; } }
+    const skipped = targets.length - list.length;
+    setBulkMsg(`${ok} activit${ok === 1 ? 'y' : 'ies'} ${verb}.${failed ? ` ${failed} could not be changed.` : ''}${skipped ? ` ${skipped} skipped (not allowed or already that way).` : ''}`);
+    setBulkBusy(false); setPicked(new Set()); refresh();
+  }
+  const modifiable = targets.filter(mod); const deletable = targets.filter((a) => canDelete(a, me.user.id, can));
+
   return (
     <>
-      <div className="bar"><Button small onClick={() => shift(-1)} aria-label="Previous month"><Icon name="chevronRight" size={14} style={{ transform: 'rotate(180deg)' }} /></Button><strong style={{ minWidth: 150, textAlign: 'center' }}>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</strong><Button small onClick={() => shift(1)} aria-label="Next month"><Icon name="chevronRight" size={14} /></Button>
-        <Button small onClick={() => { const d = new Date(); d.setDate(1); setMonth(d); }}>Today</Button></div>
       <ErrorBox error={error} />
-      <div className="cal">
-        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => <div key={d} className="muted" style={{ padding: 8, fontWeight: 700, background: '#fff', borderBottom: '1px solid var(--line)' }}>{d}</div>)}
-        {days.map((d) => { const k = iso(d); const list = (byDay.get(k) ?? []).sort((a, b) => (a.dueTime ?? '').localeCompare(b.dueTime ?? ''));
-          return <div key={k} onDoubleClick={() => onNew(k)} style={{ minHeight: 100, padding: 4, borderTop: '1px solid var(--line)', borderLeft: '1px solid #f0f0f3', background: d.getMonth() === month.getMonth() ? '#fff' : '#fafafa', outline: k === iso(new Date()) ? '2px solid var(--link)' : undefined, outlineOffset: -2 }}>
-            <div className="muted" style={{ fontSize: 12 }}>{d.getDate()}</div>
-            {list.slice(0, 4).map((a) => <div key={a.id} title={a.subject} style={{ fontSize: 12, opacity: a.done ? 0.5 : 1, textDecoration: a.done ? 'line-through' : undefined, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'pointer', color: COLOR[a.type] }}
-              onClick={async () => { try { await post(`/activities/${a.id}/done`, { done: !a.done }); await load(); } catch (e) { setError(e); } }}>{a.dueTime ?? ''} {a.subject}</div>)}
-            {list.length > 4 && <div className="muted" style={{ fontSize: 11 }}>+{list.length - 4} more</div>}</div>; })}
+      {bulkMsg && <div className="muted" role="status" style={{ margin: '0 0 8px' }}>{bulkMsg} <button className="linkish" onClick={() => setBulkMsg(undefined)}>Dismiss</button></div>}
+      {picked.size > 0 && <div className="bar bulk" role="toolbar" aria-label="Selected activities">
+        <b>{picked.size} selected</b>
+        {can('activities:write') && <>
+          <Button small busy={bulkBusy} disabled={!modifiable.some((a) => !a.done)} onClick={() => void bulk('marked as done', modifiable.filter((a) => !a.done), (a) => post(`/activities/${a.id}/done`, { done: true }))}><Icon name="check" size={14} /> Mark as done</Button>
+          <Button small busy={bulkBusy} disabled={!modifiable.some((a) => a.done)} onClick={() => void bulk('marked as not done', modifiable.filter((a) => a.done), (a) => post(`/activities/${a.id}/done`, { done: false }))}>Mark as not done</Button>
+          <select aria-label="Assign selected to" value="" disabled={bulkBusy || !modifiable.length} onChange={(e) => { const id = e.target.value; if (id) void bulk('reassigned', modifiable.filter((a) => a.ownerId !== id), (a) => patch(`/activities/${a.id}`, { ownerId: id })); }}>
+            <option value="">Assign to…</option>{users.map((u) => <option key={u.id} value={u.id}>{u.id === me.user.id ? `${u.name} (You)` : u.name}</option>)}</select>
+        </>}
+        {(can('activities:delete') || can('activities:delete_own')) && <Button small variant="danger" busy={bulkBusy} disabled={!deletable.length}
+          onClick={() => { if (confirm(`Delete ${deletable.length} activit${deletable.length === 1 ? 'y' : 'ies'}? This cannot be undone.`)) void bulk('deleted', deletable, (a) => del(`/activities/${a.id}`)); }}><Icon name="trash" size={14} /> Delete</Button>}
+        <div className="grow" /><button className="linkish" onClick={() => setPicked(new Set())}>Clear selection</button>
+      </div>}
+      <div className="tablewrap">
+        <table className="table acts">
+          <thead><tr><th className="chk"><input type="checkbox" aria-label="Select all" checked={all} onChange={() => setPicked(all ? new Set() : new Set(rows.map((r) => r.id)))} /></th>
+            {shown.map((c) => <th key={c.key} className={`c-${c.key}`}>{c.label}</th>)}
+            <th className="rowmenu"><ColumnsButton cols={cols} visible={visible} save={save} /></th></tr></thead>
+          <tbody>{rows.map((a) => <tr key={a.id} className={`${picked.has(a.id) ? 'sel' : ''} ${a.done ? 'is-done' : ''}`}>
+            <td className="chk"><input type="checkbox" aria-label={`Select ${a.subject}`} checked={picked.has(a.id)} onChange={() => { const n = new Set(picked); if (n.has(a.id)) n.delete(a.id); else n.add(a.id); setPicked(n); }} /></td>
+            {shown.map((c) => <Cell key={c.key} a={a} col={c} editable={!!c.edit && mod(a)} names={names} onSaved={refresh} />)}
+            <td className="rowmenu" /></tr>)}</tbody>
+        </table>
       </div>
-      <p className="muted" style={{ fontSize: 12 }}>Double-click a day to add an activity. Click an activity to mark it done. Meetings sync with a connected Google or Microsoft calendar about every 5 minutes.</p>
+      {!loading && rows.length === 0 && <Empty>No activities here.{can('activities:write') ? ' Add one with “+ Activity”.' : ''}</Empty>}
+      {cursor && <div style={{ textAlign: 'center', margin: 12 }}><Button busy={loading} onClick={() => void load(cursor)}>Load more</Button></div>}
     </>
   );
 }
 
-function ActivityForm({ date, onClose, onSaved }: { date: string; onClose: () => void; onSaved: () => void }) {
-  const a = useAction(); const { data } = useAccounts();
-  const [f, setF] = useState({ type: 'meeting', subject: '', dueDate: date, dueTime: '10:00', durationMinutes: 30, attendees: '', calendarAccountId: '' });
-  return <Modal title="New activity" onClose={onClose}><ErrorBox error={a.error} />
-    <div className="row"><Field label="Type"><select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{Object.keys(ICON).map((t) => <option key={t}>{t}</option>)}</select></Field><Field label="Subject"><input value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} autoFocus /></Field></div>
-    <div className="row"><Field label="Date"><input type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /></Field><Field label="Time"><input type="time" value={f.dueTime} onChange={(e) => setF({ ...f, dueTime: e.target.value })} /></Field><Field label="Minutes"><input type="number" min={5} value={f.durationMinutes} onChange={(e) => setF({ ...f, durationMinutes: Number(e.target.value) })} /></Field></div>
-    {f.type === 'meeting' && <><Field label="Attendee emails (comma separated)"><input value={f.attendees} onChange={(e) => setF({ ...f, attendees: e.target.value })} /></Field>
-      <Field label="Add to calendar"><select value={f.calendarAccountId} onChange={(e) => setF({ ...f, calendarAccountId: e.target.value })}><option value="">Only in Salesync</option>{(data?.calendarAccounts ?? []).map((c) => <option key={c.id} value={c.id}>{c.address}</option>)}</select></Field></>}
-    <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!f.subject.trim()} onClick={() => a.run(async () => {
-      await post('/activities', { type: f.type, subject: f.subject.trim(), dueDate: f.dueDate, dueTime: f.dueTime || null, durationMinutes: f.durationMinutes || null,
-        attendeeEmails: f.attendees.split(',').map((s) => s.trim()).filter(Boolean), calendarAccountId: f.calendarAccountId || null, participantIds: [] }); onSaved(); })}>Save</Button></div></Modal>;
+/** Column choices, kept per user on the server (view preferences). */
+function useColumnPrefs(viewKey: string, cols: Col[]) {
+  const defaults = useMemo(() => Object.fromEntries(cols.map((c) => [c.key, !c.off])), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [visible, setVisible] = useState<Record<string, boolean>>(defaults);
+  useEffect(() => { get<{ columns: { key: string; visible: boolean }[] }>(`/view-preferences/${viewKey}`).then((p) => { if (p.columns.length) setVisible((v) => ({ ...v, ...Object.fromEntries(p.columns.map((c) => [c.key, c.visible])) })); }).catch(() => undefined); }, [viewKey]);
+  const save = (v: Record<string, boolean>) => { setVisible(v); void put(`/view-preferences/${viewKey}`, { columns: Object.entries(v).map(([key, vis]) => ({ key, visible: vis })) }).catch(() => undefined); };
+  return { visible, save, defaults };
+}
+
+/** A panel pinned under a button or cell, kept on screen, closed by an outside click, Escape or scrolling. */
+function Float({ anchor, width, onClose, children }: { anchor: HTMLElement; width: number; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const r = anchor.getBoundingClientRect();
+  useEffect(() => {
+    const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node) && !anchor.contains(e.target as Node)) onClose(); };
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const s = (e: Event) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
+    document.addEventListener('mousedown', h); document.addEventListener('keydown', k); window.addEventListener('scroll', s, true);
+    return () => { document.removeEventListener('mousedown', h); document.removeEventListener('keydown', k); window.removeEventListener('scroll', s, true); };
+  }, [anchor, onClose]);
+  const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 12));
+  const below = window.innerHeight - r.bottom > 300;
+  return <div ref={ref} className="float" style={{ left, width, ...(below ? { top: r.bottom + 4 } : { bottom: window.innerHeight - r.top + 4 }) }}>{children}</div>;
+}
+
+function ColumnsButton({ cols, visible, save }: { cols: Col[]; visible: Record<string, boolean>; save: (v: Record<string, boolean>) => void }) {
+  const btn = useRef<HTMLButtonElement>(null); const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(visible); const [q, setQ] = useState('');
+  useEffect(() => { if (open) { setDraft(visible); setQ(''); } }, [open, visible]);
+  const n = cols.filter((c) => draft[c.key]).length;
+  return (<>
+    <button ref={btn} className="tbtn" style={{ padding: 2, color: 'var(--muted)' }} onClick={() => setOpen(!open)} aria-label="Customize columns" title="Customize columns"><Icon name="gear" size={17} /></button>
+    {open && btn.current && <Float anchor={btn.current} width={320} onClose={() => setOpen(false)}>
+      <div className="fl-h"><b>Customize columns</b></div>
+      <div className="fp-search" style={{ margin: '0 0 8px' }}><Icon name="search" size={16} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" aria-label="Search columns" autoFocus /></div>
+      <div className="cap">Visible ({n}/{cols.length})</div>
+      <div className="fl-cols">{cols.filter((c) => c.label.toLowerCase().includes(q.toLowerCase())).map((c) => <label key={c.key}><input type="checkbox" checked={!!draft[c.key]} onChange={(e) => setDraft({ ...draft, [c.key]: e.target.checked })} /> {c.label}</label>)}</div>
+      <div className="fl-foot"><button className="linkish" onClick={() => setDraft(Object.fromEntries(cols.map((c) => [c.key, !c.off])))}>Default columns</button><div className="grow" />
+        <button className="btn sm" onClick={() => setOpen(false)}>Cancel</button><button className="btn sm primary" disabled={n === 0} onClick={() => { save(draft); setOpen(false); }}>Save</button></div>
+    </Float>}
+  </>);
+}
+
+/** A table cell; when allowed, a pencil appears on hover to change just this field in place. */
+function Cell({ a, col, editable, names, onSaved }: { a: Activity; col: Col; editable: boolean; names: Record<string, Linked>; onSaved: () => void }) {
+  const td = useRef<HTMLTableCellElement>(null); const [open, setOpen] = useState(false);
+  return <td ref={td} className={`c-${col.key} ${editable ? 'editable' : ''} ${open ? 'editing' : ''}`}>
+    <div className="cell-in">{col.render(a)}</div>
+    {editable && <button className="cell-pen" aria-label={`Edit ${col.label.toLowerCase()} of ${a.subject}`} onClick={() => setOpen(true)}><Icon name="pencil" size={14} /></button>}
+    {open && td.current && <Float anchor={td.current} width={340} onClose={() => setOpen(false)}><InlineEditor a={a} kind={col.edit!} label={col.label} names={names} onDone={() => { setOpen(false); onSaved(); }} onCancel={() => setOpen(false)} /></Float>}
+  </td>;
+}
+
+function InlineEditor({ a, kind, label, names, onDone, onCancel }: { a: Activity; kind: EditKind; label: string; names: Record<string, Linked>; onDone: () => void; onCancel: () => void }) {
+  const { me } = useMe(); const { users } = useRef_();
+  const ref = (k: Ref['kind'], id: string | null): Ref[] => (id ? [{ kind: k, id, name: names[id]?.name ?? '' }] : []);
+  const [v, setV] = useState<Record<string, string>>({ subject: a.subject, priority: a.priority ?? '', date: a.dueDate, time: a.dueTime ?? '', duration: a.durationMinutes ? String(a.durationMinutes) : '', owner: a.ownerId, location: a.location ?? '', note: a.note ?? '' });
+  const [pick, setPick] = useState<Ref[]>(kind === 'contact' ? ref('contacts', a.contactId) : kind === 'org' ? ref('organizations', a.organizationId) : kind === 'deal' ? (a.dealId ? ref('deals', a.dealId) : ref('leads', a.leadId)) : []);
+  const [busy, setBusy] = useState(false); const [error, setError] = useState<unknown>();
+  const body = (clear: boolean): Partial<Activity> => {
+    switch (kind) {
+      case 'subject': return { subject: v.subject.trim() };
+      case 'priority': return { priority: clear || !v.priority ? null : (v.priority as Activity['priority']) };
+      case 'due': return { dueDate: v.date, dueTime: v.time || null };
+      case 'duration': return { durationMinutes: clear || !Number(v.duration) ? null : Math.round(Number(v.duration)) };
+      case 'owner': return { ownerId: v.owner };
+      case 'contact': return { contactId: clear ? null : pick[0]?.id ?? null };
+      case 'org': return { organizationId: clear ? null : pick[0]?.id ?? null };
+      case 'deal': { const p = clear ? undefined : pick[0]; return { dealId: p?.kind === 'deals' ? p.id : null, leadId: p?.kind === 'leads' ? p.id : null }; }
+      case 'location': return { location: clear ? null : v.location.trim() || null };
+      case 'note': return { note: clear ? null : v.note.trim() || null };
+    }
+  };
+  const go = async (clear = false) => { setBusy(true); setError(undefined); try { await patch(`/activities/${a.id}`, body(clear)); onDone(); } catch (e) { setError(e); setBusy(false); } };
+  const clearable = !['subject', 'due', 'owner'].includes(kind);
+  const invalid = (kind === 'subject' && !v.subject.trim()) || (kind === 'due' && !v.date);
+  const set = (k: string) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value });
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (!invalid) void go(); }}>
+      <div className="fl-h"><b>Edit {label.toLowerCase()}</b><div className="grow" /><button type="button" className="tbtn" aria-label="Close" onClick={onCancel}><Icon name="x" size={16} /></button></div>
+      {kind === 'subject' && <input value={v.subject} onChange={set('subject')} aria-label="Subject" autoFocus style={{ width: '100%' }} />}
+      {kind === 'priority' && <select value={v.priority} onChange={set('priority')} aria-label="Priority" autoFocus style={{ width: '100%' }}><option value="">None</option>{PRIORITIES.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}</select>}
+      {kind === 'due' && <div className="row"><input type="date" value={v.date} onChange={set('date')} aria-label="Due date" autoFocus /><input type="time" value={v.time} onChange={set('time')} aria-label="Start time" /></div>}
+      {kind === 'duration' && <input type="number" min={1} value={v.duration} onChange={set('duration')} aria-label="Duration in minutes" placeholder="Minutes" autoFocus style={{ width: '100%' }} />}
+      {kind === 'owner' && <select value={v.owner} onChange={set('owner')} aria-label="Assigned to" autoFocus style={{ width: '100%' }}>{users.map((u) => <option key={u.id} value={u.id}>{u.id === me.user.id ? `${u.name} (You)` : u.name}</option>)}{!users.some((u) => u.id === v.owner) && <option value={v.owner}>Deactivated user</option>}</select>}
+      {kind === 'contact' && <LinkPicker kinds={['contacts']} value={pick} onChange={setPick} placeholder="Search people" icon="contact" autoFocus />}
+      {kind === 'org' && <LinkPicker kinds={['organizations']} value={pick} onChange={setPick} placeholder="Search organizations" icon="org" autoFocus />}
+      {kind === 'deal' && <LinkPicker kinds={['deals', 'leads']} value={pick} onChange={setPick} placeholder="Search deals and leads" icon="dollar" autoFocus />}
+      {kind === 'location' && <input value={v.location} onChange={set('location')} aria-label="Location" autoFocus style={{ width: '100%' }} />}
+      {kind === 'note' && <textarea value={v.note} onChange={set('note')} aria-label="Note" autoFocus />}
+      <ErrorBox error={error} />
+      <div className="fl-foot">{clearable && <button type="button" className="tbtn" aria-label={`Clear ${label.toLowerCase()}`} title="Clear" disabled={busy} onClick={() => void go(true)}><Icon name="trash" size={16} /></button>}
+        <div className="grow" /><button type="button" className="btn sm" onClick={onCancel}>Cancel</button><button type="submit" className="btn sm primary" disabled={busy || invalid}>{busy ? '…' : 'Save'}</button></div>
+    </form>
+  );
 }

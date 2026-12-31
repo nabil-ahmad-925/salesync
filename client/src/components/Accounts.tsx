@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { del, get, post } from '@/lib/api/client';
+import { del, get } from '@/lib/api/client';
 import { Button, ErrorBox, dateTime } from './ui';
 import { useMe } from './AppShell';
 import type { PublicEmailAccount, PublicCalendarAccount } from '@shared/types/accounts';
@@ -17,11 +17,10 @@ export const useAccounts = () => {
 };
 
                                                                                                               
+/** Opens the Connect page, which asks for the account's email and then goes to the provider to sign in. */
 export async function connect(provider: 'google' | 'microsoft', kinds: ('mail' | 'calendar')[], isShared = false) {
-  const redirectUri = `${window.location.origin}/integrations/callback/`;
-  const { url } = await post<{ url: string }>(`/integrations/${provider}/connect-url`, { redirectUri, kinds });
-  sessionStorage.setItem('oauth', JSON.stringify({ provider, redirectUri, isShared }));
-  window.location.href = url;
+  const q = new URLSearchParams({ provider, kinds: kinds.join(','), shared: isShared ? '1' : '0', back: window.location.pathname });
+  window.location.assign(`/integrations/connect/?${q}`);
 }
 
 export function ConnectedAccounts({ kinds }: { kinds: ('mail' | 'calendar')[] }) {

@@ -1,114 +1,138 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { del, get, patch, post, uploadFile, type Page } from '@/lib/api/client';
-import { Button, ErrorBox, Field, Modal, dateTime, useAction } from '@/components/ui';
-import { useMe } from '@/components/AppShell';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Button, ErrorBox, Loading } from '@/components/ui';
+import { SubItem, SubLayout, useCrumbs, useMe } from '@/components/AppShell';
+import { Drop } from '@/components/ActivityKit';
+import { FilterBuilder, type FieldDef } from '@/components/FilterBuilder';
+import { Icon } from '@/components/icons';
 import { useRef_ } from '@/components/Ref';
-import type { PortfolioProject, ProjectComment } from '@shared/types/project-board';
-import type { FileRecord } from '@shared/types/file';
+import { Archive } from '@/components/projects/Archive';
+import { Board, CARD_FIELDS, EditBoard } from '@/components/projects/Board';
+import { NewProject, ProjectDetail } from '@/components/projects/ProjectModals';
+import { ProjectList } from '@/components/projects/ProjectList';
+import { TaskPanel } from '@/components/projects/TaskPanel';
+import { Tasks } from '@/components/projects/Tasks';
+import { Timeline } from '@/components/projects/Timeline';
+import { BOARD_NAME, ChooseFields, all, loadPhases, matches, shift, today, useDealNames, useVisible, type AdHoc, type Phase, type Project, type Task } from '@/components/projects/kit';
 
-type PublicProject = Omit<PortfolioProject, 'credentials'> & { credentials: { id: string; label: string; username: string | null; notes: string | null }[] };
-interface BoardCol { id: string; name: string; color: string; rank: string; cards: PublicProject[] }
+type Section = 'projects' | 'tasks' | 'archive';
+type View = 'board' | 'timeline' | 'list';
+type State = 'any' | 'open' | 'completed';
+const STATES: [State, string][] = [['any', 'All projects'], ['open', 'Open projects'], ['completed', 'Completed projects']];
+const FIELDS: FieldDef[] = [
+  { key: 'title', label: 'Title', type: 'text' }, { key: 'description', label: 'Description', type: 'text' }, { key: 'client', label: 'Client', type: 'text' },
+  { key: 'labels', label: 'Labels', type: 'text' }, { key: 'phase', label: 'Phase', type: 'text' }, { key: 'owner', label: 'Members', type: 'text' }, { key: 'deals', label: 'Deals', type: 'text' },
+  { key: 'start', label: 'Start date (YYYY-MM-DD)', type: 'text' }, { key: 'end', label: 'End date (YYYY-MM-DD)', type: 'text' },
+  { key: 'created', label: 'Project created (YYYY-MM-DD)', type: 'text' }, { key: 'completed', label: 'Completed on (YYYY-MM-DD)', type: 'text' },
+];
 
-function CardView({ p, onOpen }: { p: PublicProject; onOpen: () => void }) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: p.id });
-  const done = p.checklist.filter((c) => c.done).length;
-  return (
-    <div ref={setNodeRef} {...attributes} {...listeners} className="kcard" style={{ opacity: isDragging ? 0.4 : 1 }} onClick={() => !isDragging && onOpen()}>
-      <div className="t">{p.title}</div>{p.clientName && <div className="muted" style={{ fontSize: 12 }}>{p.clientName}</div>}
-      <div className="m"><span>{p.looms.length ? `🎥 ${p.looms.length} ` : ''}{p.links.length ? `🔗 ${p.links.length} ` : ''}{p.credentials.length ? `🔑 ${p.credentials.length}` : ''}</span><span>{p.checklist.length ? `☑ ${done}/${p.checklist.length}` : ''}</span></div>
-      {p.tags.length > 0 && <div className="chips" style={{ marginTop: 4 }}>{p.tags.slice(0, 4).map((t) => <span key={t} className="chip">{t}</span>)}</div>}
-    </div>
-  );
-}
-function ColView({ col, onOpen, children }: { col: BoardCol; onOpen: (p: PublicProject) => void; children?: React.ReactNode }) {
-  const { setNodeRef, isOver } = useDroppable({ id: col.id });
-  return <div className="col" ref={setNodeRef} style={isOver ? { outline: '2px solid #93c5fd' } : undefined}><h3><span style={{ borderLeft: `4px solid ${col.color}`, paddingLeft: 6 }}>{col.name}</span><small>{col.cards.length}</small></h3>
-    {col.cards.map((c) => <CardView key={c.id} p={c} onOpen={() => onOpen(c)} />)}{children}</div>;
-}
+export default function ProjectsPage() {
+  const { can, me } = useMe(); const { users } = useRef_();
+  const [section, setSection] = useState<Section>('projects'); const [view, setView] = useState<View>('board');
+  const [phases, setPhases] = useState<Phase[]>(); const [projects, setProjects] = useState<Project[]>([]); const [late, setLate] = useState<Record<string, number>>({});
+  const [error, setError] = useState<unknown>(); const [tick, setTick] = useState(0);
+  const [owner, setOwner] = useState('everyone'); const [state, setState] = useState<State>('any'); const [adhoc, setAdhoc] = useState<AdHoc | null>(null); const [builder, setBuilder] = useState(false);
+  const [open, setOpen] = useState<Project | null>(null); const [adding, setAdding] = useState<{ columnId?: string } | null>(null); const [task, setTask] = useState<Task | null>(null);
+  const [editing, setEditing] = useState(false); const [chooseCards, setChooseCards] = useState(false);
+  const cards = useVisible('projects.card', CARD_FIELDS);
+  useCrumbs(section === 'tasks' ? 'Tasks' : section === 'archive' ? 'Projects archive' : 'Projects');
 
-export default function Projects() {
-  const { can } = useMe();
-  const [cols, setCols] = useState<BoardCol[]>([]); const [error, setError] = useState<unknown>(); const [open, setOpen] = useState<PublicProject | null>(null); const [q, setQ] = useState(''); const [newCard, setNewCard] = useState<string | null>(null);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
-  const load = useCallback(async () => { try { setCols((await get<{ columns: BoardCol[] }>('/project-board')).columns); setError(undefined); } catch (e) { setError(e); } }, []);
+  const load = useCallback(async () => {
+    try {
+      const [ph, pr, overdue] = await Promise.all([loadPhases(), all<Project>('/projects'), all<Task>('/project-tasks', { status: 'open', dueTo: shift(today(), -1) }).catch(() => [])]);
+      setPhases(ph); setProjects(pr);
+      setLate(overdue.reduce<Record<string, number>>((n, t) => ({ ...n, [t.projectId]: (n[t.projectId] ?? 0) + 1 }), {}));
+      setError(undefined);
+    } catch (e) { setError(e); setPhases((x) => x ?? []); }
+  }, []);
+  const changed = useCallback(() => { setTick((n) => n + 1); void load(); }, [load]);
   useEffect(() => { void load(); }, [load]);
-  const find = (id: string) => cols.flatMap((c) => c.cards).find((c) => c.id === id);
-  const onDragEnd = async (e: DragEndEvent) => {
-    const card = find(String(e.active.id)); const over = e.over ? String(e.over.id) : null; if (!card || !over) return;
-    const targetCol = cols.find((c) => c.id === over) ?? cols.find((c) => c.cards.some((x) => x.id === over)); if (!targetCol) return;
-    if (targetCol.id === card.columnId) return;
-    const before = cols;
-    setCols(cols.map((c) => ({ ...c, cards: c.id === card.columnId ? c.cards.filter((x) => x.id !== card.id) : c.id === targetCol.id ? [...c.cards, { ...card, columnId: targetCol.id }] : c.cards })));
-    try { await post(`/projects/${card.id}/move`, { columnId: targetCol.id, version: card.version }); await load(); } catch (err) { setCols(before); setError(err); }
-  };
-  const match = (p: PublicProject) => !q || [p.title, p.clientName ?? '', ...p.tags, ...p.techStack].join(' ').toLowerCase().includes(q.toLowerCase());
+  useEffect(() => {
+    const qs = new URLSearchParams(window.location.search); const s = qs.get('section'); const v = qs.get('view') ?? localStorage.getItem('projects.view');
+    if (s === 'tasks' || s === 'archive') setSection(s);
+    if (v === 'timeline' || v === 'list' || v === 'board') setView(v);
+  }, []);
+  const go = (s: Section) => { setSection(s); setEditing(false); window.history.replaceState(null, '', s === 'projects' ? '/projects/' : `/projects/?section=${s}`); };
+  const pickView = (v: View) => { setView(v); setEditing(false); localStorage.setItem('projects.view', v); };
+
+  const deals = useDealNames(projects.flatMap((p) => p.linkedDealIds));
+  const shown = useMemo(() => projects.filter((p) => (owner === 'everyone' || p.memberIds.includes(owner))
+    && (state === 'any' || (state === 'completed') === !!p.completedOn)
+    && (!adhoc || matches(adhoc, {
+      title: p.title, description: p.summary, client: p.clientName, labels: p.tags, phase: phases?.find((c) => c.id === p.columnId)?.name,
+      owner: p.memberIds.map((m) => users.find((u) => u.id === m)?.name ?? ''), deals: p.linkedDealIds.map((d) => deals[d] ?? ''),
+      start: p.startDate, end: p.endDate, created: p.createdAt.slice(0, 10), completed: p.completedOn,
+    }))), [projects, owner, state, adhoc, phases, users, deals]);
+  const ownerName = (id: string) => (id === 'everyone' ? 'Everyone' : id === me.user.id ? me.user.name : users.find((u) => u.id === id)?.name ?? 'Deactivated user');
+  const filtered = owner !== 'everyone' || state !== 'any' || !!adhoc;
+  const label = adhoc ? `Filter (${adhoc.conditions.length})` : state !== 'any' ? STATES.find((s) => s[0] === state)![1] : ownerName(owner);
+  const canAdd = can('projects:write') && !!phases?.length;
+
+  const nav = <>
+    <div className="grp">Projects</div>
+    <SubItem icon="projects" on={section === 'projects'} onClick={() => go('projects')}>Projects</SubItem>
+    <SubItem icon="archive" on={section === 'archive'} onClick={() => go('archive')}>Archive</SubItem>
+    <div className="grp">Tasks</div>
+    <SubItem icon="check" on={section === 'tasks'} onClick={() => go('tasks')}>Tasks</SubItem>
+  </>;
+
   return (
-    <>
-      <div className="bar"><h1>Projects</h1><input placeholder="Filter cards, tags, tech" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter cards" /><div className="grow" />
-        {can('projects:write') && <Button variant="primary" onClick={async () => { const name = prompt('Industry (column name)'); if (name?.trim()) { await post('/project-columns', { name: name.trim() }); await load(); } }}>+ Industry column</Button>}</div>
+    <SubLayout nav={nav}>
+      <div className="narrow-nav seg">{(['projects', 'tasks', 'archive'] as Section[]).map((s) => <button key={s} className={section === s ? 'on' : ''} onClick={() => go(s)}>{s[0]!.toUpperCase() + s.slice(1)}</button>)}</div>
       <ErrorBox error={error} />
-      <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-        <div className="board">{cols.map((c) => <ColView key={c.id} col={{ ...c, cards: c.cards.filter(match) }} onOpen={setOpen}>
-          {can('projects:write') && <Button small onClick={() => setNewCard(c.id)}>+ Project</Button>}
-          {can('projects:delete') && c.cards.length === 0 && <Button small variant="danger" onClick={async () => { await del(`/project-columns/${c.id}`); await load(); }}>Delete column</Button>}</ColView>)}</div>
-        <DragOverlay />
-      </DndContext>
-      {cols.length === 0 && <div className="empty">No industries yet. Add a column, then add a card per delivered project.</div>}
-      {newCard && <NewCard columnId={newCard} onClose={() => setNewCard(null)} onSaved={() => { setNewCard(null); void load(); }} />}
-      {open && <Detail project={open} onClose={() => setOpen(null)} onChanged={() => { void load(); }} />}
-    </>
+      {!phases ? <Loading />
+        : section === 'tasks' ? <Tasks projects={projects} phases={phases} onChanged={changed} onOpenProject={setOpen} />
+        : section === 'archive' ? <Archive phases={phases} onOpen={setOpen} onChanged={changed} tick={tick} />
+        : editing ? <EditBoard phases={phases} projects={projects} onDone={() => { setEditing(false); changed(); }} />
+        : <>
+          <div className="bar">
+            <div className="seg" role="group" aria-label="View">{([['board', 'board', 'Board view'], ['timeline', 'timeline', 'Timeline view'], ['list', 'list', 'List view']] as const).map(([v, icon, l]) =>
+              <button key={v} className={view === v ? 'on' : ''} aria-label={l} title={l} aria-pressed={view === v} onClick={() => pickView(v)}><Icon name={icon} /></button>)}</div>
+            {canAdd && <Button variant="primary" onClick={() => setAdding({})}><Icon name="plus" size={16} /> Project</Button>}
+            <div className="grow" />
+            <span className="count"><b>{shown.length} project{shown.length === 1 ? '' : 's'}</b></span>
+            {view === 'board' && <span className="boardname" title="This is the only board">Board: {BOARD_NAME}</span>}
+            {view === 'board' && can('projects:write') && <button className="btn icon" aria-label="Edit phases" title="Edit phases" onClick={() => setEditing(true)}><Icon name="pencil" size={16} /></button>}
+            <Drop align="right" width={300} trigger={(t, o) => <button className={`btn ${filtered || o ? 'on' : ''}`} onClick={t}><Icon name="filter" size={16} /> <span className="flabel">{label}</span> <Icon name="chevronDown" size={14} /></button>}>
+              {(close) => <FilterMenu owner={owner} state={state} adhoc={adhoc} close={close} onOwner={setOwner} onState={(s) => { setState(s); setAdhoc(null); }} onNew={() => setBuilder(true)} onClear={() => { setOwner('everyone'); setState('any'); setAdhoc(null); }} />}
+            </Drop>
+            {view === 'board' && <Drop align="right" width={240} trigger={(t) => <button className="btn icon" aria-label="More" onClick={t}><Icon name="more" size={16} /></button>}>
+              {(close) => <button onClick={() => { setChooseCards(true); close(); }}><Icon name="gear" size={15} /> Customize project cards</button>}
+            </Drop>}
+          </div>
+          {!!cards.error && <div className="err">Your card choice could not be saved.</div>}
+          {phases.length === 0 ? <div className="empty">The board has no phases yet.{can('projects:write') && <div><Button variant="primary" onClick={() => setEditing(true)}>Add phases</Button></div>}</div>
+            : view === 'board' ? <Board phases={phases} projects={shown} fields={cards.visible} deals={deals} onOpen={setOpen} onNew={(columnId) => setAdding({ columnId })} onEdit={() => setEditing(true)} onChanged={changed} onError={setError} />
+            : view === 'timeline' ? <Timeline projects={shown} onOpen={setOpen} onTask={setTask} />
+            : <ProjectList projects={shown} phases={phases} deals={deals} late={late} onOpen={setOpen} onChanged={changed} onError={setError} />}
+        </>}
+
+      {phases && adding && <NewProject phases={phases} columnId={adding.columnId} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); changed(); }} />}
+      {phases && open && <ProjectDetail key={open.id} project={open} phases={phases} projects={projects} onClose={() => setOpen(null)} onChanged={changed} />}
+      {phases && task && <TaskPanel task={task} projects={projects} phases={phases} onClose={() => setTask(null)} onChanged={changed} onOpenProject={setOpen} />}
+      {chooseCards && <ChooseFields title="Customize project cards" note="This applies only to your view." choices={CARD_FIELDS} visible={cards.visible} onSave={cards.save} onClose={() => setChooseCards(false)} />}
+      {builder && <FilterBuilder fields={FIELDS} title="Project filter" initial={adhoc ?? { match: 'all', conditions: [{ field: 'title', operator: 'contains', value: '' }] }} onClose={() => setBuilder(false)} onApply={(f) => { setAdhoc(f); setState('any'); }} />}
+    </SubLayout>
   );
 }
 
-function NewCard({ columnId, onClose, onSaved }: { columnId: string; onClose: () => void; onSaved: () => void }) {
-  const a = useAction(); const [f, setF] = useState({ title: '', clientName: '', summary: '' });
-  return <Modal title="New project card" onClose={onClose}><ErrorBox error={a.error} /><Field label="Title"><input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} autoFocus /></Field>
-    <Field label="Client"><input value={f.clientName} onChange={(e) => setF({ ...f, clientName: e.target.value })} /></Field><Field label="Summary"><textarea value={f.summary} onChange={(e) => setF({ ...f, summary: e.target.value })} /></Field>
-    <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!f.title.trim()} onClick={() => a.run(async () => { await post('/projects', { columnId, title: f.title, clientName: f.clientName || null, summary: f.summary }); onSaved(); })}>Create</Button></div></Modal>;
-}
-
-                                                                                                         
-function Detail({ project, onClose, onChanged }: { project: PublicProject; onClose: () => void; onChanged: () => void }) {
-  const { can } = useMe(); const { users } = useRef_(); const a = useAction();
-  const [p, setP] = useState(project); const [comments, setComments] = useState<ProjectComment[]>([]); const [files, setFiles] = useState<FileRecord[]>([]); const [text, setText] = useState('');
-  const [revealed, setRevealed] = useState<Record<string, string>>({}); const input = useRef<HTMLInputElement>(null);
-  const loadExtra = useCallback(async () => { setComments((await get<Page<ProjectComment>>(`/projects/${p.id}/comments`)).items); }, [p.id]);
-  useEffect(() => { void loadExtra().catch(() => undefined); }, [loadExtra]);
-  const save = (body: Record<string, unknown>) => a.run(async () => { const next = await patch<PublicProject>(`/projects/${p.id}`, { ...body, version: p.version }); setP(next); onChanged(); });
-  const [loom, setLoom] = useState({ title: '', url: '' }); const [link, setLink] = useState({ label: '', url: '' }); const [check, setCheck] = useState(''); const [cred, setCred] = useState({ label: '', username: '', secret: '' });
-  return (
-    <Modal title={p.title} onClose={onClose} wide>
-      <ErrorBox error={a.error} />
-      <div className="grid2">
-        <div>
-          <Field label="Summary"><textarea defaultValue={p.summary} onBlur={(e) => e.target.value !== p.summary && save({ summary: e.target.value })} /></Field>
-          <div className="row"><Field label="Client"><input defaultValue={p.clientName ?? ''} onBlur={(e) => save({ clientName: e.target.value || null })} /></Field><Field label="Live URL"><input defaultValue={p.liveUrl ?? ''} onBlur={(e) => save({ liveUrl: e.target.value || null })} /></Field></div>
-          <div className="row"><Field label="Tech stack (comma separated)"><input defaultValue={p.techStack.join(', ')} onBlur={(e) => save({ techStack: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} /></Field><Field label="Tags"><input defaultValue={p.tags.join(', ')} onBlur={(e) => save({ tags: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} /></Field></div>
-          <h4>Looms</h4>{p.looms.map((l) => <div key={l.id}><a href={l.url} target="_blank" rel="noopener noreferrer">🎥 {l.title || l.url}</a> <Button small onClick={() => save({ looms: p.looms.filter((x) => x.id !== l.id) })}>✕</Button></div>)}
-          <div className="row"><input placeholder="Title" value={loom.title} onChange={(e) => setLoom({ ...loom, title: e.target.value })} /><input placeholder="https://loom.com/share/…" value={loom.url} onChange={(e) => setLoom({ ...loom, url: e.target.value })} /><Button small disabled={!loom.url} onClick={() => { void save({ looms: [...p.looms, loom] }); setLoom({ title: '', url: '' }); }}>Add</Button></div>
-          <h4>Links</h4>{p.links.map((l) => <div key={l.id}><a href={l.url} target="_blank" rel="noopener noreferrer">🔗 {l.label || l.url}</a> <Button small onClick={() => save({ links: p.links.filter((x) => x.id !== l.id) })}>✕</Button></div>)}
-          <div className="row"><input placeholder="Label" value={link.label} onChange={(e) => setLink({ ...link, label: e.target.value })} /><input placeholder="https://…" value={link.url} onChange={(e) => setLink({ ...link, url: e.target.value })} /><Button small disabled={!link.url} onClick={() => { void save({ links: [...p.links, link] }); setLink({ label: '', url: '' }); }}>Add</Button></div>
-          <h4>Checklist</h4>{p.checklist.map((c) => <div key={c.id}><label><input type="checkbox" checked={c.done} onChange={(e) => save({ checklist: p.checklist.map((x) => (x.id === c.id ? { ...x, done: e.target.checked } : x)) })} /> {c.text}</label></div>)}
-          <div className="row"><input placeholder="Add item" value={check} onChange={(e) => setCheck(e.target.value)} /><Button small disabled={!check} onClick={() => { void save({ checklist: [...p.checklist, { text: check, done: false }] }); setCheck(''); }}>Add</Button></div>
-        </div>
-        <div>
-          <h4 style={{ marginTop: 0 }}>Credentials</h4>
-          {p.credentials.map((c) => <div key={c.id} className="card" style={{ marginBottom: 6 }}><strong>{c.label}</strong> {c.username && <span className="muted">{c.username}</span>}
-            <div>{revealed[c.id] !== undefined ? <code>{revealed[c.id]}</code> : <span className="muted">••••••••</span>}</div>
-            <div className="actions" style={{ marginTop: 4 }}>{can('projects:credentials') && <Button small onClick={() => a.run(async () => { const r = await post<{ secret: string }>(`/projects/${p.id}/credentials/${c.id}/reveal`); setRevealed({ ...revealed, [c.id]: r.secret }); setTimeout(() => setRevealed((x) => { const { [c.id]: _gone, ...rest } = x; void _gone; return rest; }), 30_000); })}>Reveal (logged)</Button>}
-              {can('projects:credentials') && <Button small variant="danger" onClick={() => save({ credentials: p.credentials.filter((x) => x.id !== c.id).map((x) => ({ id: x.id, label: x.label, username: x.username, notes: x.notes })) })}>Remove</Button>}</div></div>)}
-          {can('projects:credentials') && <><div className="row"><input placeholder="Label" value={cred.label} onChange={(e) => setCred({ ...cred, label: e.target.value })} /><input placeholder="Username" value={cred.username} onChange={(e) => setCred({ ...cred, username: e.target.value })} /></div>
-            <div className="row"><input type="password" placeholder="Password or key" autoComplete="new-password" value={cred.secret} onChange={(e) => setCred({ ...cred, secret: e.target.value })} /><Button small disabled={!cred.label || !cred.secret} onClick={() => { void save({ credentials: [...p.credentials.map((x) => ({ id: x.id, label: x.label, username: x.username, notes: x.notes })), { label: cred.label, username: cred.username || null, notes: null, secret: cred.secret }] }); setCred({ label: '', username: '', secret: '' }); }}>Store</Button></div>
-            <p className="muted" style={{ fontSize: 12 }}>Secrets are encrypted and never shown in lists. Every reveal is recorded.</p></>}
-          <h4>Files</h4>{files.map((f) => <div key={f.id}>{f.name}</div>)}
-          {can('projects:write') && <><input ref={input} type="file" hidden onChange={(e) => { const file = e.target.files?.[0]; if (file) void a.run(async () => { const rec = await uploadFile(file, undefined, { projectId: p.id }); setFiles((x) => [...x, rec as unknown as FileRecord]); await patch(`/projects/${p.id}`, { attachmentFileIds: [...p.attachmentFileIds, rec.id], version: p.version }).then((n) => setP(n as PublicProject)); }); e.target.value = ''; }} /><Button small onClick={() => input.current?.click()}>Attach file</Button></>}
-          <h4>Comments</h4>{comments.map((c) => <div key={c.id} className="card" style={{ marginBottom: 6 }}><div className="muted" style={{ fontSize: 12 }}>{users.find((u) => u.id === c.authorId)?.name} · {dateTime(c.createdAt)}</div>{c.content}</div>)}
-          <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a comment" aria-label="Comment" /><div className="actions"><Button small variant="primary" disabled={!text.trim()} onClick={() => a.run(async () => { await post(`/projects/${p.id}/comments`, { content: text }); setText(''); await loadExtra(); })}>Comment</Button></div>
-        </div>
-      </div>
-      <div className="actions">{can('projects:delete') && <Button variant="danger" onClick={() => a.run(async () => { if (confirm('Delete this card?')) { await del(`/projects/${p.id}`); onChanged(); onClose(); } })}>Delete card</Button>}<Button onClick={onClose}>Close</Button></div>
-    </Modal>
-  );
+function FilterMenu({ owner, state, adhoc, close, onOwner, onState, onNew, onClear }: {
+  owner: string; state: State; adhoc: AdHoc | null; close: () => void; onOwner: (o: string) => void; onState: (s: State) => void; onNew: () => void; onClear: () => void;
+}) {
+  const { me } = useMe(); const { users } = useRef_();
+  const [tab, setTab] = useState<'owners' | 'filters'>('owners'); const [q, setQ] = useState('');
+  const has = (s: string) => s.toLowerCase().includes(q.toLowerCase());
+  const tick = <Icon name="check" size={15} style={{ marginLeft: 'auto', color: 'var(--link)' }} />;
+  return <>
+    <input className="menu-search" placeholder="Search member or filter" aria-label="Search member or filter" value={q} onChange={(e) => setQ(e.target.value)} />
+    <div className="ptabs"><button className={tab === 'owners' ? 'on' : ''} onClick={() => setTab('owners')}>Members</button><button className={tab === 'filters' ? 'on' : ''} onClick={() => setTab('filters')}>Filters</button></div>
+    {tab === 'owners' ? <>
+      {has('everyone') && <button onClick={() => { onOwner('everyone'); close(); }}>Everyone{owner === 'everyone' && tick}</button>}
+      {[me.user, ...users.filter((u) => u.id !== me.user.id)].filter((u) => has(u.name)).map((u) => <button key={u.id} onClick={() => { onOwner(u.id); close(); }}>{u.name}{u.id === me.user.id && ' (you)'}{owner === u.id && tick}</button>)}
+    </> : <>
+      {STATES.filter(([, l]) => has(l)).map(([k, l]) => <button key={k} onClick={() => { onState(k); close(); }}>{l}{!adhoc && state === k && tick}</button>)}
+      <hr /><button className="blue" onClick={() => { onNew(); close(); }}><Icon name="plus" size={15} /> {adhoc ? 'Edit filter' : 'Add new filter'}</button>
+    </>}
+    {(owner !== 'everyone' || state !== 'any' || adhoc) && <button onClick={() => { onClear(); close(); }}><Icon name="x" size={15} /> Clear filters</button>}
+  </>;
 }
