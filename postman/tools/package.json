@@ -23,7 +23,9 @@
     "settings": "node run-leads-tests.mjs --collection settings",
     "settings:no-gaps": "node run-leads-tests.mjs --collection settings --no-gaps",
     "calendar": "node run-leads-tests.mjs --collection calendar",
-    "calendar:no-gaps": "node run-leads-tests.mjs --collection calendar --no-gaps"
+    "calendar:no-gaps": "node run-leads-tests.mjs --collection calendar --no-gaps",
+    "projects": "node run-leads-tests.mjs --collection projects",
+    "projects:no-gaps": "node run-leads-tests.mjs --collection projects --no-gaps"
   },
   "dependencies": {
     "amazon-cognito-identity-js": "^6.3.12"
