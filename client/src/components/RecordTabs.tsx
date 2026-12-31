@@ -18,7 +18,7 @@ const PARAM: Record<RecordKind, string> = { contact: 'contactId', organization: 
 const LINKS: Record<RecordKind, 'contactIds' | 'organizationIds' | 'leadIds' | 'dealIds'> = { contact: 'contactIds', organization: 'organizationIds', lead: 'leadIds', deal: 'dealIds' };
 const links = (kind: RecordKind, id: string) => ({ contactIds: [] as string[], organizationIds: [] as string[], leadIds: [] as string[], dealIds: [] as string[], [LINKS[kind]]: [id] });
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-const TYPES = ['call', 'meeting', 'task', 'deadline', 'email', 'lunch'] as const;
+const TYPES = ['call', 'meeting', 'task', 'deadline', 'email'] as const;
 const TYPE_ICON: Record<string, IconName> = { call: 'phone', meeting: 'meeting', task: 'clock', deadline: 'flag', email: 'mail', lunch: 'lunch' };
 
 const DESCRIBE: Record<string, (e: CrmEvent) => string> = {
@@ -28,15 +28,17 @@ const DESCRIBE: Record<string, (e: CrmEvent) => string> = {
   deal_won: () => 'Deal won', deal_lost: () => 'Deal lost', note_added: () => 'Note added', email_sent: (e) => `Email sent: ${e.meta.subject ?? ''}`, email_received: (e) => `Email received: ${e.meta.subject ?? ''}`, deleted: () => 'Deleted',
 };
 
-type Composer = 'activity' | 'notes' | 'email' | 'files';
-type Filter = 'all' | 'activities' | 'notes' | 'emails' | 'files' | 'changelog';
+type Composer = 'activity' | 'notes' | 'call' | 'email' | 'files';
+type Filter = 'all' | 'activities' | 'notes' | 'emails' | 'files' | 'leads' | 'deals' | 'changelog';
+/** A lead or deal belonging to this record, listed in its history. */
+export interface LinkedRecord { kind: 'leads' | 'deals'; id: string; title: string; at: string }
 interface Entry { key: string; at: string; kind: Exclude<Filter, 'all'>; node: ReactNode; icon: IconName; note?: boolean }
 
    
                                                                                                        
                                                                           
    
-export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId, onChanged, compact, notesFirst, quickSchedule }: { kind: RecordKind; id: string; contactId?: string | null; organizationId?: string | null; dealId?: string | null; leadId?: string | null; onChanged?: () => void; compact?: boolean; notesFirst?: boolean; quickSchedule?: boolean }) {
+export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId, onChanged, compact, notesFirst, quickSchedule, linked, related }: { kind: RecordKind; id: string; contactId?: string | null; organizationId?: string | null; dealId?: string | null; leadId?: string | null; onChanged?: () => void; compact?: boolean; notesFirst?: boolean; quickSchedule?: boolean; linked?: LinkedRecord[]; related?: { contact?: string; organization?: string } }) {
   const { can, me } = useMe(); const { users } = useRef_();
   const q = { [PARAM[kind]]: id };
   const notes = useFetch(() => get<Page<Note>>('/notes', q), [kind, id]);
@@ -61,7 +63,7 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
     <div className="item" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
       <button className={`done-dot ${x.done ? 'on' : ''}`} disabled={!can('activities:write')} aria-label={`Mark ${x.subject} ${x.done ? 'not done' : 'done'}`} onClick={() => toggleDone(x)}>{x.done && <Icon name="check" size={13} />}</button>
       <div><button className="linkish" title="Open activity" onClick={() => setEditAct(x)} style={{ fontWeight: 600, textAlign: 'left', textDecoration: x.done ? 'line-through' : undefined, color: !x.done && x.dueDate < today ? 'var(--bad)' : 'var(--text)' }}>{x.subject}</button>
-        <div className="meta">{x.type} · {x.dueDate}{x.dueTime ? ` ${x.dueTime}` : ''} · {who(x.ownerId)}</div></div></div>
+        <div className="meta">{x.type} · {x.dueDate}{x.dueTime ? ` ${x.dueTime}` : ''} · {who(x.ownerId)}{related?.contact && x.contactId === contactId && <> · <Icon name="contact" size={12} /> {related.contact}</>}{related?.organization && x.organizationId === organizationId && <> · <Icon name="org" size={12} /> {related.organization}</>}</div></div></div>
   );
 
   const entries: Entry[] = useMemo(() => {
@@ -72,20 +74,21 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
     for (const x of files.data?.items ?? []) e.push({ key: `f${x.id}`, at: x.createdAt, kind: 'files', icon: 'file', node: <div className="item"><a href="#" onClick={(ev) => { ev.preventDefault(); void download(x); }}>{x.name}</a> <span className="muted">{(x.sizeBytes / 1024).toFixed(0)} KB</span>
       {can('files:delete') && <> · <a href="#" style={{ color: 'var(--bad)' }} onClick={async (ev) => { ev.preventDefault(); await del(`/files/${x.id}`); await refresh(); }}>Delete</a></>}<div className="meta">{dateTime(x.createdAt)}</div></div> });
     for (const v of events.data?.items ?? []) e.push({ key: `e${v.id}`, at: v.at, kind: 'changelog', icon: 'clock', node: <div className="item"><span>{(DESCRIBE[v.type] ?? (() => v.type))(v)}</span><div className="meta">{who(v.actorId)} · {dateTime(v.at)}</div></div> });
+    for (const x of linked ?? []) e.push({ key: `l${x.id}`, at: x.at, kind: x.kind, icon: x.kind === 'deals' ? 'deals' : 'leads', node: <div className="item"><a href={`/${x.kind}/${x.id}/`}><b>{x.title}</b></a><div className="meta">{x.kind === 'deals' ? 'Deal' : 'Lead'} created · {dateTime(x.at)}</div></div> });
     return e.sort((p, q2) => q2.at.localeCompare(p.at));
-  }, [acts.data, notes.data, mails.data, files.data, events.data, users, expand]);                                                   
+  }, [acts.data, notes.data, mails.data, files.data, events.data, users, expand, linked]);                                                   
   const count = (k: Filter) => (k === 'all' ? entries.length : entries.filter((x) => x.kind === k).length);
   const shown = entries.filter((x) => filter === 'all' || x.kind === filter);
-  const tabIcon: Record<Composer, IconName> = { activity: 'activities', notes: 'note', email: 'mail', files: 'file' };
-  const tabs: Composer[] = [...(notesFirst ? ['notes', 'activity'] as Composer[] : ['activity', 'notes'] as Composer[]), ...(can('inbox:own') ? (['email'] as Composer[]) : []), 'files'];
-  const pick = (t: Composer) => { setComposer(t); setOpenComposer(t !== 'activity'); };
+  const tabIcon: Record<Composer, IconName> = { activity: 'activities', notes: 'note', call: 'phone', email: 'mail', files: 'file' };
+  const tabs: Composer[] = [...(notesFirst ? ['notes', 'activity'] as Composer[] : ['activity', 'notes'] as Composer[]), 'call' as Composer, ...(can('inbox:own') ? (['email'] as Composer[]) : []), 'files'];
+  const pick = (t: Composer) => { setComposer(t); setOpenComposer(t !== 'activity'); if (t === 'call') setF((x) => ({ ...x, type: 'call' })); };
   const err = notes.error ?? acts.error ?? files.error ?? events.error ?? a.error;
   return (
     <div>
       <div className="composer">
         <div className="tabs" role="tablist">{tabs.map((t) => <button key={t} role="tab" className={composer === t ? 'on' : ''} onClick={() => pick(t)}><Icon name={tabIcon[t]} size={16} />{t[0]!.toUpperCase() + t.slice(1)}</button>)}</div>
         <div className="pane">
-          {composer === 'activity' && (can('activities:write') ? (!openComposer ? <button className="ph" onClick={() => setOpenComposer(true)}>Click here to add an activity…</button> : <>
+          {(composer === 'activity' || composer === 'call') && (can('activities:write') ? (!openComposer ? <button className="ph" onClick={() => setOpenComposer(true)}>Click here to add an activity…</button> : <>
             <div className="chips" style={{ marginBottom: 10 }}>{TYPES.map((t) => <button key={t} className={`pill ${f.type === t ? 'on' : ''}`} onClick={() => setF({ ...f, type: t })}><Icon name={TYPE_ICON[t]!} size={15} />{t}</button>)}</div>
             <input style={{ width: '100%', marginBottom: 8 }} placeholder="Subject" aria-label="Subject" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} autoFocus />
             <div className="row"><input type="date" aria-label="Due date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /><input type="time" aria-label="Time" value={f.dueTime} onChange={(e) => setF({ ...f, dueTime: e.target.value })} /></div>
@@ -114,7 +117,7 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
 
       <div className="group-h">History <Icon name="chevronDown" size={18} /></div>
       <div className="filters" role="tablist" aria-label="History filter">
-        {([['all', 'All'], ['activities', 'Activities'], ['notes', 'Notes'], ...(can('inbox:own') ? [['emails', 'Emails']] : []), ['files', 'Files'], ['changelog', 'Changelog']] as [Filter, string][]).map(([k, l]) =>
+        {([['all', 'All'], ['activities', 'Activities'], ['notes', 'Notes'], ...(can('inbox:own') ? [['emails', 'Emails']] : []), ['files', 'Files'], ...(linked ? [['leads', 'Leads'], ['deals', 'Deals']] : []), ['changelog', 'Changelog']] as [Filter, string][]).map(([k, l]) =>
           <button key={k} role="tab" className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{l}{k !== 'all' && k !== 'changelog' && count(k) > 0 ? ` (${count(k)})` : ''}</button>)}
       </div>
       {shown.length === 0 && <div className="muted" style={{ padding: 12 }}>Nothing here yet.</div>}

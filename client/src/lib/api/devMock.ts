@@ -116,6 +116,23 @@ function listTasks(q: Record<string, unknown>) {
 }
 // Preview only: a mailbox can be "connected" without any real provider.
 const mailboxes: { id: string; ownerId: string; provider: string; address: string; isShared: boolean; status: string; statusMessage: null; lastSyncAt: string | null; setupPending: boolean }[] = [];
+// Preview only: a few conversations to look at once the mailbox above is syncing.
+const mailAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+function sampleThreads() {
+  const links = (contactIds: string[] = [], dealIds: string[] = []) => ({ contactIds, organizationIds: [], leadIds: [], dealIds });
+  const t = (id: string, name: string, email: string, subject: string, snippet: string, hours: number, isUnread: boolean, l = links()) => ({ id, accountId: 'mb1', subject, snippet, participants: [{ name, email }], folder: 'inbox', isUnread, messageCount: 1, lastMessageAt: mailAgo(hours), links: l, ownerId: 'u1' });
+  if (!mailboxes[0] || mailboxes[0].setupPending) return [];
+  return [
+    t('th1', '[Sample] Benjamin Leon', 'benjamin@example.com', 'Collaboration next steps', 'Could we go over the proposal this week?', 2, true, links([contact.id], [deals[0]!.id])),
+    t('th2', '[Sample] Tony Turner', 'tony@example.com', 'IT infrastructure quote', 'Thanks, the numbers look reasonable.', 26, false),
+    t('th3', '[Sample] Product news', 'news@example.com', 'What is new this month', 'Three updates worth a look.', 90, false),
+  ];
+}
+function sampleThread(id: string) {
+  const thread = sampleThreads().find((x) => x.id === id); if (!thread) return { items: [] };
+  const from = thread.participants[0]!;
+  return { thread, messages: [{ id: `${id}-m1`, threadId: id, providerMessageId: id, direction: 'inbound', from, to: [{ email: mailboxes[0]!.address }], cc: [], bcc: [], subject: thread.subject, snippet: thread.snippet, sentAt: thread.lastMessageAt, attachmentFileIds: [], bodyHtml: `<p>Hi,</p><p>${thread.snippet}</p><p>Best,<br>${from.name}</p>` }] };
+}
 function mockMailWrite(method: string, path: string, body: unknown): unknown {
   const b = (body ?? {}) as Record<string, unknown>;
   const c = /^\/integrations\/(google|microsoft)\/connect-url$/.exec(path);
@@ -174,6 +191,9 @@ function mockCanvas(method: string, path: string, body: unknown, q: Record<strin
   return Object.assign(c, b, { updatedAt: now });
 }
 
+const addedLeads: (typeof lead)[] = [];
+const archivedThreads = new Set<string>();
+
 export function devMock(method: string, path: string, body?: unknown, query?: Record<string, string | number | boolean | null | undefined>): unknown {
   if (/^\/canvas/.test(path)) return mockCanvas(method, path, body, query);
   if (method !== 'GET') {
@@ -207,10 +227,17 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
       return tu;
     }
     if (method === 'DELETE' && path === '/sample-data') { sampleState.status = 'cleared'; sampleState.canClear = false; return { ...sampleState }; }
+    // New leads (and the person or organization typed with them) show up in preview until the page is reloaded.
+    if (method === 'POST' && (path === '/contacts' || path === '/organizations')) return { id: `new${Date.now()}`, ...(body as object) };
+    if (method === 'POST' && path === '/leads') { const l = { ...lead, contact: null, organization: null, nextActivityAt: null, ...(body as object), id: `le${Date.now()}`, createdAt: new Date().toISOString() } as typeof lead; addedLeads.unshift(l); return l; }
     // Lead edits and archive/unarchive change the sample lead, so the screens show the result in preview.
-    if (method === 'PATCH' && /^\/leads\/\w+$/.test(path)) { Object.assign(lead, body); return lead; }
-    const la = /^\/leads\/\w+\/(archive|unarchive)$/.exec(path);
-    if (la) { Object.assign(lead, { isArchived: la[1] === 'archive', archivedAt: la[1] === 'archive' ? new Date().toISOString() : null }); return lead; }
+    const lm = /^\/leads\/(\w+)(\/(archive|unarchive))?$/.exec(path); const l = lm && [...addedLeads, lead].find((x) => x.id === lm[1]);
+    if (l && lm) { Object.assign(l, lm[3] ? { isArchived: lm[3] === 'archive', archivedAt: lm[3] === 'archive' ? new Date().toISOString() : null } : body); return l; }
+    // Dragging a card in Forecast, and the edit form on a deal.
+    const dm = /^\/deals\/(\w+)$/.exec(path); const dd = dm && deals.find((x) => x.id === dm[1]);
+    if (dd && method === 'PATCH') { Object.assign(dd, body); return dd; }
+    const ta = /^\/inbox\/threads\/(\w+)\/archive$/.exec(path);
+    if (ta) { if ((body as { archive?: boolean }).archive === false) archivedThreads.delete(ta[1]!); else archivedThreads.add(ta[1]!); return { ok: true }; }
     return {};
   }
   const page = (items: unknown[]) => ({ items });
@@ -228,12 +255,13 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
     case '/scheduling-links': return page(schedLinks);
     case '/search': { const t = String(query?.q ?? '').toLowerCase(); const hit = (s: string) => s.toLowerCase().includes(t);
       return { deals: deals.filter((d) => hit(d.title)), leads: hit(lead.title) ? [lead] : [], contacts: hit(contact.name) ? [contact] : [], organizations: [org('o1', '[Sample] Axiom Telecom'), org('o2', '[Sample] Bluecore Systems')].filter((o) => hit(o.name)) }; }
-    case '/deals/board': return { pipeline: { id: 'p1', name: pipeline.name, stages }, columns: stages.map((s) => { const ds = deals.filter((d) => d.stageId === s.id && d.status === 'open'); return { stage: s, deals: ds, totals: { count: ds.length, byCurrency: ds.length ? { PKR: ds.reduce((n, d) => n + d.value.amount, 0) } : {} } }; }) };
-    case '/deals': return page(deals);
-    case '/leads': return page([lead]);
+    case '/deals/board': return { closed: query?.showClosed ? Object.fromEntries(['won', 'lost'].map((s) => [s, { deals: deals.filter((d) => d.status === s) }])) : undefined, pipeline: { id: 'p1', name: pipeline.name, stages }, columns: stages.map((s) => { const ds = deals.filter((d) => d.stageId === s.id && d.status === 'open'); return { stage: s, deals: ds, totals: { count: ds.length, byCurrency: ds.length ? { PKR: ds.reduce((n, d) => n + d.value.amount, 0) } : {} } }; }) };
+    case '/deals': return page(deals.filter((d) => !query?.status || d.status === query.status));
+    case '/leads': return page([...addedLeads, lead].filter((l) => l.isArchived === !!query?.archived));
     case '/contacts': return page([contact]);
     case '/organizations': return page([org('o1', '[Sample] Axiom Telecom'), org('o2', '[Sample] Bluecore Systems')]);
     case '/contacts/duplicates': return page([[contact, { ...contact, id: 'pe2' }]]);
+    case '/inbox/threads': { const folder = query?.folder ?? 'inbox'; return page(folder === 'inbox' || folder === 'archive' ? sampleThreads().filter((t) => archivedThreads.has(t.id) === (folder === 'archive')).map((t) => ({ ...t, folder })) : []); }
     case '/integrations/accounts': return { emailAccounts: mailboxes.map((m) => ({ ...m })), calendarAccounts: [] };
     case '/project-board': return { columns: phases.map((c) => ({ ...c, cards: [] })) };
     case '/projects': return page(projects.filter((x) => !x.isArchived).map(shownProject));
@@ -247,12 +275,13 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
     default: break;
   }
   let m = /^\/deals\/(\w+)$/.exec(path); if (m) return { ...(deals.find((d) => d.id === m![1]) ?? deals[0]!), contact, organization: org('o1', '[Sample] Axiom Telecom'), participants: [], originLead: { id: 'le1', title: 'kjhg' }, pipeline };
-  m = /^\/leads\/(\w+)$/.exec(path); if (m) return { ...lead, contact, organization: org('o1', '[Sample] Axiom Telecom') };
+  m = /^\/leads\/(\w+)$/.exec(path); if (m) return { ...([...addedLeads, lead].find((x) => x.id === m![1]) ?? lead), contact, organization: org('o1', '[Sample] Axiom Telecom') };
   m = /^\/contacts\/(\w+)$/.exec(path); if (m) return { ...contact, organization: org('o1', '[Sample] Axiom Telecom') };
   m = /^\/organizations\/(\w+)$/.exec(path); if (m) return { ...org('o1', '[Sample] Axiom Telecom'), contacts: [contact] };
   m = /^\/projects\/(\w+)$/.exec(path); if (m) return shownProject(projects.find((x) => x.id === m![1]) ?? projects[0]!);
   m = /^\/project-tasks\/(\w+)\/notes$/.exec(path); if (m) return page(pnotes.filter((n) => n.taskId === m![1]));
   if (/^\/integrations\/accounts\/\w+\/folders$/.test(path)) return page([{ id: 'INBOX', name: 'Inbox' }, { id: 'SENT', name: 'Sent' }, { id: 'Label_1', name: 'Clients' }]);
+  m = /^\/inbox\/threads\/(\w+)$/.exec(path); if (m) return sampleThread(m[1]!);
   if (path.startsWith('/view-preferences/')) return { columns: [], sortBy: null, sortDirection: null, dealCardFields: [], lastPipelineId: null, activeFilterId: null };
   if (path === '/activities') return listActs(query ?? {});
   m = /^\/activities\/(\w+)$/.exec(path); if (m) return acts.find((a) => a.id === m![1]);

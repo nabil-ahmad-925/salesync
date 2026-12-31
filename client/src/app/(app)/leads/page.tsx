@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { del, get, post, type Page } from '@/lib/api/client';
 import { useDebounced } from '@/lib/hooks';
-import { Badge, Button, Empty, ErrorBox, dateOnly, dateTime, money } from '@/components/ui';
+import { Badge, Button, Empty, ErrorBox, activityDate, dateTime, money } from '@/components/ui';
 import { Pop, SubItem, SubLayout, useCrumbs, useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
 import { useRef_ } from '@/components/Ref';
@@ -48,7 +48,7 @@ export default function Leads() {
   }
   const defs: ColumnDef<Lead>[] = [
     { key: 'title', label: 'Title', render: (l) => <a className="plain" href={`/leads/${l.id}/`} onClick={(e) => { e.preventDefault(); setOpenId(l.id); }}>{l.title}</a> },
-    { key: 'next', label: 'Next activity', render: (l) => (l.nextActivityAt ? dateOnly(l.nextActivityAt) : <span className="warn"><Icon name="warning" size={15} /> No activity</span>) },
+    { key: 'next', label: 'Next activity', render: (l) => (l.nextActivityAt ? activityDate(l.nextActivityAt) : <span className="warn"><Icon name="warning" size={15} /> No activity</span>) },
     { key: 'labels', label: 'Labels', render: (l) => l.labelIds.map((id) => { const x = ref.labels.find((y) => y.id === id); return x ? <Badge key={id} color={x.color}>{x.name}</Badge> : null; }) },
     { key: 'value', label: 'Value', num: true, render: (l) => money(l.value), defaultOff: true },
     { key: 'origin', label: 'Source origin', render: (l) => <span style={{ whiteSpace: 'nowrap' }}><Icon name="contact" size={15} style={{ verticalAlign: -2 }} /> {ORIGIN[l.sourceOrigin]}</span> },

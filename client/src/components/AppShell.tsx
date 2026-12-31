@@ -165,6 +165,6 @@ export function SubItem({ icon, on, onClick, children, href }: { icon?: IconName
 
                                                                                    
 export function ContactsNav({ on }: { on: 'contacts' | 'organizations' }) {
-  return <><SubItem icon="contact" on={on === 'contacts'} href="/contacts/">Contacts</SubItem><SubItem icon="org" on={on === 'organizations'} href="/contacts/?tab=organizations">Organizations</SubItem>
+  return <><SubItem icon="contact" on={on === 'contacts'} href="/contacts/">People</SubItem><SubItem icon="org" on={on === 'organizations'} href="/contacts/?tab=organizations">Organizations</SubItem>
     <SubItem icon="timeline" href="/contacts/?tab=timeline">Contacts timeline</SubItem><SubItem icon="merge" href="/contacts/?tab=merge">Merge duplicates</SubItem></>;
 }

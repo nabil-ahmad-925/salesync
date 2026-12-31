@@ -6,7 +6,6 @@ import { Badge, Button, DetailLink, ErrorBox, Field, Modal, dateOnly, money, use
 import { Pop, useMe } from './AppShell';
 import { Icon, type IconName } from './icons';
 import { useRef_ } from './Ref';
-import { RecordPicker } from './RecordPicker';
 import { RecordTabs } from './RecordTabs';
 import { KV, Line, Section } from './Detail';
 import type { Lead } from '@shared/types/lead';
@@ -16,7 +15,13 @@ import type { Organization } from '@shared/types/organization';
 export type LeadFull = Lead & { contact: Contact | null; organization: Organization | null };
 const ORIGIN: Record<string, string> = { manual: 'Manually created', import: 'Import', api: 'API', web_form: 'Web form', integration: 'Integration' };
 
-type Pick = { id: string; name: string } | null;
+type Named = { id?: string; name: string };
+type ContactPoint = Contact['phones'][number];
+const points = (list?: ContactPoint[]): ContactPoint[] => (list?.length ? list.map((p) => ({ ...p })) : [{ value: '', label: 'work', primary: true }]);
+/** Only filled-in entries are saved, with exactly one of them marked as the main one. */
+const kept = (list: ContactPoint[]) => { const full = list.filter((p) => p.value.trim()); const main = Math.max(0, full.findIndex((p) => p.primary)); return full.map((p, i) => ({ value: p.value.trim(), label: p.label, primary: i === main })); };
+const CURRENCIES = ['PKR', 'USD', 'EUR', 'GBP', 'AED', 'SAR', 'INR', 'CAD', 'AUD'];
+const currencyName = (code: string) => { try { return `${code} · ${new Intl.DisplayNames(undefined, { type: 'currency' }).of(code)}`; } catch { return code; } };
 
 /** Checks the same rules as the server's CreateLeadInput, so mistakes show before saving. Returns a message, or null when valid. */
 function leadFormProblem(f: { title: string; amount: string; currency: string; sourceChannelRef: string }): string | null {
@@ -33,27 +38,58 @@ function leadFormProblem(f: { title: string; amount: string; currency: string; s
   return null;
 }
 
-/** New-lead and edit-lead form. With `lead`, it edits that lead and sends only the fields that changed. */
+/** New-lead and edit-lead form. With `lead`, it edits that lead and sends only the fields that changed. A person or organization that does not exist yet is created from the typed name. */
 export function LeadForm({ lead, onClose, onSaved }: { lead?: LeadFull; onClose: () => void; onSaved: () => void }) {
-  const ref = useRef_(); const { me } = useMe(); const a = useAction();
+  const ref = useRef_(); const { me, can } = useMe(); const a = useAction();
   const [f, setF] = useState({
-    title: lead?.title ?? '', amount: lead?.value ? String(lead.value.amount) : '', currency: lead?.value?.currency ?? 'USD',
+    title: lead?.title ?? '', amount: lead?.value ? String(lead.value.amount) : '', currency: lead?.value?.currency ?? 'PKR',
     expectedCloseDate: lead?.expectedCloseDate ?? '', sourceChannelId: lead?.sourceChannelId ?? '', sourceChannelRef: lead?.sourceChannelRef ?? '',
     labelIds: lead?.labelIds ?? [] as string[], ownerId: lead?.ownerId ?? me.user.id,
   });
-  const [contact, setContact] = useState<Pick>(lead?.contact ? { id: lead.contact.id, name: lead.contact.name } : null);
-  const [org, setOrg] = useState<Pick>(lead?.organization ? { id: lead.organization.id, name: lead.organization.name } : null);
+  const [contact, setContact] = useState<Named>(lead?.contact ? { id: lead.contact.id, name: lead.contact.name } : { name: '' });
+  const [org, setOrg] = useState<Named>(lead?.organization ? { id: lead.organization.id, name: lead.organization.name } : { name: '' });
+  const [phones, setPhones] = useState<ContactPoint[]>(points(lead?.contact?.phones)); const [emails, setEmails] = useState<ContactPoint[]>(points(lead?.contact?.emails));
+  // What the chosen person already has, so their record is written only when something here was changed.
+  const [had, setHad] = useState(JSON.stringify([kept(points(lead?.contact?.phones)), kept(points(lead?.contact?.emails))]));
+  // The title follows the person or organization until someone types their own.
+  const [titled, setTitled] = useState(!!lead);
   const leadLabels = ref.labels.filter((l) => l.entityTypes.includes('lead') || f.labelIds.includes(l.id));
   // The owner list comes from the users directory; keep the current owner selectable even if they are missing from it.
   const owners = ref.users.some((u) => u.id === f.ownerId) ? ref.users : [...ref.users, { id: f.ownerId, name: f.ownerId === me.user.id ? me.user.name : 'Current owner', email: '', avatarUrl: null }];
-  const problem = leadFormProblem(f);
+  const title = titled ? f.title : (contact.name || org.name).trim();
+  const badEmail = emails.some((e) => e.value.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.value.trim()));
+  const problem = leadFormProblem({ ...f, title }) ?? (badEmail ? 'Enter a valid email address.' : null);
   const toggleLabel = (id: string, on: boolean) => setF({ ...f, labelIds: on ? [...f.labelIds, id] : f.labelIds.filter((x) => x !== id) });
+  const pickContact = (next: Named) => {
+    setContact(next);
+    if (next.id === contact.id) return;
+    const blank = () => { setPhones(points()); setEmails(points()); setHad(JSON.stringify([[], []])); };
+    if (!next.id) { if (contact.id) blank(); return; }
+    void get<Contact & { organization?: { id: string; name: string } | null }>(`/contacts/${next.id}`).then((c) => {
+      setPhones(points(c.phones)); setEmails(points(c.emails)); setHad(JSON.stringify([kept(points(c.phones)), kept(points(c.emails))]));
+      if (c.organization) setOrg((o) => (o.name ? o : { id: c.organization!.id, name: c.organization!.name }));
+    }).catch(blank);
+  };
 
   const save = () => a.run(async () => {
+    let organizationId = org.id ?? null;
+    if (!organizationId && org.name.trim()) {
+      organizationId = (await post<{ id: string }>('/organizations', { name: org.name.trim() })).id;
+      setOrg({ id: organizationId, name: org.name.trim() }); // remembered, so a retry does not create it twice
+    }
+    let contactId = contact.id ?? null;
+    const reach = { phones: kept(phones), emails: kept(emails) };
+    if (!contactId && contact.name.trim()) {
+      const [firstName, ...rest] = contact.name.trim().split(/\s+/);
+      contactId = (await post<{ id: string }>('/contacts', { firstName, lastName: rest.join(' '), organizationId, ...reach })).id;
+      setContact({ id: contactId, name: contact.name.trim() }); setHad(JSON.stringify([reach.phones, reach.emails]));
+    } else if (contactId && can('contacts:write') && JSON.stringify([reach.phones, reach.emails]) !== had) {
+      await patch(`/contacts/${contactId}`, reach); setHad(JSON.stringify([reach.phones, reach.emails]));
+    }
     const body = {
-      title: f.title.trim(), ownerId: f.ownerId, labelIds: f.labelIds,
+      title: title.trim(), ownerId: f.ownerId, labelIds: f.labelIds,
       value: f.amount !== '' ? { amount: Number(f.amount), currency: f.currency.toUpperCase() } : null,
-      expectedCloseDate: f.expectedCloseDate || null, contactId: contact?.id ?? null, organizationId: org?.id ?? null,
+      expectedCloseDate: f.expectedCloseDate || null, contactId, organizationId,
       sourceChannelId: f.sourceChannelId || null, sourceChannelRef: f.sourceChannelRef.trim() || null,
     };
     if (!lead) { await post('/leads', body); onSaved(); return; }
@@ -67,19 +103,66 @@ export function LeadForm({ lead, onClose, onSaved }: { lead?: LeadFull; onClose:
   });
 
   return (
-    <Modal title={lead ? 'Edit lead' : 'New lead'} onClose={onClose}>
+    <Modal title={lead ? 'Edit lead' : 'Add lead'} onClose={onClose} wide>
       <ErrorBox error={a.error} />
-      <Field label="Title"><input value={f.title} maxLength={200} onChange={(e) => setF({ ...f, title: e.target.value })} autoFocus /></Field>
-      <RecordPicker label="Contact" kind="contacts" value={contact} onChange={setContact} /><RecordPicker label="Organization" kind="organizations" value={org} onChange={setOrg} />
-      <div className="row"><Field label="Value"><input type="number" min={0} step="any" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field><Field label="Currency"><input value={f.currency} maxLength={3} onChange={(e) => setF({ ...f, currency: e.target.value.toUpperCase() })} /></Field>
-        <Field label="Expected close"><input type="date" value={f.expectedCloseDate} onChange={(e) => setF({ ...f, expectedCloseDate: e.target.value })} /></Field></div>
-      <div className="row"><Field label="Owner"><select value={f.ownerId} onChange={(e) => setF({ ...f, ownerId: e.target.value })}>{owners.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></Field>
-        <Field label="Source channel"><select value={f.sourceChannelId} onChange={(e) => setF({ ...f, sourceChannelId: e.target.value })}><option value="">–</option>{ref.channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field></div>
-      <Field label="Source channel ID (e.g. the profile or job link)"><input value={f.sourceChannelRef} maxLength={500} onChange={(e) => setF({ ...f, sourceChannelRef: e.target.value })} /></Field>
-      <Field label="Labels">{leadLabels.length ? <div className="chips">{leadLabels.map((l) => <label key={l.id} className="chip"><input type="checkbox" checked={f.labelIds.includes(l.id)} onChange={(e) => toggleLabel(l.id, e.target.checked)} /> {l.name}</label>)}</div> : <span className="muted">No lead labels yet. Add them in Settings.</span>}</Field>
-      {problem && f.title !== '' && <div className="muted" role="status" style={{ marginBottom: 8 }}>{problem}</div>}
+      <div className="leadform">
+        <div>
+          <NameField label="Contact person" icon="contact" kind="contacts" value={contact} onChange={pickContact} canCreate={can('contacts:write')} />
+          <NameField label="Organization" icon="org" kind="organizations" value={org} onChange={setOrg} canCreate={can('organizations:write')} />
+          <Field label="Title"><input aria-label="Title" value={title} maxLength={200} onChange={(e) => { setTitled(true); setF({ ...f, title: e.target.value }); }} /></Field>
+          <div className="row"><Field label="Value"><input aria-label="Value" type="number" min={0} step="any" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
+            <Field label="Currency"><select aria-label="Currency" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}>{[...new Set([f.currency, ...CURRENCIES])].map((c) => <option key={c} value={c}>{currencyName(c)}</option>)}</select></Field></div>
+          <Field label="Labels">{leadLabels.length ? <div className="chips">{leadLabels.map((l) => <label key={l.id} className="chip"><input type="checkbox" checked={f.labelIds.includes(l.id)} onChange={(e) => toggleLabel(l.id, e.target.checked)} /> {l.name}</label>)}</div> : <span className="muted">No lead labels yet. Add them in Settings.</span>}</Field>
+          <Field label="Owner"><select aria-label="Owner" value={f.ownerId} onChange={(e) => setF({ ...f, ownerId: e.target.value })}>{owners.map((u) => <option key={u.id} value={u.id}>{u.name}{u.id === me.user.id ? ' (You)' : ''}</option>)}</select></Field>
+          <Field label="Expected close date"><input aria-label="Expected close date" type="date" value={f.expectedCloseDate} onChange={(e) => setF({ ...f, expectedCloseDate: e.target.value })} /></Field>
+          <Field label="Source channel"><select aria-label="Source channel" value={f.sourceChannelId} onChange={(e) => setF({ ...f, sourceChannelId: e.target.value })}><option value="">–</option>{ref.channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+          <Field label="Source channel ID"><input aria-label="Source channel ID" value={f.sourceChannelRef} maxLength={500} onChange={(e) => setF({ ...f, sourceChannelRef: e.target.value })} /></Field>
+        </div>
+        <div className="person">
+          <div className="grouphead">Person</div>
+          <PointFields label="Phone" type="tel" values={phones} onChange={setPhones} disabled={!contact.name.trim()} />
+          <PointFields label="Email" type="email" values={emails} onChange={setEmails} disabled={!contact.name.trim()} />
+          {!contact.name.trim() && <p className="muted">Enter a contact person to add their phone and email.</p>}
+        </div>
+      </div>
+      {problem && title !== '' && <div className="muted" role="status" style={{ marginBottom: 8 }}>{problem}</div>}
       <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!!problem} onClick={() => void save()}>Save</Button></div>
     </Modal>
+  );
+}
+
+/** A name box that suggests existing records; a name that matches none of them becomes a new one on save. */
+function NameField({ label, icon, kind, value, onChange, canCreate }: { label: string; icon: IconName; kind: 'contacts' | 'organizations'; value: Named; onChange: (v: Named) => void; canCreate: boolean }) {
+  const [options, setOptions] = useState<{ id: string; name: string }[]>([]); const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const q = value.name.trim();
+    if (value.id || q.length < 2) { setOptions([]); return; }
+    const t = setTimeout(() => get<{ items: { id: string; name: string }[] }>(`/${kind}`, { q, limit: 8 }).then((r) => setOptions(r.items)).catch(() => setOptions([])), 250);
+    return () => clearTimeout(t);
+  }, [value.id, value.name, kind]);
+  return (
+    <Field label={label}>
+      <div className="namebox">
+        <Icon name={icon} size={15} />
+        <input aria-label={label} value={value.name} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 200)} onChange={(e) => { onChange({ name: e.target.value }); setOpen(true); }} />
+        {!value.id && value.name.trim() && <span className="chip">{canCreate ? 'New' : 'Not found'}</span>}
+        {open && options.length > 0 && <div className="lp-menu">{options.map((o) => <button type="button" key={o.id} onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(o); setOpen(false); }}>{o.name}</button>)}</div>}
+      </div>
+    </Field>
+  );
+}
+
+function PointFields({ label, type, values, onChange, disabled }: { label: string; type: string; values: ContactPoint[]; onChange: (v: ContactPoint[]) => void; disabled: boolean }) {
+  const set = (i: number, patch: Partial<ContactPoint>) => onChange(values.map((v, j) => (j === i ? { ...v, ...patch } : v)));
+  return (
+    <div className="field">
+      <label>{label}</label>
+      {values.map((v, i) => <div key={i} className="pointrow">
+        <input type={type} aria-label={`${label} ${i + 1}`} value={v.value} disabled={disabled} onChange={(e) => set(i, { value: e.target.value })} />
+        <select aria-label={`${label} ${i + 1} type`} value={v.label} disabled={disabled} onChange={(e) => set(i, { label: e.target.value as ContactPoint['label'] })}>{(['work', 'home', 'mobile', 'other'] as const).map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select>
+      </div>)}
+      <button type="button" className="linkish" disabled={disabled || values.length >= 10} onClick={() => onChange([...values, { value: '', label: 'work', primary: false }])}>+ Add {label.toLowerCase()}</button>
+    </div>
   );
 }
 

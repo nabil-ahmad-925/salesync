@@ -5,7 +5,7 @@ export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string, readonly issues?: unknown) { super(message); }
 }
 const BASE = process.env.NEXT_PUBLIC_API_BASE ?? '/api/v1';
-type Query = Record<string, string | number | boolean | undefined | null>;
+export type Query = Record<string, string | number | boolean | undefined | null>;
 
 export async function api<T = unknown>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
   // Preview only. Loaded on demand, so the deployed site never downloads the made-up records.

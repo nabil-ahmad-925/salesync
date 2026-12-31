@@ -1,111 +1,100 @@
 'use client';
 import { useState } from 'react';
-import { get, del, post, patch } from '@/lib/api/client';
+import { get, del, post, patch, type Page } from '@/lib/api/client';
 import { useFetch, useRouteId } from '@/lib/hooks';
-import { Avatar, Badge, Button, DetailLink, ErrorBox, Loading, dateOnly, dateTime, money, useAction } from '@/components/ui';
+import { Badge, Button, DetailLink, ErrorBox, Loading, dateTime, money, useAction } from '@/components/ui';
 import { ContactsNav, Pop, SubLayout, useCrumbs, useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
 import { Followers, Layout, KV, Line, Section } from '@/components/Detail';
 import { useRef_ } from '@/components/Ref';
-import { RecordTabs } from '@/components/RecordTabs';
+import { RecordTabs, type LinkedRecord } from '@/components/RecordTabs';
+import { DealsSection, Overview, OwnerPick, ProjectsSection, Stamps, type LinkedDeal } from '@/components/contacts/record';
+import { DealForm } from '../../deals/page';
 import { ContactForm } from '../../contacts/page';
 import type { Contact } from '@shared/types/contact';
 import type { Organization } from '@shared/types/organization';
-import type { Deal } from '@shared/types/deal';
 import type { Lead } from '@shared/types/lead';
-import type { Page } from '@/lib/api/client';
+import type { Activity } from '@shared/types/activity';
 
 type ContactFull = Contact & { organization: Organization | null };
-type LinkedDeal = Deal & {
-  linkedBy: 'direct' | 'participant';
-  organization: { id: string; name: string } | null;
-  contactPerson: { id: string; name: string } | null;
-  owner: { id: string; name: string } | null;
-};
 
 export default function ContactView() {
-  const id = useRouteId(); useCrumbs('Contacts', 'Contacts');
+  const id = useRouteId(); useCrumbs('Contacts', 'People');
   const { can, me } = useMe(); const ref = useRef_(); const a = useAction();
   const { data: p, error, reload } = useFetch(() => (id ? get<ContactFull>(`/contacts/${id}`) : Promise.resolve(undefined)), [id]);
-  const [dealLinkType, setDealLinkType] = useState<'all' | 'direct' | 'participant'>('all');
-  const deals = useFetch(() => (id ? get<Page<LinkedDeal>>('/deals', { contactId: id, linkType: dealLinkType, limit: '100' }) : Promise.resolve(undefined)), [id, dealLinkType]);
+  const [linkType, setLinkType] = useState<'all' | 'direct' | 'participant'>('all');
+  const deals = useFetch(() => (id && can('deals:read') ? get<Page<LinkedDeal>>('/deals', { contactId: id, linkType, limit: '100' }) : Promise.resolve({ items: [] as LinkedDeal[] })), [id, linkType]);
   const leads = useFetch(() => (id && can('leads:read') ? get<Page<Lead>>('/leads', { contactId: id, limit: '100' }) : Promise.resolve({ items: [] as Lead[] })), [id, can('leads:read')]);
-  const [edit, setEdit] = useState(false);
+  const acts = useFetch(() => (id ? get<Page<Activity>>('/activities', { contactId: id, limit: 500 }) : Promise.resolve(undefined)), [id]);
+  const [edit, setEdit] = useState(false); const [deal, setDeal] = useState(false); const [version, setVersion] = useState(0);
   if (error) return <ErrorBox error={error} />;
   if (!p) return <Loading />;
+  const canWrite = can('contacts:write');
   const canDelete = can('contacts:delete') || (can('contacts:delete_own') && p.ownerId === me.user.id);
-  const logOutreach = (kind: 'sent' | 'reply') => a.run(async () => { await post('/outreach-events', { contactId: p.id, kind }); await reload(); });
-  const owner = ref.users.find((u) => u.id === p.ownerId); const o = p.organization;
+  const change = (body: Record<string, unknown>) => void a.run(async () => { await patch(`/contacts/${p.id}`, body); await reload(); });
+  const logOutreach = (kind: 'sent' | 'reply') => a.run(async () => { await post('/outreach-events', { contactId: p.id, kind }); await reload(); setVersion((v) => v + 1); });
+  const refresh = () => { void reload(); void deals.reload(); void acts.reload(); };
+  const o = p.organization; const me_ = { id: p.id, name: p.name };
   const labels = p.labelIds.map((l) => ref.labels.find((y) => y.id === l)).filter(Boolean);
+  const linked: LinkedRecord[] = [
+    ...(leads.data?.items ?? []).map((l) => ({ kind: 'leads' as const, id: l.id, title: l.title, at: l.createdAt })),
+    ...(deals.data?.items ?? []).map((d) => ({ kind: 'deals' as const, id: d.id, title: d.title, at: d.createdAt })),
+  ];
   return (
     <SubLayout nav={<ContactsNav on="contacts" />}>
       <div className="detail-head">
         <span className="avatar lg" aria-hidden="true"><Icon name="contact" size={28} /></span><h1>{p.name}</h1>
-        <div className="owner"><Avatar name={owner?.name} /><div><div className="n">{owner?.name}</div><div className="r">Owner</div></div></div>
-        <Followers ids={p.followerIds} canEdit={can('contacts:write')} onChange={(next) => void a.run(async () => { await patch(`/contacts/${p.id}`, { followerIds: next }); await reload(); })} />
-        {can('deals:write') && <a className="btn primary" href="/deals/?new=1"><Icon name="plus" size={16} /> Deal</a>}
+        <OwnerPick ownerId={p.ownerId} canEdit={canWrite} onChange={(ownerId) => change({ ownerId })} />
+        <Followers ids={p.followerIds} canEdit={canWrite} onChange={(followerIds) => change({ followerIds })} />
+        {can('deals:write') && <Button variant="primary" onClick={() => setDeal(true)}><Icon name="plus" size={16} /> Deal</Button>}
         <Pop trigger={(t) => <button className="btn icon" onClick={t} aria-label="More actions"><Icon name="more" size={18} /></button>}>
-          {can('contacts:write') && <><button onClick={() => setEdit(true)}><Icon name="pencil" size={16} /> Edit contact</button>
+          {canWrite && <><button onClick={() => setEdit(true)}><Icon name="pencil" size={16} /> Edit person</button>
             <button disabled={!!p.firstReachedAt} onClick={() => logOutreach('sent')}><Icon name="mail" size={16} /> {p.firstReachedAt ? 'Reached ✓' : 'Mark outreach sent'}</button>
             <button disabled={!!p.repliedAt} onClick={() => logOutreach('reply')}><Icon name="check" size={16} /> {p.repliedAt ? 'Replied ✓' : 'Mark replied'}</button></>}
-          {canDelete && <button style={{ color: 'var(--bad)' }} onClick={async () => { if (confirm(`Delete ${p.name}?`)) { await del(`/contacts/${p.id}`); window.location.href = '/contacts/'; } }}><Icon name="trash" size={16} /> Delete contact</button>}
+          {canDelete && <button style={{ color: 'var(--bad)' }} onClick={async () => { if (confirm(`Delete ${p.name}?`)) { await del(`/contacts/${p.id}`); window.location.href = '/contacts/'; } }}><Icon name="trash" size={16} /> Delete person</button>}
         </Pop>
       </div>
       <ErrorBox error={a.error} />
       <Layout
         left={<>
-          <Section title="Summary" defaultOpen={false} tools={can('contacts:write') && <button className="btn ghost sm" onClick={() => setEdit(true)} aria-label="Edit"><Icon name="pencil" size={15} /></button>}>
-            <Line icon="note">{labels.length ? labels.map((l) => <Badge key={l!.id} color={l!.color}>{l!.name}</Badge>) : <a href="#" onClick={(e) => { e.preventDefault(); setEdit(true); }}>Add labels</a>}</Line>
+          <Section title="Summary">
+            <Line icon="note">{labels.length ? <span role="button" tabIndex={0} onClick={() => canWrite && setEdit(true)}>{labels.map((l) => <Badge key={l!.id} color={l!.color}>{l!.name}</Badge>)}</span>
+              : canWrite ? <button className="linkish" onClick={() => setEdit(true)}>Add labels</button> : <span className="muted">No labels</span>}</Line>
             {p.emails.map((e) => <Line key={e.value} icon="mail"><a href={`mailto:${e.value}`}>{e.value}</a> <span className="muted">({e.label})</span></Line>)}
             {p.phones.map((e) => <Line key={e.value} icon="phone"><a href={`tel:${e.value}`}>{e.value}</a></Line>)}
             {o && <Line icon="org"><DetailLink kind="organizations" id={o.id}>{o.name}</DetailLink></Line>}
-           </Section>
-          <Section title="Details" defaultOpen={false} tools={can('contacts:write') && <button className="btn ghost sm" onClick={() => setEdit(true)} aria-label="Edit details"><Icon name="pencil" size={15} /></button>}>
-            <KV k="First name">{p.firstName}</KV><KV k="Last name">{p.lastName || '–'}</KV>
-            <KV k="Status">{ref.statuses.find((s) => s.id === p.statusId)?.label}</KV>
-            <KV k="LinkedIn profile">{p.linkedinUrl ? <a href={p.linkedinUrl} target="_blank" rel="noopener noreferrer">{p.linkedinUrl}</a> : '–'}</KV>
-            <KV k="Source channel">{ref.channels.find((c) => c.id === p.sourceChannelId)?.name}</KV>
+          </Section>
+          <Section title="Details" tools={canWrite && <button className="btn ghost sm" onClick={() => setEdit(true)} aria-label="Edit details"><Icon name="pencil" size={15} /></button>}>
+            <KV k="First name">{p.firstName}</KV><KV k="Last name">{p.lastName || '-'}</KV>
+            <KV k="Status">{ref.statuses.find((s) => s.id === p.statusId)?.label ?? '-'}</KV>
+            <KV k="LinkedIn profile">{p.linkedinUrl ? <a href={p.linkedinUrl} target="_blank" rel="noopener noreferrer">{p.linkedinUrl}</a> : '-'}</KV>
+            <KV k="Source channel">{ref.channels.find((c) => c.id === p.sourceChannelId)?.name ?? '-'}</KV>
             <KV k="First reached">{dateTime(p.firstReachedAt)}</KV><KV k="Replied">{dateTime(p.repliedAt)}</KV>
-            <KV k="Activities">{p.doneActivities} done, {p.undoneActivities} to do</KV>
           </Section>
           <Section title="Organization" tools={o && <a href={`/organizations/${o.id}/`} aria-label="Open organization"><Icon name="chevronRight" size={16} /></a>}>
             {o ? <>
               <Line icon="org"><DetailLink kind="organizations" id={o.id}>{o.name}</DetailLink></Line>
-              <KV k="Labels">{o.labelIds.map((l) => { const x = ref.labels.find((y) => y.id === l); return x ? <Badge key={l} color={x.color}>{x.name}</Badge> : null; })}</KV>
-              <KV k="Address">{o.address?.formatted}</KV><KV k="Website">{o.website}</KV><KV k="LinkedIn profile">{o.linkedinUrl}</KV>
-              <KV k="Industry">{ref.industries.find((i) => i.id === o.industryId)?.label}</KV><KV k="Annual revenue">{money(o.annualRevenue)}</KV><KV k="Number of employees">{o.numberOfEmployees}</KV>
-            </> : <span className="muted">No organization linked</span>}
+              <KV k="Labels">{o.labelIds.length ? o.labelIds.map((l) => { const x = ref.labels.find((y) => y.id === l); return x ? <Badge key={l} color={x.color}>{x.name}</Badge> : null; }) : '-'}</KV>
+              <KV k="Address">{o.address?.formatted || '-'}</KV><KV k="Website">{o.website || '-'}</KV><KV k="LinkedIn profile">{o.linkedinUrl || '-'}</KV>
+              <KV k="Industry">{ref.industries.find((i) => i.id === o.industryId)?.label ?? '-'}</KV><KV k="Annual revenue">{o.annualRevenue ? money(o.annualRevenue) : '-'}</KV><KV k="Number of employees">{o.numberOfEmployees ?? '-'}</KV>
+            </> : canWrite ? <button className="linkish addline" onClick={() => setEdit(true)}><Icon name="plus" size={15} /> Link an organization</button> : <span className="muted">No organization linked</span>}
           </Section>
-          <Section title="Deals" count={deals.data?.items.length}>
-            <ErrorBox error={deals.error} />
-            <div className="filters" role="tablist" aria-label="Linked deal type">
-              {([['all', 'All'], ['direct', 'Linked directly'], ['participant', 'Linked through participants']] as const).map(([value, label]) =>
-                <button key={value} role="tab" aria-selected={dealLinkType === value} className={dealLinkType === value ? 'on' : ''} onClick={() => setDealLinkType(value)}>{label}</button>)}
-            </div>
-            {deals.data?.items.length === 0 && <span className="muted">No linked deals</span>}
-            {!!deals.data?.items.length && <div style={{ overflowX: 'auto' }}><table className="table"><thead><tr>
-              <th>Title</th><th>Value</th><th>Organization</th><th>Contact person</th><th>Expected close date</th><th>Next activity date</th><th>Owner</th>
-            </tr></thead><tbody>{deals.data.items.map((d) => <tr key={d.id}>
-              <td><DetailLink kind="deals" id={d.id}>{d.title}</DetailLink></td><td>{money(d.value)}</td>
-              <td>{d.organization && <DetailLink kind="organizations" id={d.organization.id}>{d.organization.name}</DetailLink>}</td>
-              <td>{d.contactPerson && <DetailLink kind="contacts" id={d.contactPerson.id}>{d.contactPerson.name}</DetailLink>}</td>
-              <td>{dateOnly(d.expectedCloseDate)}</td><td>{dateOnly(d.nextActivityAt)}</td><td>{d.owner?.name ?? '–'}</td>
-            </tr>)}</tbody></table></div>}
-          </Section>
-          {can('leads:read') && <Section title="Leads" count={leads.data?.items.length} tools={can('leads:write') && <Button small busy={a.busy} onClick={() => void a.run(async () => {
-            await post<Lead>(`/contacts/${p.id}/convert-to-lead`, { title: p.name });
-            await leads.reload();
-          })}>Add lead</Button>}>
+          {can('deals:read') && <DealsSection deals={deals.data?.items} error={deals.error} linkType={linkType} onLinkType={setLinkType} preset={{ contact: me_, ...(o ? { org: { id: o.id, name: o.name } } : {}) }} onChanged={refresh} />}
+          <Overview activities={acts.data?.items ?? []} createdAt={p.createdAt} lastActivityAt={p.lastActivityAt} />
+          {can('leads:read') && <Section title="Leads" count={leads.data?.items.length}>
             <ErrorBox error={leads.error} />
-            {leads.data?.items.length === 0 && <span className="muted">No linked leads</span>}
-            {leads.data?.items.map((lead) => <Line key={lead.id} icon="leads" action={<span className="muted">{lead.isArchived ? 'Converted' : 'Open'} · {money(lead.value)}</span>}>
+            {leads.data?.items.map((lead) => <Line key={lead.id} icon="leads" action={<span className="muted">{lead.isArchived ? 'Archived' : 'Open'} · {money(lead.value)}</span>}>
               <DetailLink kind="leads" id={lead.id}>{lead.title}</DetailLink>
             </Line>)}
+            {can('leads:write') && <button className="linkish addline" disabled={a.busy} onClick={() => void a.run(async () => { await post<Lead>(`/contacts/${p.id}/convert-to-lead`, { title: p.name }); await leads.reload(); })}><Icon name="plus" size={15} /> Add new lead</button>}
           </Section>}
+          <ProjectsSection deals={deals.data?.items ?? []} />
+          <Stamps updatedAt={p.updatedAt} createdAt={p.createdAt} />
         </>}
-        right={<RecordTabs kind="contact" id={p.id} contactId={p.id} organizationId={p.organizationId} onChanged={reload} />}
+        right={<RecordTabs key={version} kind="contact" id={p.id} contactId={p.id} organizationId={p.organizationId} onChanged={() => { void reload(); void acts.reload(); }} linked={linked} quickSchedule />}
       />
       {edit && <ContactForm contact={p} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); void reload(); }} />}
+      {deal && <DealForm pipelineId={ref.pipelines[0]?.id ?? ''} initial={{ contact: me_, ...(o ? { org: { id: o.id, name: o.name } } : {}) }} onClose={() => setDeal(false)} onSaved={() => { setDeal(false); refresh(); }} />}
     </SubLayout>
   );
 }
