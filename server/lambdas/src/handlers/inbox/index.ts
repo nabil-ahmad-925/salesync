@@ -6,7 +6,7 @@ import { doc, tables } from '../../shared/db/client';
 import { bump, transact } from '../../shared/db/tx';
 import { listChildIds, syncRelations } from '../../shared/db/relations';
 import { decodeCursor, encodeCursor, newId, nowIso } from '../../shared/db/util';
-import { pageLimit } from '../../shared/http/list';
+import { pageLimit, slicePage } from '../../shared/http/list';
 import { badRequest, forbidden, notFound } from '../../shared/http/errors';
 import { CreateDraftInput, CreateTemplateInput, EmailDraft, EmailMessage, EmailTemplate, LinkThreadInput, UpdateDraftInput, UpdateTemplateInput, type EmailThread } from '../../shared/types/email';
 import { emptyLinks, Id, type RecordLinks } from '../../shared/types/primitives';
@@ -68,7 +68,7 @@ router.get('/inbox/threads', withAuth(PERM, NoBody, async (req) => {
     : contactId ? { type: 'CONTACT' as const, id: contactId, perm: 'contacts:read' as const } : organizationId ? { type: 'ORG' as const, id: organizationId, perm: 'organizations:read' as const } : null;
   if (linkTo) {
     if (!req.can(linkTo.perm)) throw forbidden();
-    const ids = await listChildIds(linkTo, 'THREAD#', { limit, cursor: req.query.cursor });
+    const ids = await listChildIds(linkTo, 'THREAD#', { limit, cursor: req.query.cursor, forward: false });
     const hidden = await privateToOthers(req);
     return { items: (await threadRepo.getMany(ids.items)).filter((t) => !hidden.has(t.accountId)).sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt)), nextCursor: ids.nextCursor };
   }
@@ -119,8 +119,10 @@ async function assertTemplateUsable(req: Req, templateId: string | null | undefi
 
 router.get('/inbox/drafts', withAuth(PERM, NoBody, async (req) => {
   const statuses = req.query.box === 'outbox' ? ['queued', 'sending', 'failed'] : ['draft'];
-  const pages = await Promise.all(statuses.map((s) => draftRepo.query({ index: 'GSI4', pk: `DRAFT#${req.ctx.userId}#${s}`, limit: pageLimit(req.query), forward: false })));
-  return { items: pages.flatMap((p) => p.items).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) };
+  const accountId = queryId(req.query.accountId, 'accountId');
+  // The Outbox mixes three statuses, each kept apart in the index, so one person's waiting mail is put in order here.
+  const lists = await Promise.all(statuses.map((s) => draftRepo.all(`DRAFT#${req.ctx.userId}#${s}`, { index: 'GSI4', filter: (d) => !accountId || d.accountId === accountId })));
+  return slicePage(lists.flat().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id)), req.query);
 }));
 router.post('/inbox/drafts', withAuth(PERM, CreateDraftInput, async (req, body) => {
   const acct = (await accessibleAccounts(req)).find((a) => a.id === body.accountId);

@@ -46,6 +46,18 @@ export async function syncRelations(childPk: string, desired: Parent[]): Promise
   ];
 }
 
+/** One page of the records linked to a parent, newest first. A filter can leave few of each page, so more are read until this one is full. */
+export async function linkedPage<T>(parent: Parent, childPrefix: string, opts: { limit: number; cursor?: string; filter: (item: T) => boolean }, load: (ids: string[]) => Promise<T[]>) {
+  const items: T[] = []; let cursor = opts.cursor;
+  for (let round = 0; round < 20; round++) {
+    const ids = await listChildIds(parent, childPrefix, { limit: opts.limit - items.length, cursor, forward: false });
+    items.push(...(await load(ids.items)).filter(opts.filter));
+    cursor = ids.nextCursor;
+    if (!cursor || items.length >= opts.limit) break;
+  }
+  return { items, nextCursor: cursor };
+}
+
 export async function listChildIds(parent: Parent, childPrefix: string, opts: { limit?: number; cursor?: string; forward?: boolean } = {}) {
   const page = await pagedQuery(
     { index: 'GSI3', pk: relSk(parent), skBegins: childPrefix, limit: opts.limit ?? 100, cursor: opts.cursor, forward: opts.forward },

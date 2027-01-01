@@ -6,7 +6,7 @@ import { doc, tables } from '../../shared/db/client';
 import { listChildIds, relDelete, relPut } from '../../shared/db/relations';
 import { eventItem, transact, bump, diffChanges, type TxItem } from '../../shared/db/tx';
 import { newId, nowIso, normalize, searchPrefix } from '../../shared/db/util';
-import { pageLimit } from '../../shared/http/list';
+import { pageLimit, pageOrAll } from '../../shared/http/list';
 import { resolveFilter } from '../../shared/http/with-saved-filter';
 import type { Permission } from '../../shared/types/permissions';
 import { visible } from '../../shared/http/visible';
@@ -48,7 +48,7 @@ async function listEntities<T extends { id: string }>(req: Req, cfg: {
   const run = (o: object) => cfg.repo.query({ ...base, ...o } as never);
   if (q && q.length >= 2) return run({ index: 'GSI5', pk: searchPk(cfg.entity, q), skBegins: searchPrefix(q), forward: true });
   if (cfg.entity === 'CONTACT' && req.query.organizationId) {
-    const ids = await listChildIds({ type: 'ORG', id: req.query.organizationId }, 'CONTACT#', { limit, cursor: req.query.cursor });
+    const ids = await listChildIds({ type: 'ORG', id: req.query.organizationId }, 'CONTACT#', { limit, cursor: req.query.cursor, forward });
     const contacts = await cfg.repo.getMany(ids.items);
     return { items: filter ? contacts.filter(filter) : contacts, nextCursor: ids.nextCursor };
   }
@@ -68,9 +68,9 @@ router.get('/contacts/duplicates', withAuth('contacts:read', NoBody, async () =>
   const preview = await runDuplicatePreview('contact');
   return { items: preview.groups.map((group) => group.items), configured: preview.rules.rules.length > 0, scanned: preview.scanned, truncated: preview.truncated };
 }));
-router.get('/contacts/duplicates/preview', withAuth('contacts:read', NoBody, async () => {
+router.get('/contacts/duplicates/preview', withAuth('contacts:read', NoBody, async (req) => {
   const preview = await runDuplicatePreview('contact');
-  return { items: preview.groups, configured: preview.rules.rules.length > 0, scanned: preview.scanned, truncated: preview.truncated };
+  return { ...pageOrAll(preview.groups, req.query), configured: preview.rules.rules.length > 0, scanned: preview.scanned, truncated: preview.truncated };
 }));
 router.post('/duplicate-rules/preview', withAuth(null, PutDuplicateRulesInput, async (req, body) => {
   const parsedType = DuplicateEntityType.safeParse(req.query.entityType);
@@ -80,7 +80,7 @@ router.post('/duplicate-rules/preview', withAuth(null, PutDuplicateRulesInput, a
   if (!req.can('settings:read') || !req.can(readPermission)) throw forbidden();
   validateDuplicateRules(entityType, body.rules);
   const preview = await previewDuplicates(entityType, body);
-  return { items: preview.groups, configured: body.rules.length > 0, scanned: preview.scanned, truncated: preview.truncated };
+  return { ...pageOrAll(preview.groups, req.query), configured: body.rules.length > 0, scanned: preview.scanned, truncated: preview.truncated };
 }));
 
 const MergeInput = z.object({ targetId: Id, sourceId: Id });
@@ -217,9 +217,9 @@ router.get('/organizations/duplicates', withAuth('organizations:read', NoBody, a
   const preview = await runDuplicatePreview('organization');
   return { items: preview.groups.map((group) => group.items), configured: preview.rules.rules.length > 0, scanned: preview.scanned, truncated: preview.truncated };
 }));
-router.get('/organizations/duplicates/preview', withAuth('organizations:read', NoBody, async () => {
+router.get('/organizations/duplicates/preview', withAuth('organizations:read', NoBody, async (req) => {
   const preview = await runDuplicatePreview('organization');
-  return { items: preview.groups, configured: preview.rules.rules.length > 0, scanned: preview.scanned, truncated: preview.truncated };
+  return { ...pageOrAll(preview.groups, req.query), configured: preview.rules.rules.length > 0, scanned: preview.scanned, truncated: preview.truncated };
 }));
 router.get('/organizations/{id}', withAuth('organizations:read', NoBody, async (req) => {
   const org = await orgRepo.require(idParam(req), 'organization');

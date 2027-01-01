@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createRouter, withAuth, NoBody, type Req } from '../../shared/http/router';
 import { activityRepo, calendarAccountRepo, userRepo, dealRepo, leadRepo, orgRepo, contactRepo } from '../../shared/db/repos';
 import { bump, diffChanges, eventItem, transact, type TxItem } from '../../shared/db/tx';
-import { listChildIds, relPuts, syncRelations, type Parent } from '../../shared/db/relations';
+import { linkedPage, relPuts, syncRelations, type Parent } from '../../shared/db/relations';
 import { newId, nowIso } from '../../shared/db/util';
 import { pageLimit } from '../../shared/http/list';
 import { resolveFilter } from '../../shared/http/with-saved-filter';
@@ -75,10 +75,9 @@ router.get('/activities', withAuth('activities:read', NoBody, async (req) => {
   const link: Parent | null = req.query.dealId ? { type: 'DEAL', id: req.query.dealId } : req.query.leadId ? { type: 'LEAD', id: req.query.leadId }
     : req.query.contactId ? { type: 'CONTACT', id: req.query.contactId } : req.query.organizationId ? { type: 'ORG', id: req.query.organizationId } : null;
   if (link) {
-    const ids = await listChildIds(link, 'ACT#', { limit, cursor: req.query.cursor });
-    const items = (await activityRepo.getMany(ids.items)).filter((a) => inRange(a) && matchesDone(a))
-      .sort((a, b) => (a.dueDate + (a.dueTime ?? '')).localeCompare(b.dueDate + (b.dueTime ?? '')));
-    return { items, nextCursor: ids.nextCursor };
+    const page = await linkedPage(link, 'ACT#', { limit, cursor: req.query.cursor, filter: (a: Activity) => inRange(a) && matchesDone(a) }, activityRepo.getMany);
+    page.items.sort((a, b) => (a.dueDate + (a.dueTime ?? '')).localeCompare(b.dueDate + (b.dueTime ?? '')));
+    return page;
   }
   if (req.query.mine === 'true') return activityRepo.query({ index: 'GSI1', pk: `OWNER#${req.ctx.userId}#ACT`, limit, cursor: req.query.cursor, filter: (a) => inRange(a) && matchesDone(a) });
   if (done === undefined || done === 'all') return allActivityStatuses(limit, req.query.cursor, inRange);

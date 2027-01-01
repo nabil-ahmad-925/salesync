@@ -12,6 +12,7 @@ import { calendarProviderFor, mailProviderFor } from '../../shared/integrations'
 import { toLocalParts } from '../../shared/domain/calendar-sync';
 import { encryptSecret } from '../../shared/services';
 import type { StoredCredentials } from '../../shared/integrations/types';
+import { pageOrAll } from '../../shared/http/list';
 
 const router = createRouter();
 const provider = (req: Req): OAuthProvider => {
@@ -124,7 +125,7 @@ router.get('/calendar/events', withAuth('calendar:own', NoBody, async (req) => {
   return activityRepo.query({ index: 'GSI1', pk: `OWNER#${req.ctx.userId}#ACT`, skBetween: [from, `${to}~`], limit: 100, cursor: req.query.cursor, filter: (a) => !a.calendarEventRemoved });
 }));
 
-router.get('/scheduling-links', withAuth('calendar:own', NoBody, async (req) => schedulingRepo.query({ index: 'GSI1', pk: `OWNER#${req.ctx.userId}#SCHED`, limit: 100 })));
+router.get('/scheduling-links', withAuth('calendar:own', NoBody, async (req) => pageOrAll(await schedulingRepo.all(`OWNER#${req.ctx.userId}#SCHED`, { index: 'GSI1' }), req.query)));
 router.post('/scheduling-links', withAuth('calendar:own', CreateSchedulingLinkInput, async (req, b) => {
   const now = nowIso();
   await assertSlugFree(b.slug);

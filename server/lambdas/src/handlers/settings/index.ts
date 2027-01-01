@@ -7,6 +7,7 @@ import { CreateChannelInput, CreateFieldOptionInput, CreateLabelInput, CreateSav
 import { transact, type TxItem } from '../../shared/db/tx';
 import { DUPLICATE_FIELDS, defaultDuplicateRules, validateDuplicateRules } from '../../shared/domain/duplicates';
 import { DuplicateEntityType, DuplicateRuleSet, PutDuplicateRulesInput } from '../../shared/types/duplicate-rules';
+import { pageOrAll } from '../../shared/http/list';
 
 const router = createRouter();
 const audit = (req: Req) => { const now = nowIso(); return { id: newId(), createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null }; };
@@ -30,7 +31,7 @@ function crud<E extends { id: string }, C extends z.ZodObject<z.ZodRawShape>>(
   build: (req: Req, body: z.infer<C>) => E | Promise<E>, sort: (a: E, b: E) => number, index?: 'GSI2',
   checkUpdate?: (id: string, patch: Record<string, unknown>) => Promise<void>,
 ) {
-  router.get(`/${path}`, withAuth(null, NoBody, async () => ({ items: (await repo.all(pk, index ? { index } : undefined)).sort(sort) })));
+  router.get(`/${path}`, withAuth(null, NoBody, async (req) => pageOrAll((await repo.all(pk, index ? { index } : undefined)).sort(sort), req.query)));
   router.post(`/${path}`, withAuth('settings:create', createSchema, async (req, body) => repo.create(await build(req, body as z.infer<C>)), { status: 201 }));
   router.patch(`/${path}/{id}`, withAuth('settings:update', createSchema.partial(), async (req, body) => {
     const id = idParam(req);

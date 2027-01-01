@@ -20,10 +20,11 @@ router.get('/leads', withAuth('leads:read', NoBody, async (req) => {
   const base = { limit: pageLimit(req.query), cursor: req.query.cursor, filter, forward: req.query.sort === 'asc' } as const;
   const q = req.query.q?.trim();
   const archived = req.query.archived === 'true';
-  if (req.query.contactId) {
-    const ids = await listChildIds({ type: 'CONTACT', id: req.query.contactId }, 'LEAD#', { limit: base.limit, cursor: base.cursor });
+  const parent = req.query.contactId ? { type: 'CONTACT' as const, id: req.query.contactId } : req.query.organizationId ? { type: 'ORG' as const, id: req.query.organizationId } : null;
+  if (parent) {
+    const ids = await listChildIds(parent, 'LEAD#', { limit: base.limit, cursor: base.cursor, forward: base.forward });
     const linked = await leadRepo.getMany(ids.items);
-    const items = linked.filter((lead) => lead.contactId === req.query.contactId
+    const items = linked.filter((lead) => (parent.type === 'CONTACT' ? lead.contactId : lead.organizationId) === parent.id
       && (req.query.archived === undefined || lead.isArchived === archived)
       && (!q || q.length < 2 || normalize(lead.title).includes(normalize(q)))
       && (!filter || filter(lead)))
