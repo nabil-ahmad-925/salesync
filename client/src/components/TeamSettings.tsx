@@ -5,6 +5,7 @@ import { useFetch } from '@/lib/hooks';
 import { Avatar, Badge, Button, Empty, ErrorBox, Field, Loading, Modal, dateTime, useAction } from '@/components/ui';
 import { useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
+import { RoleForm } from '@/components/RolesSettings';
 import type { User } from '@shared/types/user';
 import type { Role } from '@shared/types/role';
 import type { AdminInviteStatus } from '@shared/types/tenant';
@@ -47,13 +48,14 @@ export function TeamSettings() {
   const members = useFetch(allMembers, []);
   const roles = useFetch(() => get<{ items: Role[] }>('/roles').then((r) => r.items), []);
   const [inviting, setInviting] = useState(false);
+  const [newRole, setNewRole] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [filter, setFilter] = useState<Status | 'all'>('all');
   const [q, setQ] = useState('');
   const act = useAction();
 
   if (isPlatformAdmin) return <Empty>As the Salesync platform admin you manage companies, not a team. Each company&apos;s admin invites their own people.</Empty>;
-  if (!can('users:manage') || (members.error instanceof ApiError && members.error.status === 403)) return <Empty>Only your company&apos;s admins can see and invite the team.</Empty>;
+  if (!can('users:read') || (members.error instanceof ApiError && members.error.status === 403)) return <Empty>Only your company&apos;s admins can see and invite the team.</Empty>;
 
   const roleById = new Map((roles.data ?? []).map((r) => [r.id, r]));
   const all = members.data ?? [];
@@ -80,7 +82,8 @@ export function TeamSettings() {
       <div className="bar">
         <span className="muted">People in your company. Invited people get an email with a temporary password.</span>
         <div className="grow" />
-        <Button variant="primary" disabled={!roles.data} onClick={() => { setNotice(undefined); setInviting(true); }}><Icon name="plus" size={16} /> Invite person</Button>
+        {can('roles:create') && <Button onClick={() => { setNotice(undefined); setNewRole(true); }}><Icon name="plus" size={16} /> Custom role</Button>}
+        {can('users:create') && <Button variant="primary" disabled={!roles.data} onClick={() => { setNotice(undefined); setInviting(true); }}><Icon name="plus" size={16} /> Invite person</Button>}
       </div>
       {notice && <div className="notice" role="status"><Icon name="check" size={17} /><span>{notice}</span><button className="linkish" onClick={() => setNotice(undefined)}>Dismiss</button></div>}
       <ErrorBox error={members.error} /><ErrorBox error={roles.error} /><ErrorBox error={act.error} />
@@ -103,7 +106,7 @@ export function TeamSettings() {
               <tr key={m.id} style={m.isActive ? undefined : { opacity: 0.65 }}>
                 <td><div style={{ display: 'flex', gap: 10, alignItems: 'center' }}><Avatar name={m.name} />
                   <div><b style={{ fontWeight: 600 }}>{m.name}</b>{self && <span className="chip" style={{ marginLeft: 8 }}>You</span>}<div className="muted" style={{ fontSize: 12.5 }}>{m.email}</div></div></div></td>
-                <td>{self || !roles.data
+                <td>{self || !roles.data || !can('users:update')
                   ? <span title={self ? 'You cannot change your own role' : undefined}>{roleLabel(roleById.get(m.roleId))}</span>
                   : <select aria-label={`Role for ${m.name}`} value={m.roleId} disabled={act.busy} onChange={(e) => changeRole(m, e.target.value)}>
                       {!roleById.has(m.roleId) && <option value={m.roleId}>Unknown role</option>}
@@ -112,8 +115,8 @@ export function TeamSettings() {
                 <td title={hint}><Badge color={color}>{label}</Badge></td>
                 <td style={{ whiteSpace: 'nowrap' }}>{m.lastLoginAt ? dateTime(m.lastLoginAt) : <span className="muted">Never</span>}</td>
                 <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
-                  {s === 'invited' && <Button small disabled={act.busy} title="Send a new temporary password (the old one expires after 7 days)" onClick={() => resend(m)}><Icon name="mail" size={14} /> Resend invite</Button>}{' '}
-                  {!self && (m.isActive
+                  {s === 'invited' && can('users:create') && <Button small disabled={act.busy} title="Send a new temporary password (the old one expires after 7 days)" onClick={() => resend(m)}><Icon name="mail" size={14} /> Resend invite</Button>}{' '}
+                  {!self && can('users:update') && (m.isActive
                     ? <Button small variant="danger" disabled={act.busy} onClick={() => setActive(m, false)}>Deactivate</Button>
                     : <Button small disabled={act.busy} onClick={() => setActive(m, true)}>Reactivate</Button>)}
                 </td>
@@ -122,14 +125,15 @@ export function TeamSettings() {
           })}</tbody>
         </table>
       )}
-      {inviting && roles.data && <InvitePerson roles={roles.data} onClose={() => setInviting(false)}
+      {newRole && <RoleForm onClose={() => setNewRole(false)} onSaved={(r) => { setNewRole(false); setNotice(`The ${r.name} role is ready. Choose it for someone in the Role column.`); void roles.reload(); }} />}
+      {inviting && roles.data && <InvitePerson roles={roles.data} onRoleAdded={() => void roles.reload()} onClose={() => setInviting(false)}
         onInvited={(u) => { setInviting(false); done(`We emailed ${u.email} a temporary password. ${u.name} will choose their own when they first sign in.`); }} />}
     </>
   );
 }
 
-function InvitePerson({ roles, onClose, onInvited }: { roles: Role[]; onClose: () => void; onInvited: (u: User) => void }) {
-  const a = useAction();
+function InvitePerson({ roles, onRoleAdded, onClose, onInvited }: { roles: Role[]; onRoleAdded: () => void; onClose: () => void; onInvited: (u: User) => void }) {
+  const a = useAction(); const { can } = useMe(); const [newRole, setNewRole] = useState(false);
   // Built-in roles first, in order of access; custom roles after.
   const order = ['rep', 'manager', 'viewer', 'admin'];
   const sorted = [...roles].sort((x, y) => (x.isSystem ? order.indexOf(x.name) : 99) - (y.isSystem ? order.indexOf(y.name) : 99) || x.name.localeCompare(y.name));
@@ -149,8 +153,9 @@ function InvitePerson({ roles, onClose, onInvited }: { roles: Role[]; onClose: (
           {sorted.map((r) => (
             <label key={r.id} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', border: '1px solid var(--line)', borderRadius: 8, padding: '8px 10px', cursor: 'pointer', background: f.roleId === r.id ? 'var(--sel)' : '#fff' }}>
               <input type="radio" name="role" checked={f.roleId === r.id} onChange={() => setF({ ...f, roleId: r.id })} style={{ marginTop: 3 }} />
-              <span><b style={{ fontWeight: 600 }}>{roleLabel(r)}</b><span className="muted" style={{ display: 'block', fontSize: 12.5 }}>{r.isSystem ? ROLE_HINT[r.name] ?? '' : 'Custom role'}</span></span>
+              <span><b style={{ fontWeight: 600 }}>{roleLabel(r)}</b><span className="muted" style={{ display: 'block', fontSize: 12.5 }}>{r.isSystem ? ROLE_HINT[r.name] ?? '' : r.description || 'Custom role'}</span></span>
             </label>))}
+          {can('roles:create') && <button type="button" className="linkish" style={{ justifySelf: 'start' }} onClick={() => setNewRole(true)}><Icon name="plus" size={14} /> Create custom role</button>}
         </div>
       </Field>
       {problem && (f.name || f.email) && <div className="muted" role="status" style={{ marginBottom: 8 }}>{problem}</div>}
@@ -158,6 +163,7 @@ function InvitePerson({ roles, onClose, onInvited }: { roles: Role[]; onClose: (
         <Button variant="primary" busy={a.busy} disabled={!!problem} onClick={() => void a.run(async () => {
           onInvited(await post<User>('/users', { name: f.name.trim(), email, roleId: f.roleId }));
         })}>Send invite</Button></div>
+      {newRole && <RoleForm onClose={() => setNewRole(false)} onSaved={(r) => { setNewRole(false); setF((x) => ({ ...x, roleId: r.id })); onRoleAdded(); }} />}
     </Modal>
   );
 }

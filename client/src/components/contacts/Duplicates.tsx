@@ -17,7 +17,7 @@ const PLURAL: Record<Kind, string> = { contact: 'contacts', organization: 'organ
 
 export function MergeDuplicates() {
   const { can } = useMe(); const a = useAction();
-  const [kind, setKind] = useState<Kind>('contact'); const [data, setData] = useState<Preview | null>(null); const [error, setError] = useState<unknown>();
+  const [kind, setKind] = useState<Kind>(can('contacts:read') ? 'contact' : 'organization'); const [data, setData] = useState<Preview | null>(null); const [error, setError] = useState<unknown>();
   const [keep, setKeep] = useState<Record<number, string>>({}); const [editing, setEditing] = useState(false);
   // Rules that are being previewed but not saved yet.
   const [draft, setDraft] = useState<RuleSet | null>(null);
@@ -39,11 +39,11 @@ export function MergeDuplicates() {
     <>
       <div className="bar"><h1>Merge duplicates</h1><div className="grow" />
         {can('settings:read') && <Button onClick={() => setEditing(true)}>Edit matching rules</Button>}</div>
-      <div className="tabs" role="tablist">{([['contact', 'People'], ['organization', 'Organizations']] as const).map(([k, l]) =>
+      <div className="tabs" role="tablist">{([['contact', 'People'], ['organization', 'Organizations']] as const).filter(([k]) => can(k === 'contact' ? 'contacts:read' : 'organizations:read')).map(([k, l]) =>
         <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'on' : ''} onClick={() => open(k)}>{l}</button>)}</div>
       {draft && <div className="bar bulk"><span>Previewing rules that are not saved yet.</span><div className="grow" />
         <Button small onClick={() => setDraft(null)}>Discard</Button>
-        {can('settings:manage') && <Button small variant="primary" busy={a.busy} onClick={() => a.run(async () => { await put(`/duplicate-rules?entityType=${kind}`, draft); setDraft(null); })}>Save rules</Button>}</div>}
+        {can('settings:update') && <Button small variant="primary" busy={a.busy} onClick={() => a.run(async () => { await put(`/duplicate-rules?entityType=${kind}`, draft); setDraft(null); })}>Save rules</Button>}</div>}
       <ErrorBox error={error ?? a.error} />
       {!data && !error && <div className="empty">Looking for duplicates…</div>}
       {data && !data.configured && <Empty>No matching rules are set for {kind === 'contact' ? 'people' : 'organizations'}.{can('settings:read') && <div><Button variant="primary" onClick={() => setEditing(true)}>Add a rule</Button></div>}</Empty>}
@@ -51,7 +51,7 @@ export function MergeDuplicates() {
       {data?.truncated && <p className="muted">Only the first {data.scanned} records were checked.</p>}
       {kind === 'organization' && !!data?.items.length && <p className="muted">Organizations cannot be merged yet. Open one to edit or delete it.</p>}
       {data?.items.map((g, i) => {
-        const target = keep[i] ?? g.items[0]!.id; const mergeable = kind === 'contact' && can('contacts:write');
+        const target = keep[i] ?? g.items[0]!.id; const mergeable = kind === 'contact' && can('contacts:update');
         return <div className="card" key={g.items.map((p) => p.id).join()} style={{ marginBottom: 10 }}>
           <div className="tablewrap"><table className="table"><thead><tr>{mergeable && <th className="chk">Keep</th>}<th>Name</th>
             {kind === 'contact' ? <><th>Email</th><th>Phone</th></> : <><th>Address</th><th>Website</th></>}<th className="num">Open deals</th><th className="num">Activities</th><th>Created</th></tr></thead>

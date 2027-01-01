@@ -95,7 +95,7 @@ const liveGuard = (canvasId: string): TxItem => ({
 
 
 router.get('/canvas-folders', withAuth('canvas:read', NoBody, async () => ({ items: (await canvasFolderRepo.all('TYPE#CANVAS_FOLDER', { index: 'GSI2' })).sort((a, b) => a.rank.localeCompare(b.rank)) })));
-router.post('/canvas-folders', withAuth('canvas:write', CreateFolderInput, async (req, body) => {
+router.post('/canvas-folders', withAuth('canvas:create', CreateFolderInput, async (req, body) => {
   if (body.parentId) { await canvasFolderRepo.require(body.parentId, 'folder'); await ensureFolderCounts([body.parentId]); }
   const siblings = (await canvasFolderRepo.all('TYPE#CANVAS_FOLDER', { index: 'GSI2' })).filter((f) => f.parentId === body.parentId);
   const now = nowIso();
@@ -106,7 +106,7 @@ router.post('/canvas-folders', withAuth('canvas:write', CreateFolderInput, async
   ], (i) => (folder.parentId && i === 0 ? notFound('folder') : undefined));
   return folder;
 }, { status: 201 }));
-router.patch('/canvas-folders/{id}', withAuth('canvas:write', UpdateFolderInput, async (req, body) => {
+router.patch('/canvas-folders/{id}', withAuth('canvas:update', UpdateFolderInput, async (req, body) => {
   const folder = await canvasFolderRepo.require(idParam(req, 'folder'), 'folder');
 
   const parentChanged = body.parentId !== undefined && body.parentId !== folder.parentId;
@@ -181,7 +181,7 @@ router.get('/canvases', withAuth('canvas:read', NoBody, async (req) => {
   const partition = archived ? 'archived' : (folderId ?? 'root');
   return canvasRepo.query({ index: 'GSI4', pk: `CANVAS#FOLDER#${partition}`, limit, cursor: req.query.cursor, filter, forward: true });
 }));
-router.post('/canvases', withAuth('canvas:write', CreateCanvasInput, async (req, body) => {
+router.post('/canvases', withAuth('canvas:create', CreateCanvasInput, async (req, body) => {
   if (body.folderId) await canvasFolderRepo.require(body.folderId, 'folder');
   const now = nowIso();
   const canvas = Canvas.parse({ id: newId(), folderId: body.folderId, title: body.title, tags: body.tags, isArchived: false, viewport: { x: 0, y: 0, zoom: 1 }, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null });
@@ -206,7 +206,7 @@ async function loadCanvas(id: string) {
 }
 
 router.get('/canvases/{id}', withAuth('canvas:read', NoBody, (req) => loadCanvas(idParam(req, 'canvas'))));
-router.patch('/canvases/{id}', withAuth('canvas:write', UpdateCanvasInput, async (req, body) => {
+router.patch('/canvases/{id}', withAuth('canvas:update', UpdateCanvasInput, async (req, body) => {
   const existing = await canvasRepo.require(idParam(req, 'canvas'), 'canvas');
   const folderId = body.folderId !== undefined ? body.folderId : (body.isArchived === false ? existing.folderId : null);
   if (folderId) await canvasFolderRepo.require(folderId, 'folder');
@@ -283,7 +283,7 @@ const assertOwnCanvas = (value: { canvasId?: unknown }, canvasId: string, what: 
   if (value.canvasId !== undefined && value.canvasId !== canvasId) throw badRequest(`${what} belongs to a different canvas`);
 };
 
-router.post('/canvases/{id}/changes', withAuth('canvas:write', CanvasChangesInput, async (req, body) => {
+router.post('/canvases/{id}/changes', withAuth('canvas:update', CanvasChangesInput, async (req, body) => {
   const { canvas, nodes: existingNodes, edges: existingEdges } = await loadCanvas(idParam(req, 'canvas'));
   const nodeById = new Map(existingNodes.map((n) => [n.id, n]));
   const edgeById = new Map(existingEdges.map((e) => [e.id, e]));

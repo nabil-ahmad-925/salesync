@@ -46,7 +46,7 @@ export function DealList({ pipelineId, query, showClosed, tick, onCount, onSched
     { key: 'organization', label: 'Organization', render: (d) => d.organizationId && <a href={`/organizations/${d.organizationId}/`}>{d.orgName}</a> },
     { key: 'contact', label: 'Contact person', render: (d) => d.contactId && <a href={`/contacts/${d.contactId}/`}>{d.personName}</a> },
     { key: 'expectedCloseDate', label: 'Expected close date', render: (d) => dateOnly(d.expectedCloseDate) },
-    { key: 'nextActivity', label: 'Next activity date', render: (d) => d.nextActivityAt ? activityDate(d.nextActivityAt) : d.status === 'open' && can('activities:write') ? <button className="tbtn warn" style={{ padding: 0 }} onClick={() => onSchedule(d)}><Icon name="warning" size={15} /> No activity</button> : null },
+    { key: 'nextActivity', label: 'Next activity date', render: (d) => d.nextActivityAt ? activityDate(d.nextActivityAt) : d.status === 'open' && can('activities:create') ? <button className="tbtn warn" style={{ padding: 0 }} onClick={() => onSchedule(d)}><Icon name="warning" size={15} /> No activity</button> : null },
     { key: 'owner', label: 'Owner', render: (d) => d.ownerName },
     { key: 'stage', label: 'Stage', defaultOff: true, render: (d) => pipeline(d)?.stages.find((s) => s.id === d.stageId)?.name },
     { key: 'pipeline', label: 'Pipeline', defaultOff: true, render: (d) => pipeline(d)?.name },
@@ -70,7 +70,7 @@ export function DealList({ pipelineId, query, showClosed, tick, onCount, onSched
         sort={{ ...sort, keys: Object.keys(SORTERS), onSort: (key) => setSort((s) => ({ key, asc: s.key === key ? !s.asc : true })) }}
         rowMenu={(d) => <>
           <button onClick={() => { window.location.href = `/deals/${d.id}/`; }}>Open</button>
-          {can('activities:write') && <button onClick={() => onSchedule(d)}>Schedule activity</button>}
+          {can('activities:create') && <button onClick={() => onSchedule(d)}>Schedule activity</button>}
           {canDelete(d) && <button style={{ color: 'var(--bad)' }} onClick={() => remove([d.id])}>Delete</button>}
         </>} />}
     </>

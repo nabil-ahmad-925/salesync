@@ -133,16 +133,21 @@ export class GoogleCalendarProvider implements CalendarProvider {
     return (res?.calendars?.[calendarId]?.busy ?? []).map((b) => ({ startIso: b.start, endIso: b.end }));
   }
   async createEvent(calendarId: string, input: CalendarEventInput) {
-    const e = await api<GEvent>(await this.token(), this.url(calendarId, '?sendUpdates=all&conferenceDataVersion=1'), { method: 'POST', body: gEvent(input, true) });
+    const e = await api<GEvent>(await this.token(), this.url(calendarId, '?sendUpdates=all&conferenceDataVersion=1'), { method: 'POST', body: gEvent(input, input.conference !== false) });
     return { externalId: e!.id, videoLink: videoLinkOf(e!) };
   }
   async createEventIdempotent(calendarId: string, input: CalendarEventInput, operationId: string) {
     const id = operationId.toLowerCase().replace(/[^a-v0-9]/g, '').slice(0, 1024) || 'a';
     const token = await this.token();
-    const created = await api<GEvent>(token, this.url(calendarId, '?sendUpdates=all&conferenceDataVersion=1'), { method: 'POST', body: { ...gEvent(input, true), id }, allow: [409] });
-    if (created) return { externalId: created.id, videoLink: videoLinkOf(created), recoverable: true };
-    const existing = await api<GEvent>(token, this.url(calendarId, `/${id}`));
-    return { externalId: existing!.id, videoLink: videoLinkOf(existing!), recoverable: true };
+    // Google never frees the id of a deleted event, so an activity put back on the same calendar takes the next id instead.
+    for (let n = 0; n < 50; n++) {
+      const tryId = n ? `${id}r${n}` : id;
+      const created = await api<GEvent>(token, this.url(calendarId, '?sendUpdates=all&conferenceDataVersion=1'), { method: 'POST', body: { ...gEvent(input, input.conference !== false), id: tryId }, allow: [409] });
+      if (created) return { externalId: created.id, videoLink: videoLinkOf(created), recoverable: true };
+      const existing = await api<GEvent>(token, this.url(calendarId, `/${tryId}`), { allow: [404, 410] });
+      if (existing && existing.status !== 'cancelled') return { externalId: existing.id, videoLink: videoLinkOf(existing), recoverable: true };
+    }
+    throw new Error('This activity was moved on and off this calendar too many times');
   }
   async updateEvent(calendarId: string, id: string, input: CalendarEventInput) {
     await api(await this.token(), this.url(calendarId, `/${id}?sendUpdates=all`), { method: 'PATCH', body: gEvent(input, false) });

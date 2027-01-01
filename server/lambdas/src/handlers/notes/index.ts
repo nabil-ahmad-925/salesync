@@ -7,7 +7,7 @@ import { listChildIds, relPuts, syncRelations, type Parent } from '../../shared/
 import { newId, nowIso } from '../../shared/db/util';
 import { pageLimit } from '../../shared/http/list';
 import { assertCanDelete, assertCanModify } from '../../shared/http/permissions';
-import { badRequest, duplicate, notFound } from '../../shared/http/errors';
+import { forbidden, badRequest, duplicate, notFound } from '../../shared/http/errors';
 import { requireTenantId } from '../../shared/db/tenant-context';
 import { CreateCommentInput, CreateNoteInput, NoteComment, UpdateNoteInput, Note } from '../../shared/types/note';
 import { FileRecord, RegisterFileInput, UploadUrlInput } from '../../shared/types/file';
@@ -15,6 +15,7 @@ import { Id, type RecordLinks } from '../../shared/types/primitives';
 import { deleteObject, presignDownload, presignUpload } from '../../shared/services';
 import { stripHtml } from '../../shared/integrations/mime';
 import { pagedQuery } from '../../shared/db/repository';
+import type { Permission } from '../../shared/types/permissions';
 import { CrmEvent } from '../../shared/types/event';
 
 const router = createRouter();
@@ -55,7 +56,7 @@ router.get('/notes', withAuth('notes:read', NoBody, async (req) => {
   return { items: notes.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt)), nextCursor: ids.nextCursor };
 }));
 
-router.post('/notes', withAuth('notes:write', CreateNoteInput, async (req, body) => {
+router.post('/notes', withAuth('notes:create', CreateNoteInput, async (req, body) => {
   const parents = linkParents(body.links);
   if (!parents.length) throw badRequest('A note must be linked to a contact, organization, lead or deal');
   await assertLinksExist(body.links);
@@ -71,7 +72,7 @@ router.post('/notes', withAuth('notes:write', CreateNoteInput, async (req, body)
   return note;
 }, { status: 201 }));
 
-router.patch('/notes/{id}', withAuth('notes:write', UpdateNoteInput, async (req, body) => {
+router.patch('/notes/{id}', withAuth('notes:update', UpdateNoteInput, async (req, body) => {
   const note = await noteRepo.require(idParam(req, 'note'), 'note');
   assertCanModify(req, 'notes', note.authorId);
   if (body.links) {
@@ -96,7 +97,7 @@ router.get('/notes/{id}/comments', withAuth('notes:read', NoBody, async (req) =>
   await noteRepo.require(id, 'note');
   return pagedQuery({ pk: `NOTE#${id}`, skBegins: 'COMMENT#', limit: pageLimit(req.query), cursor: req.query.cursor }, (r) => NoteComment.parse(r), tables.notes);
 }));
-router.post('/notes/{id}/comments', withAuth('notes:write', CreateCommentInput, async (req, body) => {
+router.post('/notes/{id}/comments', withAuth('notes:create', CreateCommentInput, async (req, body) => {
   const id = idParam(req, 'note');
   await noteRepo.require(id, 'note');
   return noteCommentRepo.create({ id: newId(), noteId: id, authorId: req.ctx.userId, content: body.content, createdAt: nowIso() });
@@ -106,11 +107,11 @@ router.post('/notes/{id}/comments', withAuth('notes:write', CreateCommentInput, 
 const safeName = (n: string) => n.replace(/[^\w.\- ]+/g, '_').slice(0, 120);
 // Keys are scoped to the tenant so one tenant can never register (and then download or delete) another tenant's object.
 const KEY_TAIL = /^[0-9A-Za-z]{26}\/[\w.\- ]{1,120}$/;
-router.post('/files/upload-url', withAuth('files:write', UploadUrlInput, async (_req, body) => {
+router.post('/files/upload-url', withAuth('files:create', UploadUrlInput, async (_req, body) => {
   const s3Key = `files/${requireTenantId()}/${newId()}/${safeName(body.name)}`;
   return { s3Key, uploadUrl: await presignUpload(s3Key, body.mimeType, body.sizeBytes), headers: { 'content-type': body.mimeType } };
 }));
-router.post('/files', withAuth('files:write', RegisterFileInput, async (req, body) => {
+router.post('/files', withAuth('files:create', RegisterFileInput, async (req, body) => {
   const prefix = `files/${requireTenantId()}/`;
   if (!body.s3Key.startsWith(prefix) || !KEY_TAIL.test(body.s3Key.slice(prefix.length))) throw badRequest('s3Key must come from /files/upload-url');
   const links = body.links ?? { contactIds: [], organizationIds: [], leadIds: [], dealIds: [] };
@@ -150,10 +151,16 @@ router.delete('/files/{id}', withAuth('files:read', NoBody, async (req) => {
 }));
 
                                                              
-router.get('/history', withAuth(['contacts:read', 'deals:read', 'leads:read'], NoBody, async (req) => {
+const HISTORY_AREA = new Map<string, Permission>([
+  ['contact', 'contacts:read'], ['organization', 'organizations:read'], ['lead', 'leads:read'], ['deal', 'deals:read'], ['activity', 'activities:read'],
+  ['project', 'projects:read'], ['project_task', 'projects:read'], ['canvas', 'canvas:read'], ['canvas_folder', 'canvas:read'],
+]);
+router.get('/history', withAuth(['contacts:read', 'organizations:read', 'deals:read', 'leads:read', 'activities:read', 'projects:read', 'canvas:read'], NoBody, async (req) => {
   const { entityType, entityId } = req.query;
   if (!entityType || !entityId) throw badRequest('entityType and entityId are required');
   if (!/^[a-z_]{1,40}$/.test(entityType) || !Id.safeParse(entityId).success) throw badRequest('Invalid entityType or entityId');
+  const area = HISTORY_AREA.get(entityType);
+  if (!area || !req.can(area)) throw forbidden();
   const res = await doc.send(new QueryCommand({
     TableName: tables.events, KeyConditionExpression: 'PK = :p', ExpressionAttributeValues: { ':p': `ENT#${entityType}#${entityId}` },
     ScanIndexForward: false, Limit: pageLimit(req.query, 100),

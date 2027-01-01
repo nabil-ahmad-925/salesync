@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState, type ReactNode, type ButtonHTMLAttributes, useRef } from 'react';
 import { errorMessage } from '@/lib/hooks';
+import { useMe } from './AppShell';
 
 export function Button({ variant, small, busy, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'danger' | 'ok'; small?: boolean; busy?: boolean }) {
   return <button {...p} disabled={p.disabled || busy} className={`btn ${variant ?? ''} ${small ? 'sm' : ''} ${p.className ?? ''}`}>{busy ? '…' : p.children}</button>;
@@ -31,7 +32,11 @@ export const dateTime = (iso?: string | null) => (iso ? new Date(iso).toLocaleSt
 export const dateOnly = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '–');
 /** nextActivityAt holds the activity's own date and time written as if UTC, so it must not shift to the viewer's zone. */
 export const activityDate = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: 'UTC' }) : '–');
-export const DetailLink = ({ kind, id, children }: { kind: 'deals' | 'contacts' | 'organizations' | 'leads' | 'canvas'; id: string; children: ReactNode }) => <a href={`/${kind}/${id}/`}>{children}</a>;
+/** A link to a record, or just its name for someone whose role cannot open that kind of record. */
+export function DetailLink({ kind, id, children }: { kind: 'deals' | 'contacts' | 'organizations' | 'leads' | 'canvas'; id: string; children: ReactNode }) {
+  const { can } = useMe();
+  return can(`${kind}:read`) ? <a href={`/${kind}/${id}/`}>{children}</a> : <span>{children}</span>;
+}
 
                                                                   
 export function useAction() {

@@ -23,7 +23,7 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
   const { me, can } = useMe(); const { users } = useRef_(); const { data: accts } = useAccounts();
   // A snapshot: a list reloading behind the window must not reset what is being typed.
   const [src] = useState(activity); const [dflt] = useState(defaults);
-  const editable = src ? canModify(src, me.user.id, can) : can('activities:write');
+  const editable = src ? can('activities:update') && canModify(src, me.user.id, can) : can('activities:create');
   const deletable = !!src && canDelete(src, me.user.id, can);
   const init = useMemo(() => {
     const date = src?.dueDate ?? dflt?.dueDate ?? iso(new Date()); const start = src?.dueTime ?? dflt?.dueTime ?? '';
@@ -31,7 +31,7 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
     return {
       type: (src?.type ?? dflt?.type ?? 'call') as ActType, subject: src?.subject ?? '', date, start, end: end?.time ?? '', endDate: end?.date ?? date,
       priority: (src?.priority ?? '') as Priority | '', location: src?.location ?? '', videoLink: src?.videoLink ?? '', note: src?.note ?? '',
-      ownerId: src?.ownerId ?? dflt?.ownerId ?? me.user.id, guests: (src?.attendeeEmails ?? []).join(', '), calendarAccountId: src?.calendarAccountId ?? '', done: src?.done ?? false,
+      ownerId: src?.ownerId ?? dflt?.ownerId ?? me.user.id, guests: (src?.attendeeEmails ?? []).join(', '), calendarAccountId: src ? src.calendarAccountId ?? '' : null, done: src?.done ?? false,
     };
   }, [src, dflt, me.user.id]);
   const [d, setD] = useState(init);
@@ -52,16 +52,15 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
     return () => { live = false; };
   }, [src, dflt]);
 
-  // The backend invites the linked person's main email when the person is set or changed, so say so beside the guests.
-  const [personEmail, setPersonEmail] = useState<string | undefined>();
-  const firstPerson = people[0];
+  // The backend invites the main email of every newly linked person, so say so beside the guests.
+  const [emails, setEmails] = useState<{ name: string; email: string }[]>([]);
   useEffect(() => {
-    let live = true; setPersonEmail(undefined);
-    if (firstPerson) void linked('contacts', firstPerson.id).then((r) => { if (live) setPersonEmail(r.email); });
+    let live = true; const had = [src?.contactId, ...(src?.participantIds ?? [])];
+    void Promise.all(people.filter((p) => !had.includes(p.id)).map(async (p) => ({ name: p.name, email: (await linked('contacts', p.id)).email ?? '' }))).then((all) => { if (live) setEmails(all.filter((x) => x.email)); });
     return () => { live = false; };
-  }, [firstPerson]);
-  const autoGuest = personEmail && firstPerson && firstPerson.id !== src?.contactId
-    && !d.guests.split(/[,;\s]+/).some((g) => g.trim().toLowerCase() === personEmail.toLowerCase()) ? personEmail : null;
+  }, [people, src]);
+  const typed = d.guests.split(/[,;\s]+/).map((g) => g.trim().toLowerCase());
+  const autoGuests = emails.filter((x) => !typed.includes(x.email.toLowerCase()));
 
   // Picking a deal or lead fills in its person and organization, as the backend would.
   const pickDeal = async (v: Ref[]) => {
@@ -94,7 +93,7 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
         contactId: people[0]?.id ?? null, participantIds: people.slice(1).map((p) => p.id), organizationId: org[0]?.id ?? null,
         location: showLoc ? d.location.trim() || null : null, videoLink: showVideo ? d.videoLink.trim() || null : null, note: d.note.trim() || null,
         attendeeEmails: d.guests.split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean),
-        calendarAccountId: CALENDAR_TYPES.includes(d.type) ? d.calendarAccountId || null : src?.calendarAccountId ?? null,
+        calendarAccountId: d.calendarAccountId === null ? undefined : d.calendarAccountId || null,
       };
       const saved = src ? await patch<Activity>(`/activities/${src.id}`, body) : await post<Activity>('/activities', body);
       if (d.done !== (src?.done ?? false)) await post(`/activities/${saved.id}/done`, { done: d.done });
@@ -107,6 +106,9 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
   const title = !src ? 'Schedule an activity' : editable ? 'Edit activity' : 'Activity';
   const others = users.filter((u) => u.id !== me.user.id);
   const calAccounts = accts?.calendarAccounts ?? [];
+  // Until someone chooses, a new activity goes to its owner's own calendar, as the server decides it.
+  const ownCalendar = calAccounts.find((c) => c.ownerId === d.ownerId && c.status !== 'disconnected');
+  const calendarChoice = d.calendarAccountId ?? ownCalendar?.id ?? (d.ownerId === me.user.id ? '' : 'auto');
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal act-modal" role="dialog" aria-label={title}>
@@ -147,11 +149,12 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
                 <LinkPicker kinds={['contacts']} value={people} onChange={setPeople} placeholder="People" icon="contact" multi />
                 <LinkPicker kinds={['organizations']} value={org} onChange={setOrg} placeholder="Organization" icon="org" />
               </div></div>
-            {CALENDAR_TYPES.includes(d.type) && <div className="am-row"><Icon name="meeting" size={20} className="ic" />
+            {(CALENDAR_TYPES.includes(d.type) || calAccounts.length > 0 || src?.calendarSyncError) && <div className="am-row"><Icon name="meeting" size={20} className="ic" />
               <div className="am-links">
-                <input value={d.guests} placeholder="Guests: email addresses, separated by commas" aria-label="Guests" onChange={(e) => set({ guests: e.target.value })} />
-                {autoGuest && <div className="muted" style={{ fontSize: 12.5 }}>{firstPerson!.name} ({autoGuest}) is invited too, as the linked person.</div>}
-                {calAccounts.length > 0 && <select value={d.calendarAccountId} aria-label="Add to calendar" onChange={(e) => set({ calendarAccountId: e.target.value })}>
+                {CALENDAR_TYPES.includes(d.type) && <input value={d.guests} placeholder="Guests: email addresses, separated by commas" aria-label="Guests" onChange={(e) => set({ guests: e.target.value })} />}
+                {CALENDAR_TYPES.includes(d.type) && autoGuests.length > 0 && <div className="muted" style={{ fontSize: 12.5 }}>Also invited, as linked people: {autoGuests.map((x) => `${x.name} (${x.email})`).join(', ')}. When this is added to a calendar, they get an email invite.</div>}
+                {calAccounts.length > 0 && <select value={calendarChoice} aria-label="Add to calendar" onChange={(e) => set({ calendarAccountId: e.target.value === 'auto' ? null : e.target.value })}>
+                  {calendarChoice === 'auto' && <option value="auto">Their connected calendar, if any</option>}
                   <option value="">Only in Salesync</option>{calAccounts.map((c) => <option key={c.id} value={c.id}>Add to {c.address}</option>)}</select>}
                 {src?.calendarSyncError && <div className="warn" style={{ fontSize: 12.5 }}><Icon name="warning" size={14} /> Calendar sync failed: {src.calendarSyncError}</div>}
               </div></div>}

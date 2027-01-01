@@ -1,6 +1,8 @@
 'use client';
+import { DEV_BYPASS } from './auth';
 import { get } from './api/client';
 import type { Me } from '@/components/AppShell';
+import type { Permission } from '@shared/types/permissions';
 
 /*
  * Where each person belongs, decided in one place so every entry point (sign-in, the bare site address, a typed URL)
@@ -16,14 +18,26 @@ export const isPlatformPath = (path: string) => PLATFORM_PATHS.some((b) => under
 
 export function homeFor(me: Me, isPlatformAdmin: boolean): string {
   if (isPlatformAdmin) return '/companies/';
+  if (DEV_BYPASS) return '/deals/'; // the preview's made-up person has no permissions listed
   // lastLoginAt is still empty on the very first visit (the server fills it in on that same request).
-  if (me.permissions.includes('users:manage') && !me.user.lastLoginAt) return '/settings/?tab=team';
-  return '/deals/';
+  if (me.permissions.includes('users:create') && !me.user.lastLoginAt) return '/settings/?tab=team';
+  const first = NEEDS.find(([base, needed]) => base !== '/integrations' && needed.some((p) => me.permissions.includes(p)));
+  return first ? `${first[0]}/` : '/account/';
 }
 
+// What a role needs (any one of these) to open each part of the app. My account and Settings are open to everyone.
+const NEEDS: [string, Permission[]][] = [
+  ['/deals', ['deals:read']], ['/leads', ['leads:read']], ['/contacts', ['contacts:read', 'organizations:read']], ['/organizations', ['organizations:read']],
+  ['/calendar', ['activities:read']], ['/projects', ['projects:read']], ['/inbox', ['inbox:own']], ['/insights', ['insights:read']], ['/canvas', ['canvas:read']],
+  ['/integrations', ['calendar:own', 'inbox:own']],
+];
+
 /** Whether a person may land on a page at all; anything else sends them home. */
-export function allowedFor(path: string, isPlatformAdmin: boolean): boolean {
-  return isPlatformAdmin ? isPlatformPath(path) : !under(path, '/companies');
+export function allowedFor(path: string, isPlatformAdmin: boolean, permissions: readonly Permission[]): boolean {
+  if (isPlatformAdmin) return isPlatformPath(path);
+  if (under(path, '/companies')) return false;
+  const rule = NEEDS.find(([base]) => under(path, base));
+  return !rule || rule[1].some((p) => permissions.includes(p));
 }
 
 /**
@@ -33,7 +47,7 @@ export function allowedFor(path: string, isPlatformAdmin: boolean): boolean {
 export async function destinationAfterSignIn(requested: string | null): Promise<string> {
   try {
     const [me, access] = await Promise.all([get<Me>('/me'), get<{ isPlatformAdmin: boolean }>('/platform/access').catch(() => ({ isPlatformAdmin: false }))]);
-    if (requested && allowedFor(requested, access.isPlatformAdmin)) return requested;
+    if (requested && allowedFor(requested, access.isPlatformAdmin, me.permissions)) return requested;
     return homeFor(me, access.isPlatformAdmin);
   } catch {
     return requested ?? '/account/';

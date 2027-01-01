@@ -97,7 +97,7 @@ function CanvasPicker({ self, onClose, onPick }: { self: string; onClose: () => 
 type Dialog = { kind: 'link'; id?: string } | { kind: 'canvas' } | { kind: 'folder' } | { kind: 'details' } | null;
 
 function Editor({ id }: { id: string }) {
-  const { can } = useMe(); const readOnly = !can('canvas:write');
+  const { can } = useMe(); const readOnly = !can('canvas:update');
   const flow = useReactFlow();
   const [canvas, setCanvas] = useState<Canvas | null>(null); const [nodes, setNodes] = useState<FlowNode[]>([]); const [edges, setEdges] = useState<Edge[]>([]);
   const [folders, setFolders] = useState<CanvasFolder[]>([]); const [dialog, setDialog] = useState<Dialog>(null);
@@ -218,7 +218,7 @@ function Editor({ id }: { id: string }) {
         {!readOnly && <>
           <Button small onClick={() => insert({ ...fresh(), type: 'text', markdown: '' })}><Icon name="note" size={14} /> Note</Button>
           <Button small onClick={() => setDialog({ kind: 'link' })}><Icon name="link" size={14} /> Link</Button>
-          {can('files:write') && <Button small onClick={() => picker.current?.click()}><Icon name="file" size={14} /> File</Button>}
+          {can('files:create') && <Button small onClick={() => picker.current?.click()}><Icon name="file" size={14} /> File</Button>}
           <Button small onClick={() => setDialog({ kind: 'canvas' })}><Icon name="canvas" size={14} /> Canvas</Button>
           <Button small onClick={() => setDialog({ kind: 'folder' })}><Icon name="file" size={14} /> Folder</Button>
           <Button small variant="primary" onClick={() => void flush()}>Save now</Button>

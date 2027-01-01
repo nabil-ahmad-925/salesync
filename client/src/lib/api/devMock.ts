@@ -37,8 +37,12 @@ const companies: Record<string, unknown>[] = [
 
 // Preview team for the Team screen and My account. Changes stay until the page reloads.
 const meUser = { id: 'u1', tenantId: 'platform', email: 'dev@example.com', name: 'Husnain Abbas', roleId: 'r-admin', isActive: true, avatarUrl: null, timezone: null as string | null, lastLoginAt: ts, createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null };
-const sysRole = (name: string) => ({ id: `r-${name}`, name, permissions: [], isSystem: true, createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null });
-const roles = ['admin', 'manager', 'rep', 'viewer'].map(sysRole);
+const MOCK_AREAS = ['contacts', 'organizations', 'leads', 'deals', 'activities', 'notes', 'files'];
+const MOCK_READ = [...MOCK_AREAS, 'pipelines', 'settings', 'insights', 'projects', 'canvas'].map((a) => `${a}:read`);
+const MOCK_MANAGE = [...MOCK_READ, ...[...MOCK_AREAS, 'projects', 'canvas'].flatMap((a) => [`${a}:write`, `${a}:delete`]), 'pipelines:manage', 'settings:manage', 'projects:credentials', 'calendar:own', 'inbox:own'];
+const MOCK_PERMISSIONS: Record<string, string[]> = { admin: [...MOCK_MANAGE, 'users:manage', 'roles:manage'], manager: MOCK_MANAGE, rep: [...MOCK_READ, ...MOCK_AREAS.flatMap((a) => [`${a}:write`, `${a}:delete_own`]), 'calendar:own', 'inbox:own'], viewer: MOCK_READ };
+const sysRole = (name: string) => ({ id: `r-${name}`, name, permissions: MOCK_PERMISSIONS[name]!, isSystem: true, createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null });
+const roles: (Omit<ReturnType<typeof sysRole>, 'isSystem'> & { isSystem: boolean })[] = ['admin', 'manager', 'rep', 'viewer'].map(sysRole);
 const person = (id: string, name: string, email: string, role: string, inviteStatus: string, extra: Record<string, unknown> = {}) => ({ ...meUser, id, name, email, roleId: `r-${role}`, inviteStatus, lastLoginAt: inviteStatus === 'invited' ? null : ts, ...extra });
 const team: Record<string, unknown>[] = [
   { ...meUser, inviteStatus: 'active' },
@@ -212,6 +216,14 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
       companies.unshift(c); return c;
     }
     if (/^\/tenants\/[^/]+\/resend-invite$/.test(path)) return { ok: true };
+    // Custom roles, kept until the page reloads. Every preview company shares one list.
+    const rm = /^(?:\/tenants\/[^/]+)?\/roles(?:\/([^/]+))?$/.exec(path);
+    if (rm) {
+      const at = roles.findIndex((r) => r.id === rm[1]);
+      if (method === 'POST') { const r = { ...sysRole('viewer'), ...(body as object), id: `r-${Date.now()}`, isSystem: false }; roles.push(r); return r; }
+      if (method === 'DELETE') { roles.splice(at, 1); return { ok: true }; }
+      return Object.assign(roles[at]!, body);
+    }
     if (method === 'PATCH' && path === '/me') { Object.assign(meUser, body); Object.assign(team[0]!, body); return meUser; }
     if (method === 'POST' && path === '/users') {
       const b = body as { name: string; email: string; roleId: string };
@@ -241,10 +253,11 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
     return {};
   }
   const page = (items: unknown[]) => ({ items });
+  if (/^\/tenants\/[^/]+\/roles$/.test(path)) return page([...roles]);
   switch (path) {
     case '/me': return { user: { ...meUser }, role: { id: 'r-admin', name: 'admin' }, permissions: [] };
     case '/users': return page(team.map((u) => ({ ...u })));
-    case '/roles': return page(roles);
+    case '/roles': return page([...roles]);
     case '/pipelines': return page([pipeline, pipeline2]);
     case '/channels': return page([{ id: 'c1', key: 'linkedin', name: 'LinkedIn', color: '#0a66c2', order: 0, isActive: true }, { id: 'c2', key: 'upwork', name: 'Upwork', color: '#14a800', order: 1, isActive: true }]);
     case '/labels': return page([{ id: 'l1', name: 'HOT', color: '#d8452f', entityTypes: ['contact', 'organization', 'lead', 'deal'] }, { id: 'l2', name: 'WARM', color: '#e0a100', entityTypes: ['lead', 'deal'] }]);

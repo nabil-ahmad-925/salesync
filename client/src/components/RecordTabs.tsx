@@ -38,15 +38,17 @@ interface Entry { key: string; at: string; kind: Exclude<Filter, 'all'>; node: R
                                                                                                        
                                                                           
    
+const PARAM_AREA = { contact: 'contacts', organization: 'organizations', lead: 'leads', deal: 'deals' } as const;
+
 export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId, onChanged, compact, notesFirst, quickSchedule, linked, related }: { kind: RecordKind; id: string; contactId?: string | null; organizationId?: string | null; dealId?: string | null; leadId?: string | null; onChanged?: () => void; compact?: boolean; notesFirst?: boolean; quickSchedule?: boolean; linked?: LinkedRecord[]; related?: { contact?: string; organization?: string } }) {
   const { can, me } = useMe(); const { users } = useRef_();
   const q = { [PARAM[kind]]: id };
-  const notes = useFetch(() => get<Page<Note>>('/notes', q), [kind, id]);
-  const acts = useFetch(() => get<Page<Activity>>('/activities', q), [kind, id]);
-  const files = useFetch(() => get<Page<FileRecord>>('/files', q), [kind, id]);
+  const notes = useFetch(() => (can('notes:read') ? get<Page<Note>>('/notes', q) : Promise.resolve({ items: [] as Note[] })), [kind, id]);
+  const acts = useFetch(() => (can('activities:read') ? get<Page<Activity>>('/activities', q) : Promise.resolve({ items: [] as Activity[] })), [kind, id]);
+  const files = useFetch(() => (can('files:read') ? get<Page<FileRecord>>('/files', q) : Promise.resolve({ items: [] as FileRecord[] })), [kind, id]);
   const mails = useFetch(() => (can('inbox:own') ? get<Page<EmailThread>>('/inbox/threads', q) : Promise.resolve({ items: [] as EmailThread[] })), [kind, id]);
-  const events = useFetch(() => get<{ items: CrmEvent[] }>('/history', { entityType: kind, entityId: id }), [kind, id]);
-  const [composer, setComposer] = useState<Composer>(notesFirst ? 'notes' : 'activity'); const [expand, setExpand] = useState(false); const [filter, setFilter] = useState<Filter>('all'); const [openComposer, setOpenComposer] = useState(false);
+  const events = useFetch(() => (can(`${PARAM_AREA[kind]}:read`) ? get<{ items: CrmEvent[] }>('/history', { entityType: kind, entityId: id }) : Promise.resolve({ items: [] as CrmEvent[] })), [kind, id]);
+  const [chosen, setComposer] = useState<Composer>(notesFirst ? 'notes' : 'activity'); const [expand, setExpand] = useState(false); const [filter, setFilter] = useState<Filter>('all'); const [openComposer, setOpenComposer] = useState(false);
   const a = useAction(); const [editAct, setEditAct] = useState<Activity | null>(null);
   const [text, setText] = useState(''); const [f, setF] = useState({ type: 'call' as (typeof TYPES)[number], subject: '', dueDate: new Date().toISOString().slice(0, 10), dueTime: '' });
   const who = (uid: string) => users.find((u) => u.id === uid)?.name ?? 'Someone';
@@ -61,7 +63,7 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
   const noteCard = (n: Note) => <NoteItem n={n} expand={expand} who={who} onChanged={refresh} />;
   const actCard = (x: Activity) => (
     <div className="item" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-      <button className={`done-dot ${x.done ? 'on' : ''}`} disabled={!can('activities:write')} aria-label={`Mark ${x.subject} ${x.done ? 'not done' : 'done'}`} onClick={() => toggleDone(x)}>{x.done && <Icon name="check" size={13} />}</button>
+      <button className={`done-dot ${x.done ? 'on' : ''}`} disabled={!can('activities:update')} aria-label={`Mark ${x.subject} ${x.done ? 'not done' : 'done'}`} onClick={() => toggleDone(x)}>{x.done && <Icon name="check" size={13} />}</button>
       <div><button className="linkish" title="Open activity" onClick={() => setEditAct(x)} style={{ fontWeight: 600, textAlign: 'left', textDecoration: x.done ? 'line-through' : undefined, color: !x.done && x.dueDate < today ? 'var(--bad)' : 'var(--text)' }}>{x.subject}</button>
         <div className="meta">{x.type} · {x.dueDate}{x.dueTime ? ` ${x.dueTime}` : ''} · {who(x.ownerId)}{related?.contact && x.contactId === contactId && <> · <Icon name="contact" size={12} /> {related.contact}</>}{related?.organization && x.organizationId === organizationId && <> · <Icon name="org" size={12} /> {related.organization}</>}</div></div></div>
   );
@@ -80,15 +82,17 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
   const count = (k: Filter) => (k === 'all' ? entries.length : entries.filter((x) => x.kind === k).length);
   const shown = entries.filter((x) => filter === 'all' || x.kind === filter);
   const tabIcon: Record<Composer, IconName> = { activity: 'activities', notes: 'note', call: 'phone', email: 'mail', files: 'file' };
-  const tabs: Composer[] = [...(notesFirst ? ['notes', 'activity'] as Composer[] : ['activity', 'notes'] as Composer[]), 'call' as Composer, ...(can('inbox:own') ? (['email'] as Composer[]) : []), 'files'];
+  const allowed: Record<Composer, boolean> = { activity: can('activities:create'), notes: can('notes:create'), call: can('activities:create'), email: can('inbox:own'), files: can('files:create') };
+  const tabs = ([...(notesFirst ? ['notes', 'activity'] : ['activity', 'notes']), 'call', 'email', 'files'] as Composer[]).filter((t) => allowed[t]);
+  const composer = tabs.includes(chosen) ? chosen : tabs[0];
   const pick = (t: Composer) => { setComposer(t); setOpenComposer(t !== 'activity'); if (t === 'call') setF((x) => ({ ...x, type: 'call' })); };
   const err = notes.error ?? acts.error ?? files.error ?? events.error ?? a.error;
   return (
     <div>
-      <div className="composer">
+      {composer && <div className="composer">
         <div className="tabs" role="tablist">{tabs.map((t) => <button key={t} role="tab" className={composer === t ? 'on' : ''} onClick={() => pick(t)}><Icon name={tabIcon[t]} size={16} />{t[0]!.toUpperCase() + t.slice(1)}</button>)}</div>
         <div className="pane">
-          {(composer === 'activity' || composer === 'call') && (can('activities:write') ? (!openComposer ? <button className="ph" onClick={() => setOpenComposer(true)}>Click here to add an activity…</button> : <>
+          {(composer === 'activity' || composer === 'call') && (can('activities:create') ? (!openComposer ? <button className="ph" onClick={() => setOpenComposer(true)}>Click here to add an activity…</button> : <>
             <div className="chips" style={{ marginBottom: 10 }}>{TYPES.map((t) => <button key={t} className={`pill ${f.type === t ? 'on' : ''}`} onClick={() => setF({ ...f, type: t })}><Icon name={TYPE_ICON[t]!} size={15} />{t}</button>)}</div>
             <input style={{ width: '100%', marginBottom: 8 }} placeholder="Subject" aria-label="Subject" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} autoFocus />
             <div className="row"><input type="date" aria-label="Due date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /><input type="time" aria-label="Time" value={f.dueTime} onChange={(e) => setF({ ...f, dueTime: e.target.value })} /></div>
@@ -96,28 +100,28 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
               await post('/activities', { type: f.type, subject: f.subject, dueDate: f.dueDate, dueTime: f.dueTime || null, contactId: contactId ?? (kind === 'contact' ? id : undefined), organizationId: organizationId ?? (kind === 'organization' ? id : undefined), dealId: dealId ?? (kind === 'deal' ? id : undefined), leadId: leadId ?? (kind === 'lead' ? id : undefined) });
               setF({ ...f, subject: '' }); setOpenComposer(false); await refresh();
             })}>Save</Button></div></>) : <div className="muted">Your role cannot add activities.</div>)}
-          {composer === 'notes' && (can('notes:write') ? <>
+          {composer === 'notes' && (can('notes:create') ? <>
             <textarea value={text} onChange={(e) => setText(e.target.value)} placeholder="Take a note…" aria-label="New note" style={{ border: 0, outline: 0, minHeight: text ? 90 : 44, resize: 'vertical' }} />
             {text && <div className="actions" style={{ marginTop: 0 }}><Button onClick={() => setText('')} disabled={!text}>Clear</Button><Button variant="primary" busy={a.busy} disabled={!text.trim()} onClick={() => a.run(async () => { await post('/notes', { contentHtml: `<p>${esc(text).replace(/\n/g, '<br>')}</p>`, links: links(kind, id) }); setText(''); await refresh(); })}>Save</Button></div>}</> : <div className="muted">Your role cannot add notes.</div>)}
           {composer === 'email' && <div>Emails you link to this record in the Sales Inbox appear in the timeline below. <a href="/inbox/">Open Sales Inbox</a></div>}
-          {composer === 'files' && (can('files:write') ? <FileDrop busy={a.busy} onFiles={(files) => a.run(async () => {
+          {composer === 'files' && (can('files:create') ? <FileDrop busy={a.busy} onFiles={(files) => a.run(async () => {
             for (const f of files) await uploadFile(f, links(kind, id));
             await refresh();
           })} /> : <div className="muted">Your role cannot upload files.</div>)}
         </div>
-      </div>
+      </div>}
       <ErrorBox error={err} />
 
       <div className="fhead"><div className="group-h">Focus <Icon name="chevronDown" size={18} /></div><div className="grow" />
         <label className="fhead" style={{ gap: 10, cursor: 'pointer' }}><button type="button" role="switch" aria-checked={expand} aria-label="Expand all items" className={`switch ${expand ? 'on' : ''}`} onClick={() => setExpand(!expand)} /> Expand all items</label></div>
       {openActs.length === 0 && pinned.length === 0 ? <div className="focus-empty"><b>No focus items yet</b><span className="muted">Scheduled activities, pinned notes, email drafts<br />and scheduled emails will appear here.</span>
-        {quickSchedule && can('activities:write') ? <QuickSchedule onMore={() => { pick('activity'); setOpenComposer(true); }} onCreate={(body) => a.run(async () => { await post('/activities', { ...body, contactId: contactId ?? (kind === 'contact' ? id : undefined), organizationId: organizationId ?? (kind === 'organization' ? id : undefined), dealId: dealId ?? (kind === 'deal' ? id : undefined), leadId: leadId ?? (kind === 'lead' ? id : undefined) }); await refresh(); })} />
-          : <div style={{ marginTop: 14 }}>{can('activities:write') && <a href="#" style={{ fontWeight: 600 }} onClick={(e) => { e.preventDefault(); pick('activity'); setOpenComposer(true); }}><Icon name="plus" size={15} style={{ verticalAlign: -2 }} /> Schedule an activity</a>}</div>}</div>
+        {quickSchedule && can('activities:create') ? <QuickSchedule onMore={() => { pick('activity'); setOpenComposer(true); }} onCreate={(body) => a.run(async () => { await post('/activities', { ...body, contactId: contactId ?? (kind === 'contact' ? id : undefined), organizationId: organizationId ?? (kind === 'organization' ? id : undefined), dealId: dealId ?? (kind === 'deal' ? id : undefined), leadId: leadId ?? (kind === 'lead' ? id : undefined) }); await refresh(); })} />
+          : <div style={{ marginTop: 14 }}>{can('activities:create') && <a href="#" style={{ fontWeight: 600 }} onClick={(e) => { e.preventDefault(); pick('activity'); setOpenComposer(true); }}><Icon name="plus" size={15} style={{ verticalAlign: -2 }} /> Schedule an activity</a>}</div>}</div>
         : <>{pinned.map((n) => <div key={n.id} className="tl"><span className="dot"><Icon name="note" size={18} /></span>{noteCard(n)}</div>)}{openActs.map((x) => <div key={x.id} className="tl"><span className="dot"><Icon name={TYPE_ICON[x.type] ?? 'clock'} size={18} /></span>{actCard(x)}</div>)}</>}
 
       <div className="group-h">History <Icon name="chevronDown" size={18} /></div>
       <div className="filters" role="tablist" aria-label="History filter">
-        {([['all', 'All'], ['activities', 'Activities'], ['notes', 'Notes'], ...(can('inbox:own') ? [['emails', 'Emails']] : []), ['files', 'Files'], ...(linked ? [['leads', 'Leads'], ['deals', 'Deals']] : []), ['changelog', 'Changelog']] as [Filter, string][]).map(([k, l]) =>
+        {([['all', 'All'], ...(can('activities:read') ? [['activities', 'Activities']] : []), ...(can('notes:read') ? [['notes', 'Notes']] : []), ...(can('inbox:own') ? [['emails', 'Emails']] : []), ...(can('files:read') ? [['files', 'Files']] : []), ...(linked && can('leads:read') ? [['leads', 'Leads']] : []), ...(linked && can('deals:read') ? [['deals', 'Deals']] : []), ['changelog', 'Changelog']] as [Filter, string][]).map(([k, l]) =>
           <button key={k} role="tab" className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{l}{k !== 'all' && k !== 'changelog' && count(k) > 0 ? ` (${count(k)})` : ''}</button>)}
       </div>
       {shown.length === 0 && <div className="muted" style={{ padding: 12 }}>Nothing here yet.</div>}
@@ -165,7 +169,7 @@ function NoteItem({ n, expand, who, onChanged }: { n: Note; expand: boolean; who
   const [comments, setComments] = useState<NoteComment[] | null>(null); const [showComments, setShowComments] = useState(false); const [reply, setReply] = useState('');
   const text = htmlToText(n.contentHtml) || n.contentText;
   // Same rule as the server: the author may edit, and so may anyone allowed to delete any note.
-  const canEdit = can('notes:write') && (n.authorId === me.user.id || can('notes:delete'));
+  const canEdit = can('notes:update') && (n.authorId === me.user.id || can('notes:delete'));
   const canDelete = can('notes:delete') || (n.authorId === me.user.id && can('notes:delete_own'));
   const loadComments = () => a.run(async () => { setComments((await get<Page<NoteComment>>(`/notes/${n.id}/comments`)).items); });
   const link = (label: string, onClick: () => void, color?: string) => <> · <a href="#" style={color ? { color } : undefined} onClick={(e) => { e.preventDefault(); onClick(); }}>{label}</a></>;
@@ -178,14 +182,14 @@ function NoteItem({ n, expand, who, onChanged }: { n: Note; expand: boolean; who
       </> : <div className={expand ? '' : 'clamp'} style={{ whiteSpace: 'pre-wrap' }}>{text}</div>}
       <div className="meta">{who(n.authorId)}{n.createdVia === 'api' ? ' (API)' : ''} · {dateTime(n.createdAt)}{n.updatedAt !== n.createdAt && <span title={dateTime(n.updatedAt)}> · edited</span>}
         {!editing && canEdit && link('Edit', () => { setDraft(text); setEditing(true); })}
-        {can('notes:write') && link(n.pinned ? 'Unpin' : 'Pin to Focus', () => void a.run(async () => { await patch(`/notes/${n.id}`, { pinned: !n.pinned }); await onChanged(); }))}
+        {can('notes:update') && link(n.pinned ? 'Unpin' : 'Pin to Focus', () => void a.run(async () => { await patch(`/notes/${n.id}`, { pinned: !n.pinned }); await onChanged(); }))}
         {link(showComments ? 'Hide comments' : comments ? `Comments (${comments.length})` : 'Comments', () => { if (!showComments && !comments) void loadComments(); setShowComments(!showComments); })}
         {canDelete && link('Delete', () => { if (confirm('Delete this note?')) void a.run(async () => { await del(`/notes/${n.id}`); await onChanged(); }); }, 'var(--bad)')}</div>
       <ErrorBox error={a.error} />
       {showComments && <div style={{ marginTop: 8, borderTop: '1px solid #f1e3a0', paddingTop: 8 }}>
         {!comments ? <div className="muted">Loading…</div> : comments.length === 0 && <div className="muted">No comments yet.</div>}
         {comments?.map((c) => <div key={c.id} style={{ marginBottom: 6 }}><div style={{ whiteSpace: 'pre-wrap' }}>{c.content}</div><div className="meta">{who(c.authorId)} · {dateTime(c.createdAt)}</div></div>)}
-        {can('notes:write') && <div className="row" style={{ alignItems: 'flex-start' }}><textarea value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Add a comment" aria-label="Add a comment" maxLength={5000} style={{ flex: 1, minHeight: 38, resize: 'vertical' }} />
+        {can('notes:create') && <div className="row" style={{ alignItems: 'flex-start' }}><textarea value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Add a comment" aria-label="Add a comment" maxLength={5000} style={{ flex: 1, minHeight: 38, resize: 'vertical' }} />
           <Button small variant="primary" busy={a.busy} disabled={!reply.trim()} onClick={() => a.run(async () => { const c = await post<NoteComment>(`/notes/${n.id}/comments`, { content: reply.trim() }); setComments((x) => [...(x ?? []), c]); setReply(''); })}>Comment</Button></div>}
       </div>}
     </div>

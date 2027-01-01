@@ -72,6 +72,35 @@ describe('platform admin: companies', () => {
     expect((await call(tenants, platformRep, 'POST', '/tenants', { companyName: 'X', adminName: 'Y', adminEmail: 'y@x.dev' })).status).toBe(403);
   });
 
+  it('manages the custom roles of a company, and only the platform admin can', async () => {
+    const make = async (n: string) => (await call(tenants, platformAdmin, 'POST', '/tenants', { companyName: n, adminName: 'A', adminEmail: `${n}@roles.dev` })).body;
+    const [one, two] = [await make('one'), await make('two')];
+    const roles = `/tenants/${one.id}/roles`;
+    const made = await call(tenants, platformAdmin, 'POST', roles, { name: 'Supervisor', permissions: ['deals:read'] });
+    expect(made.status).toBe(201);
+    const names = async (id: string) => (await call(tenants, platformAdmin, 'GET', `/tenants/${id}/roles`)).body.items.map((r: { name: string }) => r.name);
+    expect(await names(one.id)).toContain('Supervisor');
+    expect(await names(two.id)).not.toContain('Supervisor');
+    // The company's own admin sees it, and it works there.
+    const items = (await call(tenants, platformAdmin, 'GET', roles)).body.items as { id: string; name: string; isSystem: boolean }[];
+    const admin = asUser({ id: one.adminUserId, tenantId: one.id, email: 'one@roles.dev' }, items.find((r) => r.isSystem && r.name === 'admin')!.id);
+    expect((await call(users, admin, 'GET', `/roles/${made.body.id}`)).body.permissions).toEqual(['deals:read']);
+    expect((await call(deals, { ...admin, roleId: made.body.id }, 'GET', '/deals')).status).toBe(200);
+    expect((await call(deals, { ...admin, roleId: made.body.id }, 'POST', '/deals', {})).status).toBe(403);
+
+    expect((await call(tenants, platformAdmin, 'PATCH', `${roles}/${made.body.id}`, { permissions: ['deals:read', 'leads:read'] })).body.permissions).toEqual(['deals:read', 'leads:read']);
+    expect((await call(tenants, platformAdmin, 'PATCH', `/tenants/${two.id}/roles/${made.body.id}`, { name: 'X' })).status).toBe(404);
+    expect((await call(tenants, platformAdmin, 'POST', roles, { name: 'Bad', permissions: ['roles:create'] })).status).toBe(400);
+    const rep = items.find((r) => r.name === 'rep')!;
+    expect((await call(tenants, platformAdmin, 'PATCH', `${roles}/${rep.id}`, { permissions: [] })).status).toBe(403);
+    expect((await call(tenants, platformAdmin, 'GET', '/tenants/nothing/roles')).status).toBe(404);
+    // Neither a company admin nor the platform company's other people can reach any company this way.
+    for (const who of [admin, platformRep]) for (const [m, p, b] of [['GET', roles], ['POST', `/tenants/${two.id}/roles`, { name: 'Y', permissions: ['deals:read'] }], ['PATCH', `${roles}/${made.body.id}`, { name: 'Y' }], ['DELETE', `${roles}/${made.body.id}`]] as [string, string, object?][])
+      expect((await call(tenants, who, m, p, b)).status).toBe(403);
+    expect((await call(tenants, platformAdmin, 'DELETE', `${roles}/${made.body.id}`)).status).toBe(200);
+    expect(await names(one.id)).not.toContain('Supervisor');
+  });
+
   it('rejects bad input', async () => {
     expect((await call(tenants, platformAdmin, 'POST', '/tenants', { companyName: '  ', adminName: 'A', adminEmail: 'a@b.dev' })).status).toBe(400);
     expect((await call(tenants, platformAdmin, 'POST', '/tenants', { companyName: 'Acme', adminName: 'A', adminEmail: 'not-an-email' })).status).toBe(400);

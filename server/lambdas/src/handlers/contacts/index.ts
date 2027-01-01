@@ -8,6 +8,8 @@ import { eventItem, transact, bump, diffChanges, type TxItem } from '../../share
 import { newId, nowIso, normalize, searchPrefix } from '../../shared/db/util';
 import { pageLimit } from '../../shared/http/list';
 import { resolveFilter } from '../../shared/http/with-saved-filter';
+import type { Permission } from '../../shared/types/permissions';
+import { visible } from '../../shared/http/visible';
 import { assertCanDelete } from '../../shared/http/permissions';
 import { badRequest, conflict, forbidden, notFound } from '../../shared/http/errors';
 import { CreateContactInput, UpdateContactInput, type Contact } from '../../shared/types/contact';
@@ -57,7 +59,7 @@ async function listEntities<T extends { id: string }>(req: Req, cfg: {
 }
 
 router.get('/contacts', withAuth('contacts:read', NoBody, (req) => listEntities<Contact>(req, { entity: 'CONTACT', repo: contactRepo as never, filters: CONTACT_FILTERS })));
-router.post('/contacts', withAuth('contacts:write', CreateContactInput, (req, body) => createContact(body, req.ctx.userId), { status: 201 }));
+router.post('/contacts', withAuth('contacts:create', CreateContactInput, (req, body) => createContact(body, req.ctx.userId), { status: 201 }));
 
 async function runDuplicatePreview(entityType: DuplicateEntityType) {
   const rules = await duplicateRuleRepo.get(entityType) ?? defaultDuplicateRules(entityType);
@@ -84,7 +86,7 @@ router.post('/duplicate-rules/preview', withAuth(null, PutDuplicateRulesInput, a
 }));
 
 const MergeInput = z.object({ targetId: Id, sourceId: Id });
-router.post('/contacts/merge', withAuth('contacts:write', MergeInput, async (req, body) => {
+router.post('/contacts/merge', withAuth('contacts:update', MergeInput, async (req, body) => {
   if (body.targetId === body.sourceId) throw badRequest('Pick two different contacts');
   const [target, source] = await Promise.all([contactRepo.require(body.targetId, 'target contact'), contactRepo.require(body.sourceId, 'source contact')]);
   assertCanDelete(req, 'contacts', source.ownerId);
@@ -180,9 +182,9 @@ async function contactChildMove(childPk: string, sourceId: string, targetId: str
 router.get('/contacts/{id}', withAuth('contacts:read', NoBody, async (req) => {
   const contact = await contactRepo.require(idParam(req), 'contact');
   const organization = contact.organizationId ? await orgRepo.get(contact.organizationId) : null;
-  return { ...contact, organization };
+  return { ...contact, organization: visible(req, 'organizations', organization) };
 }));
-router.patch('/contacts/{id}', withAuth('contacts:write', UpdateContactInput, (req, body) => updateContact(idParam(req), body, req.ctx.userId)));
+router.patch('/contacts/{id}', withAuth('contacts:update', UpdateContactInput, (req, body) => updateContact(idParam(req), body, req.ctx.userId)));
 router.delete('/contacts/{id}', withAuth('contacts:read', NoBody, async (req) => {
   const contact = await contactRepo.require(idParam(req), 'contact');
   assertCanDelete(req, 'contacts', contact.ownerId);
@@ -191,7 +193,7 @@ router.delete('/contacts/{id}', withAuth('contacts:read', NoBody, async (req) =>
 }));
 
 const ConvertToLeadInput = z.object({ title: CreateLeadInput.shape.title.optional(), value: LeadValue.nullable().optional(), sourceChannelId: Id.nullable().optional() });
-router.post('/contacts/{id}/convert-to-lead', withAuth(['contacts:write', 'leads:write'], ConvertToLeadInput, async (req, body) => {
+router.post('/contacts/{id}/convert-to-lead', withAuth('leads:create', ConvertToLeadInput, async (req, body) => {
   const contact = await contactRepo.require(idParam(req), 'contact');
   if (body.sourceChannelId && !(await channelRepo.get(body.sourceChannelId))) throw badRequest('Unknown sourceChannelId');
   // One open lead per contact: converting the same contact again would create a duplicate.
@@ -205,7 +207,7 @@ router.post('/contacts/{id}/convert-to-lead', withAuth(['contacts:write', 'leads
 
                      
 router.get('/organizations', withAuth('organizations:read', NoBody, (req) => listEntities<Organization>(req, { entity: 'ORG', repo: orgRepo as never, filters: ORG_FILTERS })));
-router.post('/organizations', withAuth('organizations:write', CreateOrganizationInput, async (req, body) => {
+router.post('/organizations', withAuth('organizations:create', CreateOrganizationInput, async (req, body) => {
   const now = nowIso();
   const org: Organization = {
     id: newId(), name: body.name, ownerId: body.ownerId ?? req.ctx.userId, followerIds: body.followerIds ?? [], labelIds: body.labelIds ?? [],
@@ -228,9 +230,9 @@ router.get('/organizations/duplicates/preview', withAuth('organizations:read', N
 router.get('/organizations/{id}', withAuth('organizations:read', NoBody, async (req) => {
   const org = await orgRepo.require(idParam(req), 'organization');
   const ids = await listChildIds({ type: 'ORG', id: org.id }, 'CONTACT#', { limit: 100 });
-  return { ...org, contacts: await contactRepo.getMany(ids.items) };
+  return { ...org, contacts: (await contactRepo.getMany(ids.items)).map((c) => visible(req, 'contacts', c)) };
 }));
-router.patch('/organizations/{id}', withAuth('organizations:write', UpdateOrganizationInput, async (req, body) => {
+router.patch('/organizations/{id}', withAuth('organizations:update', UpdateOrganizationInput, async (req, body) => {
   const existing = await orgRepo.require(idParam(req), 'organization');
   const { item, next } = orgRepo.buildUpdate(existing, body);
   const changes = diffChanges(existing, next, ['name', 'ownerId', 'labelIds', 'address', 'website', 'linkedinUrl', 'industryId', 'annualRevenue', 'numberOfEmployees']);
@@ -247,7 +249,7 @@ router.delete('/organizations/{id}', withAuth('organizations:read', NoBody, asyn
 
                                                                                           
 router.post('/imports', withAuth(null, CreateImportInput, async (req, body) => {
-  if (!req.can(body.kind === 'lead' ? 'leads:write' : 'contacts:write')) throw forbidden();
+  if (!req.can(body.kind === 'lead' ? 'leads:create' : 'contacts:create')) throw forbidden();
   if (body.defaultOwnerId) {
     const owner = await userRepo.get(body.defaultOwnerId);
     if (!owner || owner.tenantId !== req.ctx.tenantId || !owner.isActive) throw badRequest('Unknown or inactive defaultOwnerId');
@@ -269,13 +271,13 @@ router.get('/imports/{id}', withAuth(null, NoBody, async (req) => {
 }));
 
                                                       
-router.get('/search', withAuth('contacts:read', NoBody, async (req) => {
+router.get('/search', withAuth(['contacts:read', 'organizations:read', 'leads:read', 'deals:read'], NoBody, async (req) => {
   const q = (req.query.q ?? '').trim();
   if (q.length < 2) return { contacts: [], organizations: [], leads: [], deals: [] };
   const n = searchPrefix(q);
-  const go = <T>(entity: string, repo: { query: (o: never) => Promise<{ items: T[] }> }) => repo.query({ index: 'GSI5', pk: searchPk(entity, n), skBegins: n, limit: 8 } as never).then((r) => r.items);
-  const [contacts, organizations, leads, deals] = await Promise.all([go('CONTACT', contactRepo as never), go('ORG', orgRepo as never), go('LEAD', leadRepo as never), go('DEAL', dealRepo as never)]);
-  if (q.includes('@') && q.length <= 320) {
+  const go = <T>(area: Permission, entity: string, repo: { query: (o: never) => Promise<{ items: T[] }> }): Promise<T[]> => !req.can(area) ? Promise.resolve([]) : repo.query({ index: 'GSI5', pk: searchPk(entity, n), skBegins: n, limit: 8 } as never).then((r) => r.items);
+  const [contacts, organizations, leads, deals] = await Promise.all([go('contacts:read', 'CONTACT', contactRepo as never), go('organizations:read', 'ORG', orgRepo as never), go('leads:read', 'LEAD', leadRepo as never), go('deals:read', 'DEAL', dealRepo as never)]);
+  if (req.can('contacts:read') && q.includes('@') && q.length <= 320) {
     const hit = await doc.send(new GetCommand({ TableName: tables.contacts, Key: { PK: `UNIQ#EMAIL#${q.toLowerCase()}`, SK: 'META' } }));
     const p = hit.Item ? await contactRepo.get(String(hit.Item.linkedContactId)) : null;
     if (p && !(contacts as Contact[]).some((x) => x.id === p.id)) (contacts as Contact[]).unshift(p);

@@ -32,15 +32,15 @@ function crud<E extends { id: string }, C extends z.ZodObject<z.ZodRawShape>>(
   build: (req: Req, body: z.infer<C>) => E | Promise<E>, sort: (a: E, b: E) => number, index?: 'GSI2',
   checkUpdate?: (id: string, patch: Record<string, unknown>) => Promise<void>,
 ) {
-  router.get(`/${path}`, withAuth('settings:read', NoBody, async () => ({ items: (await repo.all(pk, index ? { index } : undefined)).sort(sort) })));
-  router.post(`/${path}`, withAuth('settings:manage', createSchema, async (req, body) => repo.create(await build(req, body as z.infer<C>)), { status: 201 }));
-  router.patch(`/${path}/{id}`, withAuth('settings:manage', createSchema.partial(), async (req, body) => {
+  router.get(`/${path}`, withAuth(null, NoBody, async () => ({ items: (await repo.all(pk, index ? { index } : undefined)).sort(sort) })));
+  router.post(`/${path}`, withAuth('settings:create', createSchema, async (req, body) => repo.create(await build(req, body as z.infer<C>)), { status: 201 }));
+  router.patch(`/${path}/{id}`, withAuth('settings:update', createSchema.partial(), async (req, body) => {
     const id = idParam(req);
     await repo.require(id);
     await checkUpdate?.(id, body as Record<string, unknown>);
     return repo.update(id, body as Record<string, unknown>);
   }));
-  router.delete(`/${path}/{id}`, withAuth('settings:manage', NoBody, async (req) => {
+  router.delete(`/${path}/{id}`, withAuth('settings:delete', NoBody, async (req) => {
     await transact([repo.buildSoftDelete(await repo.require(idParam(req)))]);
     return { ok: true };
   }));
@@ -80,7 +80,7 @@ router.get('/duplicate-rules', withAuth('settings:read', NoBody, async (req) => 
   const entityType = duplicateEntity(req.query.entityType);
   return await duplicateRuleRepo.get(entityType) ?? defaultDuplicateRules(entityType);
 }));
-router.put('/duplicate-rules', withAuth('settings:manage', PutDuplicateRulesInput, async (req, body) => {
+router.put('/duplicate-rules', withAuth('settings:update', PutDuplicateRulesInput, async (req, body) => {
   const entityType = duplicateEntity(req.query.entityType);
   validateDuplicateRules(entityType, body.rules);
   const existing = await duplicateRuleRepo.get(entityType);

@@ -236,7 +236,7 @@ describe('calendar and scheduling-link routes', () => {
     const account = (owner: TestUser, isShared: boolean) => runWithTenant(owner.user.tenantId, () => calendarAccountRepo.create({
       id: newId(), ownerId: owner.user.id, provider: 'google', address: `${newId()}@example.com`, isShared,
       credentialsEnc: 'encrypted:secret-token', status: 'connected', statusMessage: null, calendarId: 'primary',
-      syncToken: null, lastSyncAt: null, createdAt: nowIso(), updatedAt: nowIso(), createdBy: owner.user.id, deletedAt: null,
+      syncToken: null, lastSyncAt: null, ownerTimezone: null, createdAt: nowIso(), updatedAt: nowIso(), createdBy: owner.user.id, deletedAt: null,
     }));
     await account(rep, false);
     const shared = await account(rep, true);
@@ -275,7 +275,7 @@ describe('calendar and scheduling-link routes', () => {
 const connectGoogleAccount = (owner: TestUser) => runWithTenant(owner.user.tenantId, () => calendarAccountRepo.create({
   id: newId(), ownerId: owner.user.id, provider: 'google', address: `${newId()}@example.com`, isShared: false,
   credentialsEnc: `encrypted:${JSON.stringify({ provider: 'google', refreshToken: `google-refresh-${newId()}` })}`, status: 'connected', statusMessage: null, calendarId: 'primary',
-  syncToken: null, lastSyncAt: null, createdAt: nowIso(), updatedAt: nowIso(), createdBy: owner.user.id, deletedAt: null,
+  syncToken: null, lastSyncAt: null, ownerTimezone: null, createdAt: nowIso(), updatedAt: nowIso(), createdBy: owner.user.id, deletedAt: null,
 }));
 
 describe('scheduling-link slots', () => {
@@ -417,7 +417,7 @@ describe('scheduling-link slots', () => {
 describe('calendar account switch and sync retry', () => {
   it('rejects client-supplied calendarSyncPending and calendarSyncError on create, since they are server-owned', async () => {
     const created = await call(activities, admin, 'POST', '/activities', {
-      type: 'task', subject: 'Client cannot set pending', dueDate: '2033-01-01',
+      calendarAccountId: null, type: 'task', subject: 'Client cannot set pending', dueDate: '2033-01-01',
       calendarSyncPending: true, calendarSyncError: 'fabricated',
     } as never);
 
@@ -500,7 +500,7 @@ describe('calendar account switch and sync retry', () => {
       return jsonResponse({ items: [], nextSyncToken: 'sync-noop' });
     }));
     const activity = (await call(activities, admin, 'POST', '/activities', {
-      type: 'call', subject: 'Index write fails after create', dueDate: '2033-01-04',
+      calendarAccountId: null, type: 'call', subject: 'Index write fails after create', dueDate: '2033-01-04',
     })).body;
 
     const { activityRepo } = await import('../src/shared/db/repos');
@@ -531,7 +531,7 @@ describe('calendar account switch and sync retry', () => {
       return jsonResponse({ items: [], nextSyncToken: 'sync-noop' });
     }));
     const activity = (await call(activities, admin, 'POST', '/activities', {
-      type: 'call', subject: 'Persist fails once, then retry', dueDate: '2033-01-05',
+      calendarAccountId: null, type: 'call', subject: 'Persist fails once, then retry', dueDate: '2033-01-05',
     })).body;
 
     const { activityRepo } = await import('../src/shared/db/repos');
@@ -572,7 +572,7 @@ describe('calendar account switch and sync retry', () => {
       return jsonResponse({ items: [], nextSyncToken: 'sync-noop' });
     }));
     const activity = (await call(activities, admin, 'POST', '/activities', {
-      type: 'call', subject: 'Never persisted, recovered by idempotent id', dueDate: '2033-01-06',
+      calendarAccountId: null, type: 'call', subject: 'Never persisted, recovered by idempotent id', dueDate: '2033-01-06',
     })).body;
 
     const { activityRepo } = await import('../src/shared/db/repos');
@@ -634,7 +634,7 @@ describe('calendar account switch and sync retry', () => {
       return jsonResponse({ items: [], nextSyncToken: 'sync-noop' });
     }));
     const activity = (await call(activities, admin, 'POST', '/activities', {
-      type: 'call', subject: 'Lookup index write fails', dueDate: '2033-01-08',
+      calendarAccountId: null, type: 'call', subject: 'Lookup index write fails', dueDate: '2033-01-08',
     })).body;
 
     const { activityRepo } = await import('../src/shared/db/repos');
@@ -788,8 +788,77 @@ describe('contact-derived meeting attendees', () => {
   });
 });
 
-describe('provider-deleted events hide from the calendar view but keep the Activity', () => {
-  it('excludes a provider-removed event from /calendar/events while the Activity remains fetchable and listed', async () => {
+describe('automatic calendar sync', () => {
+  const calls: { method: string; url: string; body: Record<string, unknown> }[] = [];
+  let deleteStatus = 204;
+  let listed: unknown[] = [];
+  const stubGoogle = () => {
+    calls.length = 0; deleteStatus = 204; listed = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('oauth2.googleapis.com/token')) return jsonResponse({ access_token: 'google-token', expires_in: 3600 });
+      const method = init?.method ?? 'GET';
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+      calls.push({ method, url, body });
+      if (method === 'DELETE') return new Response(null, { status: deleteStatus });
+      if (method === 'POST') return jsonResponse({ id: body.id, hangoutLink: null });
+      return jsonResponse({ items: listed, nextSyncToken: 'sync-auto' });
+    }));
+  };
+  const runSync = async (user: TestUser) => {
+    const { handler: backgroundSync } = await import('../src/handlers/background/calendar-sync');
+    await runWithTenant(user.user.tenantId, () => backgroundSync());
+  };
+  const create = async (user: TestUser, body: Record<string, unknown>) => (await call(activities, user, 'POST', '/activities', { subject: 'Auto', dueDate: '2034-04-04', ...body })).body;
+
+  it('sends a new activity to the owner\'s own calendar, unless Salesync only was chosen', async () => {
+    const owner = await makeUser('admin');
+    await connectGoogleAccount(owner);
+    stubGoogle();
+    expect((await create(owner, { type: 'meeting' })).externalEventId).toBeTruthy();
+    expect((await create(owner, { type: 'meeting', calendarAccountId: null })).externalEventId).toBeNull();
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+  });
+
+  it('adds a task without guests, a video meeting or the private note', async () => {
+    const owner = await makeUser('admin');
+    await connectGoogleAccount(owner);
+    stubGoogle();
+    expect((await create(owner, { type: 'task', attendeeEmails: ['guest@example.com'], note: 'private' })).externalEventId).toBeTruthy();
+    const sent = calls.find((c) => c.method === 'POST')!.body;
+    expect(sent.attendees).toEqual([]);
+    expect(sent.conferenceData).toBeUndefined();
+    expect(sent.description).toBeUndefined();
+  });
+
+  it('retries a calendar delete that failed, until it succeeds', async () => {
+    const owner = await makeUser('admin');
+    await connectGoogleAccount(owner);
+    stubGoogle();
+    const activity = await create(owner, { type: 'meeting' });
+    deleteStatus = 500;
+    expect((await call(activities, owner, 'DELETE', `/activities/${activity.id}`)).status).toBe(200);
+    deleteStatus = 204;
+    await runSync(owner);
+    await runSync(owner);
+    expect(calls.filter((c) => c.method === 'DELETE' && c.url.includes(activity.externalEventId))).toHaveLength(2);
+  });
+
+  it('keeps an untimed activity untimed when the calendar reports its placeholder time', async () => {
+    const owner = await makeUser('admin');
+    await connectGoogleAccount(owner);
+    stubGoogle();
+    const activity = await create(owner, { type: 'task' });
+    listed = [{ id: activity.externalEventId, summary: 'Auto', start: { dateTime: '2034-04-04T09:00:00Z' }, end: { dateTime: '2034-04-04T09:30:00Z' } }];
+    await runSync(owner);
+    const after = (await call(activities, owner, 'GET', `/activities/${activity.id}`)).body;
+    expect(after.dueTime).toBeNull();
+    expect(after.durationMinutes).toBeNull();
+  });
+});
+
+describe('deleting the event in the calendar deletes the activity', () => {
+  it('removes the Activity everywhere once the provider reports the event gone', async () => {
     const account = await connectGoogleAccount(admin);
     vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
       const url = String(input);
@@ -814,11 +883,10 @@ describe('provider-deleted events hide from the calendar view but keep the Activ
     await runWithTenant(admin.user.tenantId, () => backgroundSync());
 
     const fromActivityApi = await call(activities, admin, 'GET', `/activities/${activity.id}`);
-    expect(fromActivityApi.status).toBe(200);
-    expect(fromActivityApi.body.calendarEventRemoved).toBe(true);
+    expect(fromActivityApi.status).toBe(404);
 
     const fromList = await call(activities, admin, 'GET', '/activities', undefined, { done: 'all', mine: 'true' });
-    expect(fromList.body.items.map((a: { id: string }) => a.id)).toContain(activity.id);
+    expect(fromList.body.items.map((a: { id: string }) => a.id)).not.toContain(activity.id);
 
     const fromCalendar = await call(calendar, admin, 'GET', '/calendar/events', undefined, { from: '2033-03-01', to: '2033-03-01' });
     expect(fromCalendar.status).toBe(200);

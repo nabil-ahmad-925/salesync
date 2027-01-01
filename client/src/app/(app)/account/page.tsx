@@ -33,12 +33,13 @@ function Section({ title, intro, children }: { title: string; intro?: string; ch
 function Profile() {
   const { me, refreshMe } = useMe();
   const [name, setName] = useState(me.user.name);
-  const [timezone, setTimezone] = useState(me.user.timezone ?? '');
+  const [picked, setTimezone] = useState<string | null>(null);
+  const timezone = picked ?? me.user.timezone ?? ''; // follows the saved one until another is picked
   const [saved, setSaved] = useState(false);
   const a = useAction();
   const zones = useMemo(() => { try { return Intl.supportedValuesOf('timeZone'); } catch { return []; } }, []);
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const changed = name.trim() !== me.user.name || (timezone || null) !== (me.user.timezone ?? null);
+  const changed = name.trim() !== me.user.name || timezone !== (me.user.timezone ?? '');
   const role = me.role?.name ? me.role.name.charAt(0).toUpperCase() + me.role.name.slice(1) : '–';
   return (
     <Section title="Profile">
@@ -58,7 +59,7 @@ function Profile() {
       <div className="actions">
         {saved && <span className="muted" role="status"><Icon name="check" size={14} /> Saved</span>}
         <Button variant="primary" busy={a.busy} disabled={!changed || !name.trim()} onClick={() => void a.run(async () => {
-          await patch('/me', { name: name.trim(), timezone: timezone || null }); await refreshMe(); setSaved(true);
+          await patch('/me', { name: name.trim(), timezone: timezone || browserZone }); await refreshMe(); setTimezone(null); setSaved(true);
         })}>Save</Button>
       </div>
     </Section>

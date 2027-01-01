@@ -64,7 +64,7 @@ export function Forecast({ pipelineId, query, showLost, offset, months, tick, re
   const onDragEnd = async (e: DragEndEvent) => {
     setActive(null);
     const deal = deals?.find((d) => d.id === String(e.active.id)); const month = e.over ? String(e.over.id) : null;
-    if (!deal || !month || !deals || !can('deals:write') || deal.expectedCloseDate?.startsWith(month)) return;
+    if (!deal || !month || !deals || !can('deals:update') || deal.expectedCloseDate?.startsWith(month)) return;
     // The same day of the month where it exists, else the month's last day.
     const [y, m] = month.split('-').map(Number) as [number, number];
     const day = Math.min(Number(deal.expectedCloseDate?.slice(8, 10) ?? 1), new Date(y, m, 0).getDate());

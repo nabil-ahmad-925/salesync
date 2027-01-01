@@ -82,7 +82,7 @@ export function Tasks({ projects, phases, onChanged, onOpenProject }: { projects
   };
   return (<>
     <div className="bar">
-      {can('projects:write') && <Button variant="primary" onClick={() => setModal({})}><Icon name="plus" size={16} /> Task</Button>}
+      {can('projects:create') && <Button variant="primary" onClick={() => setModal({})}><Icon name="plus" size={16} /> Task</Button>}
       <div className="grow" />
       <span className="count"><button className="tbtn" style={{ padding: 2 }} onClick={() => void load()} aria-label="Refresh" title="Refresh"><Icon name="refresh" size={17} /></button><b>{items.length}{next ? '+' : ''} task{items.length === 1 ? '' : 's'}</b></span>
       <Pick label="To-do" value={status} options={[...STATUS]} onPick={setStatus} />
@@ -104,7 +104,7 @@ export function Tasks({ projects, phases, onChanged, onOpenProject }: { projects
     <ErrorBox error={error} />
     {!!prefError && <div className="err">Your column choice could not be saved.</div>}
     {picked.length > 0 && <div className="bar bulk"><b>{picked.length} selected</b><div className="grow" />
-      {can('projects:write') && <button className="btn sm" onClick={() => void each(picked, (t) => post(`/project-tasks/${t.id}/done`, { version: t.version }))}>Mark as done</button>}
+      {can('projects:update') && <button className="btn sm" onClick={() => void each(picked, (t) => post(`/project-tasks/${t.id}/done`, { version: t.version }))}>Mark as done</button>}
       {can('projects:delete') && <button className="btn sm" onClick={() => { if (confirm(`Delete ${picked.length} task(s)?`)) void each(picked, (t) => del(`/project-tasks/${t.id}`)); }}>Delete</button>}
       <button className="btn sm" onClick={() => setPicked([])}>Clear</button></div>}
     <div className="tablewrap"><table className="table acts">
@@ -113,7 +113,7 @@ export function Tasks({ projects, phases, onChanged, onOpenProject }: { projects
         <th className="rowmenu"><button className="tbtn" style={{ padding: 2 }} aria-label="Customize columns" title="Customize columns" onClick={() => setChoose(true)}><Icon name="gear" size={17} /></button></th></tr></thead>
       <tbody>{items.map((t) => <tr key={t.id} className={`${picked.includes(t.id) ? 'sel' : ''} ${t.done ? 'is-done' : ''}`}>
         <td className="chk"><input type="checkbox" aria-label={`Select ${t.subject}`} checked={picked.includes(t.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, t.id] : picked.filter((x) => x !== t.id))} /></td>
-        <td className="c-done"><input type="checkbox" className="round" aria-label={`Done: ${t.subject}`} checked={t.done} disabled={!can('projects:write')} onChange={() => void toggle(t)} /></td>
+        <td className="c-done"><input type="checkbox" className="round" aria-label={`Done: ${t.subject}`} checked={t.done} disabled={!can('projects:update')} onChange={() => void toggle(t)} /></td>
         {cols.map((c) => <td key={c.key}><div className="cell-in">{cell(t, c.key)}</div></td>)}
         <td className="rowmenu"><Drop align="right" width={150} trigger={(o) => <button className="tbtn" style={{ padding: 2 }} aria-label={`${t.subject} options`} onClick={o}><Icon name="more" size={15} /></button>}>
           {(close) => <><button onClick={() => { close(); setModal({ task: t }); }}><Icon name="pencil" size={15} /> Open</button>

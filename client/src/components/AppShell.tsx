@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname } from 'next/navigation';
 import { DEV_BYPASS, configureAuth, getAccessToken, login, logout } from '@/lib/auth';
-import { ApiError, get } from '@/lib/api/client';
+import { ApiError, get, patch } from '@/lib/api/client';
 import type { User } from '@shared/types/user';
 import type { Permission } from '@shared/types/permissions';
 import { Loading, initials } from './ui';
@@ -30,9 +30,9 @@ const NAV: { href: string; label: string; icon: IconName }[] = [
 ];
 const MORE: typeof NAV = [{ href: '/projects/', label: 'Projects', icon: 'projects' }, { href: '/canvas/', label: 'Canvas', icon: 'canvas' }, { href: '/settings/', label: 'Settings', icon: 'settings' }];
 const COMPANIES: (typeof NAV)[number] = { href: '/companies/', label: 'Companies', icon: 'org' };
-const ADD: { label: string; href: string; icon: IconName }[] = [
-  { label: 'Deal', href: '/deals/?new=1', icon: 'deals' }, { label: 'Lead', href: '/leads/?new=1', icon: 'leads' }, { label: 'Contact', href: '/contacts/?new=contact', icon: 'contact' },
-  { label: 'Organization', href: '/contacts/?new=org', icon: 'org' }, { label: 'Activity', href: '/calendar/?new=1', icon: 'activities' },
+const ADD: { label: string; href: string; icon: IconName; needs: Permission }[] = [
+  { label: 'Deal', href: '/deals/?new=1', icon: 'deals', needs: 'deals:create' }, { label: 'Lead', href: '/leads/?new=1', icon: 'leads', needs: 'leads:create' }, { label: 'Contact', href: '/contacts/?new=contact', icon: 'contact', needs: 'contacts:create' },
+  { label: 'Organization', href: '/contacts/?new=org', icon: 'org', needs: 'organizations:create' }, { label: 'Activity', href: '/calendar/?new=1', icon: 'activities', needs: 'activities:create' },
 ];
 
 interface Hit { id: string; name?: string; title?: string }
@@ -80,12 +80,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           get<SampleInfo>('/sample-data').catch(() => null),
         ]);
         setPlatform(access.isPlatformAdmin); setSample(samples); setMe(m);
+        // Calendar events are placed in the person's time zone. Without one they would land at UTC hours.
+        if (!m.user.timezone) void patch<User>('/me', { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }).then((user) => setMe((x) => x && { ...x, user: { ...x.user, timezone: user.timezone } })).catch(() => undefined);
       }
       catch (e) { setError(e); }
     })();
   }, []);
   // A typed or bookmarked address this person can't use (the platform admin on a CRM page, anyone else on Companies): one hop home.
-  const away = !!me && platform !== null && !allowedFor(path, platform);
+  const away = !!me && platform !== null && !DEV_BYPASS && !allowedFor(path, platform, me.permissions);
   useEffect(() => { if (away && me && platform !== null) window.location.replace(homeFor(me, platform)); }, [away]);
   // The sign-in worked but Salesync refused the account: it was deactivated, or has no Salesync record.
   if (error instanceof ApiError && error.status === 403) return <NoAccess />;
@@ -95,9 +97,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const can = (p: Permission) => DEV_BYPASS || me.permissions.includes(p);
   const active = (href: string) => path.startsWith(href.slice(0, -1));
   // Company admins manage their team in Settings → Team. The platform admin has no team and no CRM.
-  const showTeam = can('users:manage') && !platform;
-  const nav = platform ? [COMPANIES] : NAV;
-  const more = platform ? [] : MORE;
+  const showTeam = can('users:read') && !platform;
+  const allowed = (href: string) => DEV_BYPASS || allowedFor(href, false, me.permissions);
+  const nav = platform ? [COMPANIES] : NAV.filter((n) => allowed(n.href));
+  const more = platform ? [] : MORE.filter((n) => allowed(n.href));
+  const add = ADD.filter((a) => can(a.needs));
+  const canSearch = (['contacts', 'organizations', 'leads', 'deals'] as const).some((area) => can(`${area}:read`));
   const refreshMe = async () => setMe(await get<Me>('/me'));
   const current = [...nav, ...more].find((n) => active(n.href));
   const trail = crumbs.length ? crumbs : current ? [current.label] : [];
@@ -117,10 +122,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               {hasSub && <button className="collapse-btn" aria-label={subOpen ? 'Hide side panel' : 'Show side panel'} title={subOpen ? 'Hide side panel' : 'Show side panel'} onClick={() => { localStorage.setItem('subnav', subOpen ? 'closed' : 'open'); setSubOpen(!subOpen); }}><Icon name="collapse" size={22} style={subOpen ? undefined : { transform: 'scaleX(-1)' }} /></button>}
               <div className="crumb">{trail.map((c, i) => <span key={c + i} style={{ display: 'contents' }}>{i > 0 && <span className="sep">/</span>}<span className={i < trail.length - 1 ? 'dim' : ''}>{c}</span></span>)}</div>
               {platform ? <div className="grow" style={{ flex: 1 }} /> : <>
-                <GlobalSearch />
-                <Pop trigger={(t) => <button className="round" aria-label="Add new" onClick={t}><Icon name="plus" size={20} /></button>}>
-                  {ADD.map((a) => <a key={a.label} href={a.href}><Icon name={a.icon} size={16} />{a.label}</a>)}
-                </Pop></>}
+                {canSearch ? <GlobalSearch /> : <div style={{ flex: 1 }} />}
+                {add.length > 0 && <Pop trigger={(t) => <button className="round" aria-label="Add new" onClick={t}><Icon name="plus" size={20} /></button>}>
+                  {add.map((a) => <a key={a.label} href={a.href}><Icon name={a.icon} size={16} />{a.label}</a>)}
+                </Pop>}</>}
               <Pop trigger={(t) => <button className="me" aria-label="Account" onClick={t}>{initials(me.user.name)}</button>}>
                 <div style={{ padding: '8px 10px' }}><strong>{me.user.name}</strong><div className="muted" style={{ fontSize: 12 }}>{me.user.email}</div></div>
                 <a href="/account/"><Icon name="contact" size={16} />My account</a>
@@ -165,6 +170,8 @@ export function SubItem({ icon, on, onClick, children, href }: { icon?: IconName
 
                                                                                    
 export function ContactsNav({ on }: { on: 'contacts' | 'organizations' }) {
-  return <><SubItem icon="contact" on={on === 'contacts'} href="/contacts/">People</SubItem><SubItem icon="org" on={on === 'organizations'} href="/contacts/?tab=organizations">Organizations</SubItem>
+  const { can } = useMe();
+  return <>{can('contacts:read') && <SubItem icon="contact" on={on === 'contacts'} href="/contacts/">People</SubItem>}
+    {can('organizations:read') && <SubItem icon="org" on={on === 'organizations'} href="/contacts/?tab=organizations">Organizations</SubItem>}
     <SubItem icon="timeline" href="/contacts/?tab=timeline">Contacts timeline</SubItem><SubItem icon="merge" href="/contacts/?tab=merge">Merge duplicates</SubItem></>;
 }

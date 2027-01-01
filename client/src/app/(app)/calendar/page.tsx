@@ -79,7 +79,7 @@ export default function ActivitiesPage() {
   const filterLabel = sel?.kind === 'saved' ? sel.name : sel?.kind === 'preset' ? 'Suggested filter' : sel?.kind === 'adhoc' ? `Filter (${sel.f.conditions.length})` : ownerName(owner);
   const open = (a: Activity) => setModal({ activity: a });
   const added = () => { setModal(null); setTick((n) => n + 1); };
-  const canAdd = can('activities:write');
+  const canAdd = can('activities:create');
 
   return (
     <>
@@ -235,7 +235,7 @@ function ListView({ owner, type, period, custom, showDone, sel, tick, onOpen, on
   useEffect(() => { onCount({ n: rows.length, more: !!cursor }); }, [rows.length, cursor, onCount]);
   const today = iso(new Date());
   const tone = (a: Activity) => (a.done ? undefined : a.dueDate < today ? 'var(--bad)' : a.dueDate === today ? 'var(--ok)' : undefined);
-  const mod = (a: Activity) => can('activities:write') && canModify(a, me.user.id, can);
+  const mod = (a: Activity) => can('activities:update') && canModify(a, me.user.id, can);
   const userName = (id: string) => users.find((u) => u.id === id)?.name ?? (id === me.user.id ? me.user.name : 'Deactivated user');
   const refresh = () => void load();
   const toggle = async (a: Activity) => { try { await post(`/activities/${a.id}/done`, { done: !a.done }); refresh(); } catch (e) { setError(e); } };
@@ -283,7 +283,7 @@ function ListView({ owner, type, period, custom, showDone, sel, tick, onOpen, on
       {bulkMsg && <div className="muted" role="status" style={{ margin: '0 0 8px' }}>{bulkMsg} <button className="linkish" onClick={() => setBulkMsg(undefined)}>Dismiss</button></div>}
       {picked.size > 0 && <div className="bar bulk" role="toolbar" aria-label="Selected activities">
         <b>{picked.size} selected</b>
-        {can('activities:write') && <>
+        {can('activities:update') && <>
           <Button small busy={bulkBusy} disabled={!modifiable.some((a) => !a.done)} onClick={() => void bulk('marked as done', modifiable.filter((a) => !a.done), (a) => post(`/activities/${a.id}/done`, { done: true }))}><Icon name="check" size={14} /> Mark as done</Button>
           <Button small busy={bulkBusy} disabled={!modifiable.some((a) => a.done)} onClick={() => void bulk('marked as not done', modifiable.filter((a) => a.done), (a) => post(`/activities/${a.id}/done`, { done: false }))}>Mark as not done</Button>
           <select aria-label="Assign selected to" value="" disabled={bulkBusy || !modifiable.length} onChange={(e) => { const id = e.target.value; if (id) void bulk('reassigned', modifiable.filter((a) => a.ownerId !== id), (a) => patch(`/activities/${a.id}`, { ownerId: id })); }}>
@@ -304,7 +304,7 @@ function ListView({ owner, type, period, custom, showDone, sel, tick, onOpen, on
             <td className="rowmenu" /></tr>)}</tbody>
         </table>
       </div>
-      {!loading && rows.length === 0 && <Empty>No activities here.{can('activities:write') ? ' Add one with “+ Activity”.' : ''}</Empty>}
+      {!loading && rows.length === 0 && <Empty>No activities here.{can('activities:create') ? ' Add one with “+ Activity”.' : ''}</Empty>}
       {cursor && <div style={{ textAlign: 'center', margin: 12 }}><Button busy={loading} onClick={() => void load(cursor)}>Load more</Button></div>}
     </>
   );

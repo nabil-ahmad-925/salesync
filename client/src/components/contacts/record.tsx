@@ -31,7 +31,7 @@ export function DealsSection({ deals, error, linkType, onLinkType, preset, onCha
   const { can } = useMe(); const { pipelines } = useRef_(); const [all, setAll] = useState(false); const [adding, setAdding] = useState(false);
   const list = deals ?? []; const open = list.filter((d) => d.status === 'open'); const shown = all ? list : open;
   return <>
-    <Section title="Deals" count={list.length} tools={can('deals:write') && <button className="btn ghost sm" aria-label="Add deal" onClick={() => setAdding(true)}><Icon name="plus" size={16} /></button>}>
+    <Section title="Deals" count={list.length} tools={can('deals:create') && <button className="btn ghost sm" aria-label="Add deal" onClick={() => setAdding(true)}><Icon name="plus" size={16} /></button>}>
       <ErrorBox error={error} />
       {all && onLinkType && <div className="filters" role="tablist" aria-label="Linked deal type">
         {([['all', 'All'], ['direct', 'Linked directly'], ['participant', 'Linked through participants']] as const).map(([v, l]) =>
@@ -72,7 +72,7 @@ export function ProjectsSection({ deals }: { deals: LinkedDeal[] }) {
   return <Section title="Projects" count={linked.length}>
     <ErrorBox error={projects.error} />
     {linked.map((p) => <div key={p.id} className="rowline"><span className="ico"><Icon name="projects" size={18} /></span><a href="/projects/">{p.title}</a>{p.completedOn && <span className="go muted">Done</span>}</div>)}
-    {can('projects:write') && (deals.length ? <button className="linkish addline" onClick={() => setLinking(true)}><Icon name="link" size={15} /> Link project</button>
+    {(can('projects:create') || can('projects:update')) && (deals.length ? <button className="linkish addline" onClick={() => setLinking(true)}><Icon name="link" size={15} /> Link project</button>
       : <div className="muted">Add a deal first: projects are linked through deals.</div>)}
     {linking && <Modal title="Link project" onClose={() => setLinking(false)}>
       <ErrorBox error={a.error} />

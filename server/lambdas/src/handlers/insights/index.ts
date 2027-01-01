@@ -104,7 +104,7 @@ const FUTURE_SKEW_MS = 5 * 60_000;   // clocks differ a little; outreach cannot 
                                                                                                         
                                                               
    
-router.post('/outreach-events', withAuth('contacts:write', OutreachInput, async (req, body) => {
+router.post('/outreach-events', withAuth('contacts:update', OutreachInput, async (req, body) => {
   const contact = await contactRepo.require(body.contactId, 'contact');
   if (body.at && Date.parse(body.at) > Date.now() + FUTURE_SKEW_MS) throw badRequest('at cannot be in the future');
   const at = body.at ?? nowIso();

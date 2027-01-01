@@ -23,6 +23,8 @@ export interface MailProvider {
 
 export interface CalendarEventInput {
   subject: string; startIso: string; endIso: string; timezone: string; attendees: string[]; location?: string | null; description?: string | null;
+  /** False for an event that needs no video meeting, such as a task. */
+  conference?: boolean;
 }
 export interface RemoteEvent { externalId: string; subject: string; startIso: string; endIso: string; location: string | null; videoLink: string | null }
 export interface CalendarChanges { events: RemoteEvent[]; deletedIds: string[]; nextSyncToken: string | null }

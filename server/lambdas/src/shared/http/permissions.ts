@@ -1,6 +1,6 @@
 import { doc, tables } from '../db/client';
 import { GetCommand } from '@aws-sdk/lib-dynamodb';
-import type { Permission } from '../types/permissions';
+import { expandPermissions, isAdminOnly, type Permission } from '../types/permissions';
 import { Role } from '../types/role';
 import { HttpError, forbidden } from './errors';
 import type { Req } from './router';
@@ -16,7 +16,9 @@ export async function getRolePermissions(roleId: string): Promise<ReadonlySet<Pe
   if (hit && Date.now() - hit.at < TTL_MS) return hit.perms;
   const res = await doc.send(new GetCommand({ TableName: tables.settings, Key: { PK: 'CONFIG#ROLE', SK: roleId } }));
   if (!res.Item) throw new HttpError('forbidden', 'Your role no longer exists');
-  const perms: ReadonlySet<Permission> = new Set(Role.parse(res.Item).permissions);
+  const role = Role.parse(res.Item);
+  // Checked here as well as when a role is saved, so a custom role stored before this rule gets no team or role access either.
+  const perms: ReadonlySet<Permission> = expandPermissions(role.isSystem ? role.permissions : role.permissions.filter((p) => !isAdminOnly(p)));
   cache.set(key, { at: Date.now(), perms });
   return perms;
 }

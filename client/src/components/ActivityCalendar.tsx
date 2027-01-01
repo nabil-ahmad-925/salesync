@@ -58,7 +58,7 @@ export function ActivityCalendar({ mode, anchor, owner, type, tick, onOpen, onNe
   useEffect(() => { void load(); }, [load, tick]);
   const shown = items.filter((a) => type === 'all' || a.type === type);
   const byDay = useMemo(() => { const m = new Map<string, Activity[]>(); for (const a of shown) m.set(a.dueDate, [...(m.get(a.dueDate) ?? []), a]); return m; }, [shown]);
-  const movable = (a: Activity) => can('activities:write') && canModify(a, me.user.id, can);
+  const movable = (a: Activity) => can('activities:update') && canModify(a, me.user.id, can);
 
   // Moves and ticks show at once, then are saved; a refusal puts the activity back and says why.
   const change = async (a: Activity, p: Partial<Activity>, call: () => Promise<unknown>) => {

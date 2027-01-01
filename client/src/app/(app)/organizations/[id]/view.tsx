@@ -23,10 +23,10 @@ export default function OrgView() {
   const { data: o, error, reload } = useFetch(() => (id ? get<Organization & { contacts: Contact[] }>(`/organizations/${id}`) : Promise.resolve(undefined)), [id]);
   const deals = useFetch(() => (id && can('deals:read') ? get<Page<LinkedDeal>>('/deals', { organizationId: id, limit: '100' }) : Promise.resolve({ items: [] as LinkedDeal[] })), [id]);
   const leads = useFetch(() => (id && can('leads:read') ? get<Page<Lead>>('/leads', { organizationId: id, limit: '100' }) : Promise.resolve({ items: [] as Lead[] })), [id]);
-  const acts = useFetch(() => (id ? get<Page<Activity>>('/activities', { organizationId: id, limit: 500 }) : Promise.resolve(undefined)), [id]);
+  const acts = useFetch(() => (id && can('activities:read') ? get<Page<Activity>>('/activities', { organizationId: id, limit: 500 }) : Promise.resolve(undefined)), [id]);
   if (error) return <ErrorBox error={error} />;
   if (!o) return <Loading />;
-  const canWrite = can('organizations:write');
+  const canWrite = can('organizations:update');
   const canDelete = can('organizations:delete') || (can('organizations:delete_own') && o.ownerId === me.user.id);
   const change = (body: Record<string, unknown>) => void a.run(async () => { await patch(`/organizations/${o.id}`, body); await reload(); });
   const refresh = () => { void reload(); void deals.reload(); void acts.reload(); };
@@ -42,7 +42,7 @@ export default function OrgView() {
         <span className="avatar lg" aria-hidden="true"><Icon name="org" size={28} /></span><h1>{o.name}</h1>
         <OwnerPick ownerId={o.ownerId} canEdit={canWrite} onChange={(ownerId) => change({ ownerId })} />
         <Followers ids={o.followerIds} canEdit={canWrite} onChange={(followerIds) => change({ followerIds })} />
-        {can('deals:write') && <Button variant="primary" onClick={() => setDeal(true)}><Icon name="plus" size={16} /> Deal</Button>}
+        {can('deals:create') && <Button variant="primary" onClick={() => setDeal(true)}><Icon name="plus" size={16} /> Deal</Button>}
         {(canWrite || canDelete) && <Pop trigger={(t) => <button className="btn icon" onClick={t} aria-label="More actions"><Icon name="more" size={18} /></button>}>
           {canWrite && <button onClick={() => setEdit(true)}><Icon name="pencil" size={16} /> Edit organization</button>}
           {canDelete && <button style={{ color: 'var(--bad)' }} onClick={async () => { if (confirm(`Delete ${o.name}?`)) { await del(`/organizations/${o.id}`); window.location.href = '/contacts/?tab=organizations'; } }}><Icon name="trash" size={16} /> Delete organization</button>}
@@ -61,7 +61,7 @@ export default function OrgView() {
             <KV k="Industry">{ref.industries.find((i) => i.id === o.industryId)?.label ?? '-'}</KV><KV k="Annual revenue">{o.annualRevenue ? money(o.annualRevenue) : '-'}</KV><KV k="Number of employees">{o.numberOfEmployees ?? '-'}</KV>
           </Section>
           {can('deals:read') && <DealsSection deals={deals.data?.items} error={deals.error} preset={{ org: self }} onChanged={refresh} />}
-          <Section title="People" count={o.contactsCount} tools={can('contacts:write') && <button className="btn ghost sm" aria-label="Add person" onClick={() => setPerson(true)}><Icon name="plus" size={16} /></button>}>
+          <Section title="People" count={o.contactsCount} tools={can('contacts:create') && <button className="btn ghost sm" aria-label="Add person" onClick={() => setPerson(true)}><Icon name="plus" size={16} /></button>}>
             {o.contacts.length === 0 && <span className="muted">No people linked yet</span>}
             {o.contacts.map((p) => <Line key={p.id} icon="contact" action={<span className="muted">{p.emails[0]?.value}</span>}><DetailLink kind="contacts" id={p.id}>{p.name}</DetailLink></Line>)}
           </Section>

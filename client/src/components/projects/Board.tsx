@@ -21,7 +21,7 @@ interface CardProps { p: Project; fields: Record<string, boolean>; deals: Record
 
 function Card({ p, fields, deals, onOpen }: CardProps & { onOpen: () => void }) {
   const { can } = useMe();
-  const drag = useDraggable({ id: p.id, disabled: !can('projects:write') }); const drop = useDroppable({ id: p.id });
+  const drag = useDraggable({ id: p.id, disabled: !can('projects:update') }); const drop = useDroppable({ id: p.id });
   return (
     <div ref={(n) => { drag.setNodeRef(n); drop.setNodeRef(n); }} {...drag.attributes} {...drag.listeners} className={`kcard pcard ${drop.isOver && !drag.isDragging ? 'before' : ''}`}
       style={{ opacity: drag.isDragging ? 0.4 : 1 }} onClick={() => { if (!drag.isDragging && Date.now() - lastDragAt > 400) onOpen(); }} onKeyDown={(e) => e.key === 'Enter' && onOpen()}>
@@ -97,10 +97,10 @@ export function Board({ phases, projects, fields, deals, onOpen, onNew, onEdit, 
       onDragEnd={onDragEnd} onDragCancel={() => { setActive(null); lastDragAt = Date.now(); }}>
       <div className="board pboard">{phases.map((c) => {
         const list = inPhase(c.id); const n = shown[c.id] ?? PAGE;
-        return <Column key={c.id} phase={c} count={list.length} onAdd={can('projects:write') ? () => onNew(c.id) : undefined}
-          menu={(can('projects:write') || can('projects:delete')) && <Drop align="right" trigger={(t) => <button className="tbtn" aria-label={`${c.name} options`} onClick={t}><Icon name="more" size={16} /></button>}>
+        return <Column key={c.id} phase={c} count={list.length} onAdd={can('projects:create') ? () => onNew(c.id) : undefined}
+          menu={(can('projects:update') || can('projects:delete')) && <Drop align="right" trigger={(t) => <button className="tbtn" aria-label={`${c.name} options`} onClick={t}><Icon name="more" size={16} /></button>}>
             {(close) => <>
-              {can('projects:write') && <button onClick={() => { close(); onEdit(); }}><Icon name="pencil" size={15} /> Edit phases</button>}
+              {can('projects:update') && <button onClick={() => { close(); onEdit(); }}><Icon name="pencil" size={15} /> Edit phases</button>}
               {can('projects:delete') && <button disabled={list.length > 0} title={list.length ? 'Move or delete its projects first' : undefined} onClick={() => { close(); if (confirm(`Delete the phase "${c.name}"?`)) run(() => del(`/project-columns/${c.id}`)); }}><Icon name="trash" size={15} /> Delete phase</button>}
             </>}
           </Drop>}>

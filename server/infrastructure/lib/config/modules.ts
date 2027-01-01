@@ -133,7 +133,7 @@ export const BACKGROUND_ACCESS: Record<BackgroundName, Access> = {
     write: ['emailAccounts', 'emailThreads', 'emailMessages', 'emailDrafts', 'deals', 'events', 'relationships'], read: ['contacts', 'organizations'],
     files: { 'mail/': ['put'] }, kms: 'decrypt', oauth: true, sendQueue: true,
   },
-  calendarSync: { write: ['activities', 'calendarAccounts'], read: ['users'], kms: 'decrypt', oauth: true },
+  calendarSync: { write: ['activities', 'contacts', 'organizations', 'leads', 'deals', 'calendarAccounts', 'events', 'relationships'], read: ['users'], kms: 'decrypt', oauth: true },
   sendMail: {
     write: ['emailDrafts', 'emailThreads', 'emailMessages', 'deals', 'events', 'relationships'], read: ['emailAccounts', 'contacts', 'organizations'],
     files: { 'mail/': ['put'] }, kms: 'decrypt', oauth: true,

@@ -7,6 +7,8 @@ import { runWithTenant } from '../../shared/db/tenant-context';
 import { newId, nowIso } from '../../shared/db/util';
 import { conflict, duplicate, forbidden, notFound } from '../../shared/http/errors';
 import { getPlatformTenantId, getTenant, isPlatformAdmin, listTenants, markTenantActive, provisionTenantDefaults, putTenant } from '../../shared/domain/tenants';
+import { createRole, deleteRole, listRoles, updateRole } from '../../shared/domain/roles';
+import { CreateRoleInput, UpdateRoleInput } from '../../shared/types/role';
 import { markSamplePending } from '../../shared/domain/sample-data';
 import { CreateTenantInput, type AdminInviteStatus, type Tenant } from '../../shared/types/tenant';
 import type { User } from '../../shared/types/user';
@@ -74,5 +76,23 @@ router.post('/tenants/{id}/resend-invite', withAuth('users:manage', NoBody, asyn
   await resendInvite(cognito, tenant.adminEmail);
   return { ok: true };
 }));
+
+// The company's roles, as its own admins see them in Settings. The work runs inside that company, never the platform's own.
+async function inCompany<T>(req: Req, work: () => Promise<T>): Promise<T> {
+  await requirePlatformAdmin(req);
+  const id = req.params.id!;
+  const tenant = id.length <= 64 ? await getTenant(id) : null;
+  if (!tenant || tenant.status !== 'active') throw notFound('company');
+  return runWithTenant(tenant.id, work);
+}
+const roleId = (req: Req): string => {
+  const id = req.params.roleId!;
+  if (id.length > 64) throw notFound('role');
+  return id;
+};
+router.get('/tenants/{id}/roles', withAuth('users:manage', NoBody, (req) => inCompany(req, listRoles)));
+router.post('/tenants/{id}/roles', withAuth('users:manage', CreateRoleInput, (req, body) => inCompany(req, () => createRole(req, body)), { status: 201 }));
+router.patch('/tenants/{id}/roles/{roleId}', withAuth('users:manage', UpdateRoleInput, (req, body) => inCompany(req, () => updateRole(req, roleId(req), body))));
+router.delete('/tenants/{id}/roles/{roleId}', withAuth('users:manage', NoBody, (req) => inCompany(req, () => deleteRole(req, roleId(req)))));
 
 export const handler = router.handle;

@@ -50,10 +50,10 @@ export default function CanvasDrive() {
   const title = archived ? 'Archive' : here?.name ?? 'All canvases';
   const folderName = (id: string | null) => folders.find((f) => f.id === id)?.name ?? '–';
 
-  const folderMenu = (f: CanvasFolder) => (can('canvas:write') || can('canvas:delete')) && (
+  const folderMenu = (f: CanvasFolder) => (can('canvas:update') || can('canvas:delete')) && (
     <Drop align="right" width={180} trigger={(t) => <button className="tbtn" aria-label={`${f.name} options`} onClick={t}><Icon name="more" size={16} /></button>}>
       {(close) => <>
-        {can('canvas:write') && <button onClick={() => { close(); setFolderForm({ folder: f }); }}><Icon name="pencil" size={15} /> Rename or move</button>}
+        {can('canvas:update') && <button onClick={() => { close(); setFolderForm({ folder: f }); }}><Icon name="pencil" size={15} /> Rename or move</button>}
         {can('canvas:delete') && <button onClick={() => { close(); if (confirm(`Delete the folder "${f.name}"? It must be empty.`)) void act(async () => { await del(`/canvas-folders/${f.id}`); if (f.id === folderId) go(f.parentId); }); }}><Icon name="trash" size={15} /> Delete folder</button>}
       </>}
     </Drop>
@@ -62,8 +62,8 @@ export default function CanvasDrive() {
     <Drop align="right" width={180} trigger={(t) => <button className="tbtn" aria-label={`${c.title} options`} onClick={t}><Icon name="more" size={16} /></button>}>
       {(close) => <>
         <a href={`/canvas/${c.id}/`}><Icon name="canvas" size={15} /> Open</a>
-        {can('canvas:write') && <button onClick={() => { close(); setCanvasForm({ canvas: c }); }}><Icon name="pencil" size={15} /> Rename, move, tags</button>}
-        {can('canvas:write') && <button onClick={() => { close(); void act(() => patch(`/canvases/${c.id}`, { isArchived: !c.isArchived })); }}><Icon name="archive" size={15} /> {c.isArchived ? 'Restore' : 'Archive'}</button>}
+        {can('canvas:update') && <button onClick={() => { close(); setCanvasForm({ canvas: c }); }}><Icon name="pencil" size={15} /> Rename, move, tags</button>}
+        {can('canvas:update') && <button onClick={() => { close(); void act(() => patch(`/canvases/${c.id}`, { isArchived: !c.isArchived })); }}><Icon name="archive" size={15} /> {c.isArchived ? 'Restore' : 'Archive'}</button>}
         {can('canvas:delete') && <button onClick={() => { close(); if (confirm(`Delete "${c.title}"? This cannot be undone.`)) void act(() => del(`/canvases/${c.id}`)); }}><Icon name="trash" size={15} /> Delete</button>}
       </>}
     </Drop>
@@ -84,7 +84,7 @@ export default function CanvasDrive() {
       <div className="narrow-nav seg"><button className={archived ? '' : 'on'} onClick={() => go(null)}>Canvases</button><button className={archived ? 'on' : ''} onClick={() => go(null, true)}>Archive</button></div>
       <div className="bar">
         <h1>{title}</h1>
-        {!archived && can('canvas:write') && <><Button variant="primary" onClick={() => setCanvasForm({})}><Icon name="plus" size={16} /> Canvas</Button><Button onClick={() => setFolderForm({})}><Icon name="plus" size={16} /> Folder</Button></>}
+        {!archived && can('canvas:create') && <><Button variant="primary" onClick={() => setCanvasForm({})}><Icon name="plus" size={16} /> Canvas</Button><Button onClick={() => setFolderForm({})}><Icon name="plus" size={16} /> Folder</Button></>}
         {here && !archived && folderMenu(here)}
         <div className="grow" />
         <input className="cvsearch" placeholder="Search by title" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search canvases" />
@@ -104,7 +104,7 @@ export default function CanvasDrive() {
 
       {loading && !canvases.length ? <Loading />
         : canvases.length === 0 ? <div className="empty">{search || tag ? 'No canvases match.' : archived ? 'Nothing is archived.' : 'No canvases here yet.'}
-          {!search && !tag && !archived && can('canvas:write') && <div><Button variant="primary" onClick={() => setCanvasForm({})}>Create a canvas</Button></div>}</div>
+          {!search && !tag && !archived && can('canvas:create') && <div><Button variant="primary" onClick={() => setCanvasForm({})}>Create a canvas</Button></div>}</div>
         : view === 'grid' ? <div className="cvgrid">{canvases.map((c) => <div key={c.id} className="cvcard">
           <a className="cvthumb" href={`/canvas/${c.id}/`} aria-label={`Open ${c.title}`}><Icon name="canvas" size={34} /></a>
           <div className="cvmeta"><a href={`/canvas/${c.id}/`}>{c.title}</a>{canvasMenu(c)}</div>

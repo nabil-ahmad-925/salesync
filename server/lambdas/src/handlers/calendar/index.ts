@@ -1,5 +1,7 @@
 import { createRouter, withAuth, NoBody, type Req } from '../../shared/http/router';
 import { activityRepo, calendarAccountRepo, emailAccountRepo, schedulingRepo, userRepo } from '../../shared/db/repos';
+import { GetCommand } from '@aws-sdk/lib-dynamodb';
+import { doc, tables } from '../../shared/db/client';
 import { transact } from '../../shared/db/tx';
 import { newId, nowIso } from '../../shared/db/util';
 import { badRequest, forbidden, HttpError, notFound, conflict } from '../../shared/http/errors';
@@ -27,6 +29,18 @@ const idParam = (req: Req, what: string): string => {
 async function assertSlugFree(slug: string, exceptId?: string): Promise<void> {
   const all = await schedulingRepo.all('TYPE#SCHEDULING_LINK', { index: 'GSI2' });
   if (all.some((s) => s.id !== exceptId && s.slug === slug)) throw badRequest('That slug is taken');
+}
+
+// A disconnected calendar leaves this note behind, so connecting the same one again picks up where it left off:
+// activities and waiting removals still point at the old account.
+const disconnectedKey = (a: Pick<CalendarAccount, 'ownerId' | 'provider' | 'address'>) => ({ PK: `CALOFF#${a.ownerId}#${a.provider}#${a.address.toLowerCase()}`, SK: 'META' });
+async function restoreCalendar(a: Pick<CalendarAccount, 'ownerId' | 'provider' | 'address'>, patch: Partial<CalendarAccount>): Promise<CalendarAccount | null> {
+  const note = await doc.send(new GetCommand({ TableName: tables.calendarAccounts, Key: disconnectedKey(a) }));
+  const old = note.Item ? await calendarAccountRepo.get(note.Item.accountId as string, { includeDeleted: true }) : null;
+  if (!old?.deletedAt || old.ownerId !== a.ownerId) return null;
+  const next: CalendarAccount = { ...old, ...patch, updatedAt: nowIso(), deletedAt: null };
+  await transact([calendarAccountRepo.buildPut(next, 'attribute_exists(pk)')]);
+  return next;
 }
 
 router.post('/integrations/{provider}/connect-url', withAuth([...anyOwn], ConnectUrlInput, async (req, body) => {
@@ -61,7 +75,8 @@ router.post('/integrations/{provider}/callback', withAuth([...anyOwn], OAuthCall
     const existing = (await calendarAccountRepo.all('TYPE#CALENDAR_ACCOUNT', { index: 'GSI2' })).find((a) => a.address === tok.email && a.provider === p);
     const base = { credentialsEnc, status: 'connected' as const, statusMessage: null };
     const acct: CalendarAccount = existing ? await calendarAccountRepo.update(existing.id, base)
-      : await calendarAccountRepo.create({ id: newId(), ownerId: req.ctx.userId, provider: p, address: tok.email, isShared: body.isShared, ...base, calendarId: 'primary', syncToken: null, lastSyncAt: null, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null });
+      : await restoreCalendar({ ownerId: req.ctx.userId, provider: p, address: tok.email }, { ...base, isShared: body.isShared })
+      ?? await calendarAccountRepo.create({ id: newId(), ownerId: req.ctx.userId, provider: p, address: tok.email, isShared: body.isShared, ...base, calendarId: 'primary', syncToken: null, lastSyncAt: null, ownerTimezone: null, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null });
     out.calendar = PublicCalendarAccount.parse(acct);
   }
   return out;
@@ -94,16 +109,20 @@ router.get('/integrations/accounts', withAuth([...anyOwn], NoBody, async (req) =
 }));
 router.delete('/integrations/accounts/{id}', withAuth([...anyOwn], NoBody, async (req) => {
   const id = idParam(req, 'account');
-  const acct = (await emailAccountRepo.get(id)) ?? (await calendarAccountRepo.get(id));
+  const mailbox = await emailAccountRepo.get(id);
+  const calendar = mailbox ? null : await calendarAccountRepo.get(id);
+  const acct = mailbox ?? calendar;
   if (!acct) throw notFound('account');
   if (acct.ownerId !== req.ctx.userId && !req.can('settings:manage')) throw forbidden();
-  const repo = (await emailAccountRepo.get(id)) ? emailAccountRepo : calendarAccountRepo;
-  await transact([repo.buildSoftDelete(acct as never)]);
+  await transact(calendar
+    ? [calendarAccountRepo.buildSoftDelete(calendar), { Put: { TableName: tables.calendarAccounts, Item: { ...disconnectedKey(calendar), accountId: calendar.id, entityType: 'DisconnectedCalendar', schemaVersion: 1 } } }]
+    : [emailAccountRepo.buildSoftDelete(mailbox!)]);
   return { ok: true };
 }));
 
                                                                                                                                 
 router.get('/calendar/events', withAuth('calendar:own', NoBody, async (req) => {
+  if (!req.can('activities:read')) throw forbidden('Your role cannot see activities');
   const { from, to } = req.query;
   if (!from || !to) throw badRequest('from and to are required (YYYY-MM-DD)');
   if (!isValidCalendarDate(from) || !isValidCalendarDate(to)) throw badRequest('from and to must be real dates (YYYY-MM-DD)');

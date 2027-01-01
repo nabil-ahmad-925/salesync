@@ -8,6 +8,7 @@ import { newId, nowIso, normalize, round2, searchPrefix } from '../../shared/db/
 import { pageLimit } from '../../shared/http/list';
 import { resolveFilter } from '../../shared/http/with-saved-filter';
 import { assertCanDelete } from '../../shared/http/permissions';
+import { visible } from '../../shared/http/visible';
 import { badRequest, conflict, notFound } from '../../shared/http/errors';
 import { CreateDealInput, UpdateDealInput, MoveDealInput, LostDealInput, StatusInput, Deal } from '../../shared/types/deal';
 import { CreatePipelineInput, Pipeline, PutStagesInput, ReorderPipelinesInput, UpdatePipelineInput, type Stage } from '../../shared/types/pipeline';
@@ -132,7 +133,7 @@ router.get('/deals', withAuth('deals:read', NoBody, async (req) => {
   if (req.query.pipelineId && req.query.stageId) return dealRepo.query({ ...base, index: 'GSI4', pk: `DEAL#STAGE#${req.query.pipelineId}#${req.query.stageId}` });
   return dealRepo.query({ ...base, index: 'GSI2', pk: 'TYPE#DEAL' });
 }));
-router.post('/deals', withAuth('deals:write', CreateDealInput, (req, body) => createDeal({ input: body, actorId: req.ctx.userId }), { status: 201 }));
+router.post('/deals', withAuth('deals:create', CreateDealInput, (req, body) => createDeal({ input: body, actorId: req.ctx.userId }), { status: 201 }));
 
 router.get('/deals/{id}', withAuth('deals:read', NoBody, async (req) => {
   const deal = await dealRepo.require(req.params.id!, 'deal');
@@ -141,10 +142,10 @@ router.get('/deals/{id}', withAuth('deals:read', NoBody, async (req) => {
     contactRepo.getMany(deal.participantIds), userRepo.get(deal.ownerId), deal.originLeadId ? leadRepo.get(deal.originLeadId) : null,
     getPipeline(deal.pipelineId).catch(() => null),
   ]);
-  return { ...deal, contact, organization, participants, owner: owner && { id: owner.id, name: owner.name }, originLead: originLead && { id: originLead.id, title: originLead.title }, pipeline };
+  return { ...deal, contact: visible(req, 'contacts', contact), organization: visible(req, 'organizations', organization), participants: participants.map((p) => visible(req, 'contacts', p)), owner: owner && { id: owner.id, name: owner.name }, originLead: originLead && { id: originLead.id, title: originLead.title }, pipeline };
 }));
 
-router.patch('/deals/{id}', withAuth('deals:write', UpdateDealInput, async (req, body) => {
+router.patch('/deals/{id}', withAuth('deals:update', UpdateDealInput, async (req, body) => {
   const existing = await dealRepo.require(req.params.id!, 'deal');
   const { version, ...patch } = body;
   const contact = patch.contactId ? await contactRepo.get(patch.contactId) : null;
@@ -189,7 +190,7 @@ router.delete('/deals/{id}', withAuth('deals:read', NoBody, async (req) => {
   return { ok: true };
 }));
 
-router.post('/deals/{id}/move', withAuth('deals:write', MoveDealInput, async (req, body) =>
+router.post('/deals/{id}/move', withAuth('deals:update', MoveDealInput, async (req, body) =>
   moveDeal(await dealRepo.require(req.params.id!, 'deal'), body.stageId, req.ctx.userId, body.pipelineId, body.version)));
 
 async function setStatus(req: { params: Record<string, string>; ctx: { userId: string } }, to: 'won' | 'lost' | 'open', reason?: string, expectedVersion?: number) {
@@ -214,13 +215,13 @@ async function setStatus(req: { params: Record<string, string>; ctx: { userId: s
   ]);
   return next;
 }
-router.post('/deals/{id}/won', withAuth('deals:write', StatusInput, (req, body) => setStatus(req, 'won', undefined, body.version)));
-router.post('/deals/{id}/lost', withAuth('deals:write', LostDealInput, (req, body) => setStatus(req, 'lost', body.reason, body.version)));
-router.post('/deals/{id}/reopen', withAuth('deals:write', StatusInput, (req, body) => setStatus(req, 'open', undefined, body.version)));
+router.post('/deals/{id}/won', withAuth('deals:update', StatusInput, (req, body) => setStatus(req, 'won', undefined, body.version)));
+router.post('/deals/{id}/lost', withAuth('deals:update', LostDealInput, (req, body) => setStatus(req, 'lost', body.reason, body.version)));
+router.post('/deals/{id}/reopen', withAuth('deals:update', StatusInput, (req, body) => setStatus(req, 'open', undefined, body.version)));
 
                              
-router.get('/pipelines', withAuth('pipelines:read', NoBody, async () => ({ items: await listPipelines() })));
-router.post('/pipelines', withAuth('pipelines:manage', CreatePipelineInput, async (req, body) => {
+router.get('/pipelines', withAuth(null, NoBody, async () => ({ items: await listPipelines() })));
+router.post('/pipelines', withAuth('pipelines:create', CreatePipelineInput, async (req, body) => {
   await assertChannel(body.defaultChannelId);
   assertUniqueStageNames((body.stages ?? []).map((s) => s.name));
   const existing = await pipelineRepo.query({ index: 'GSI2', pk: 'TYPE#PIPELINE', limit: 100 });
@@ -236,14 +237,14 @@ router.post('/pipelines', withAuth('pipelines:manage', CreatePipelineInput, asyn
   return { ...pipeline, stages };
 }, { status: 201 }));
 
-router.patch('/pipelines/{id}', withAuth('pipelines:manage', UpdatePipelineInput, async (req, body) => {
+router.patch('/pipelines/{id}', withAuth('pipelines:update', UpdatePipelineInput, async (req, body) => {
   const existing = await pipelineRepo.require(req.params.id!, 'pipeline');
   await assertChannel(body.defaultChannelId);
   const { item, next } = pipelineRepo.buildUpdate(existing, body);
   await transact([item]);
   return { ...next, stages: await pipelineStages(existing.id) };
 }));
-router.delete('/pipelines/{id}', withAuth('pipelines:manage', NoBody, async (req) => {
+router.delete('/pipelines/{id}', withAuth('pipelines:delete', NoBody, async (req) => {
   const { stages, ...pipeline } = await getPipeline(req.params.id!);
   for (const s of stages) if ((await countDealsInStage(pipeline.id, s.id)) > 0) throw conflict(`Stage "${s.name}" still holds deals. Move them first`);
   for (const status of ['won', 'lost']) {
@@ -254,7 +255,7 @@ router.delete('/pipelines/{id}', withAuth('pipelines:manage', NoBody, async (req
   return { ok: true };
 }));
 
-router.post('/pipelines/reorder', withAuth('pipelines:manage', ReorderPipelinesInput, async (req, body) => {
+router.post('/pipelines/reorder', withAuth('pipelines:update', ReorderPipelinesInput, async (req, body) => {
   if (new Set(body.ids).size !== body.ids.length) throw badRequest('ids contains duplicates');
   const items: TxItem[] = [];
   if (body.ids.length) {
@@ -273,7 +274,7 @@ router.post('/pipelines/reorder', withAuth('pipelines:manage', ReorderPipelinesI
                                                                                    
    
 
-router.put('/pipelines/{id}/stages', withAuth('pipelines:manage', PutStagesInput, async (req, body) => {
+router.put('/pipelines/{id}/stages', withAuth('pipelines:update', PutStagesInput, async (req, body) => {
   const { stages: current, ...pipeline } = await getPipeline(req.params.id!);
   const result = await putStages({ pipelineId: pipeline.id, current, desired: body.stages, moveDealsTo: body.moveDealsTo, actorId: req.ctx.userId });
   if (result.status === 'pending') {

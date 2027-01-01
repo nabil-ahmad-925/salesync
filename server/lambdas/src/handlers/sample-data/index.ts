@@ -105,7 +105,7 @@ export async function seedSampleData(as: AuthContext): Promise<void> {
   await api(deals, as, 'POST', `/deals/${clinic}/won`, {});
   await api(deals, as, 'POST', `/deals/${dashboard}/lost`, { reason: 'Went with a cheaper option' });
 
-  const act = (body: Record<string, unknown>) => make('activity', activities, '/activities', body);
+  const act = (body: Record<string, unknown>) => make('activity', activities, '/activities', { ...body, calendarAccountId: null }); // sample data never reaches a real calendar
   await act({ type: 'call', subject: 'Follow-up call about the proposal', dueDate: day(1), dueTime: '10:00', durationMinutes: 30, dealId: cloud, contactId: mark, organizationId: axiom, priority: 'high' });
   await act({ type: 'meeting', subject: 'Demo of the managed support plan', dueDate: day(3), dueTime: '14:00', durationMinutes: 45, dealId: support, contactId: priya, organizationId: bluecore, videoLink: 'https://meet.example.com/sample-demo' });
   await act({ type: 'task', subject: 'Send the revised quote', dueDate: day(-1), dealId: store, contactId: daniel, organizationId: northwind, priority: 'medium' });

@@ -33,7 +33,7 @@ export default function DealView() {
   // The timeline on the right keeps its own data, so it is rebuilt after a change made up here.
   const refresh = async () => { await Promise.all([reload(), projects.reload()]); setHistory((n) => n + 1); };
   const act = (fn: () => Promise<unknown>) => a.run(async () => { await fn(); await refresh(); });
-  const writable = can('deals:write');
+  const writable = can('deals:update');
   const prob = d.pipeline?.dealProbabilityEnabled ? (d.probability ?? stages[curIdx]?.probability ?? null) : null;
   const linkedProjects = (projects.data?.items ?? []).filter((p) => p.linkedDealIds.includes(d.id));
   const move = (pipelineId: string, stageId: string) => act(() => post(`/deals/${d.id}/move`, { stageId, pipelineId: pipelineId === d.pipelineId ? undefined : pipelineId }));
@@ -52,7 +52,7 @@ export default function DealView() {
         <Followers ids={d.followerIds} canEdit={writable} onChange={(next) => act(() => patch(`/deals/${d.id}`, { followerIds: next }))} />
         {writable && open && <>
           <div className="split green"><Button variant="ok" busy={a.busy} onClick={() => act(() => post(`/deals/${d.id}/won`))}>Won</Button>
-            {can('projects:write') && <Pop trigger={(t) => <Button variant="ok" aria-label="More ways to win" onClick={t}><Icon name="chevronDown" size={14} /></Button>}>
+            {can('projects:create') && <Pop trigger={(t) => <Button variant="ok" aria-label="More ways to win" onClick={t}><Icon name="chevronDown" size={14} /></Button>}>
               <button onClick={winWithProject}><Icon name="projects" size={16} /> Won and create a project</button>
             </Pop>}</div>
           <Button variant="danger" onClick={() => setEditing('lost')}>Lost</Button></>}
@@ -84,7 +84,7 @@ export default function DealView() {
             <Line icon="note">{d.labelIds.length ? d.labelIds.map((l) => { const x = ref.labels.find((y) => y.id === l); return x ? <Badge key={l} color={x.color}>{x.name}</Badge> : null; }) : <a href="#" onClick={click(() => setEditing('deal'))}>Add labels</a>}</Line>
             <Line icon="flag">{d.expectedCloseDate ? <>Expected close {dateOnly(d.expectedCloseDate)}</> : <a href="#" onClick={click(() => setEditing('deal'))}>Set expected close date</a>}</Line>
             {linkedProjects.map((p) => <Line key={p.id} icon="projects"><a href="/projects/">{p.title}</a></Line>)}
-            {can('projects:write') && <button className="linkish addline" onClick={() => setEditing('project')}><Icon name="plus" size={15} /> Project</button>}
+            {can('projects:create') && <button className="linkish addline" onClick={() => setEditing('project')}><Icon name="plus" size={15} /> Project</button>}
           </Section>
           <Section title="Details">
             <KV k="Pipeline">{d.pipeline?.name}</KV><KV k="Stage">{stages[curIdx]?.name}</KV>
@@ -96,10 +96,10 @@ export default function DealView() {
           </Section>
           <Section title="Person">{d.contact ? <>
             <Line icon="contact"><DetailLink kind="contacts" id={d.contact.id}>{d.contact.name}</DetailLink></Line>
-            <KV k="Labels">{d.contact.labelIds.map((l) => ref.labels.find((y) => y.id === l)?.name).filter(Boolean).join(', ') || '–'}</KV>
+            {can('contacts:read') && <><KV k="Labels">{d.contact.labelIds.map((l) => ref.labels.find((y) => y.id === l)?.name).filter(Boolean).join(', ') || '–'}</KV>
             <KV k="Phone">{d.contact.phones.length ? d.contact.phones.map((p) => <div key={p.value}><a href={`tel:${p.value}`}>{p.value}</a> <span className="muted">({p.label})</span></div>) : '–'}</KV>
             <KV k="Email">{d.contact.emails.length ? d.contact.emails.map((e) => <div key={e.value}><a href={`mailto:${e.value}`}>{e.value}</a> <span className="muted">({e.label})</span></div>) : '–'}</KV>
-            <KV k="First name">{d.contact.firstName}</KV><KV k="Last name">{d.contact.lastName || '–'}</KV>
+            <KV k="First name">{d.contact.firstName}</KV><KV k="Last name">{d.contact.lastName || '–'}</KV></>}
           </> : <span className="muted">No linked person</span>}</Section>
           <Section title="Organization">{d.organization ? <><Line icon="org"><DetailLink kind="organizations" id={d.organization.id}>{d.organization.name}</DetailLink></Line></> : <span className="muted">No linked organization</span>}</Section>
           <div id="participants"><Section title="Participants" count={d.participants.length}>

@@ -24,7 +24,7 @@ type Row = (Contact | Organization) & { organizationId?: string | null };
 /** People or organizations against a month-by-month line of everything that happened with them. */
 export function ContactsTimeline({ onAdd }: { onAdd?: (who: Who) => void }) {
   const { can, me } = useMe(); const { users } = useRef_();
-  const [who, setWho] = useState<Who>('person'); const [back, setBack] = useState(3); const [owner, setOwner] = useState(''); const [on, setOn] = useState<string[]>([]);
+  const [who, setWho] = useState<Who>(can('contacts:read') ? 'person' : 'organization'); const [back, setBack] = useState(3); const [owner, setOwner] = useState(''); const [on, setOn] = useState<string[]>([]);
   const [rows, setRows] = useState<Row[]>(); const [marks, setMarks] = useState<Mark[]>([]); const [orgs, setOrgs] = useState<Record<string, string>>({}); const [linked, setLinked] = useState<Record<string, string>>({}); const [more, setMore] = useState(false);
   const [error, setError] = useState<unknown>(); const [modal, setModal] = useState<{ activity?: Activity; row?: Row } | null>(null); const [tick, setTick] = useState(0);
 
@@ -40,18 +40,18 @@ export function ContactsTimeline({ onAdd }: { onAdd?: (who: Who) => void }) {
       const none = { items: [] };
       const [list, organizations, acts, deals, mails] = await Promise.all([
         get<Page<Row>>(who === 'person' ? '/contacts' : '/organizations', { limit: 100, ownerId: owner || undefined }),
-        get<Page<Organization>>('/organizations', { limit: 200 }),
-        get<Page<Activity>>('/activities', { from, to, limit: 500 }),
+        can('organizations:read') ? get<Page<Organization>>('/organizations', { limit: 200 }) : Promise.resolve(none as Page<Organization>),
+        can('activities:read') ? get<Page<Activity>>('/activities', { from, to, limit: 500 }) : Promise.resolve(none as Page<Activity>),
         can('deals:read') ? get<Page<Deal>>('/deals', { limit: 200 }) : Promise.resolve(none as Page<Deal>),
         can('inbox:own') ? get<Page<EmailThread>>('/inbox/threads', { limit: 100 }).catch(() => none as Page<EmailThread>) : Promise.resolve(none as Page<EmailThread>),
       ]);
       // An organization's row names the person linked to it.
-      const persons = who === 'organization' ? (await getAll<Contact>('/contacts', {}, 5).catch(() => ({ items: [] as Contact[] }))).items : [];
+      const persons = who === 'organization' && can('contacts:read') ? (await getAll<Contact>('/contacts', {}, 5).catch(() => ({ items: [] as Contact[] }))).items : [];
       const byOrg: Record<string, string[]> = {};
       for (const p of persons) if (p.organizationId) (byOrg[p.organizationId] ??= []).push(p.name);
       setLinked(Object.fromEntries(Object.entries(byOrg).map(([id, n]) => [id, n.length > 1 ? `${n[0]} +${n.length - 1}` : n[0]!])));
       // Notes can only be listed record by record.
-      const notes = await Promise.all(list.items.slice(0, 50).map((r) => get<Page<Note>>('/notes', who === 'person' ? { contactId: r.id } : { organizationId: r.id }).then((n) => n.items.map((note) => ({ note, id: r.id }))).catch(() => [])));
+      const notes = !can('notes:read') ? [] : await Promise.all(list.items.slice(0, 50).map((r) => get<Page<Note>>('/notes', who === 'person' ? { contactId: r.id } : { organizationId: r.id }).then((n) => n.items.map((note) => ({ note, id: r.id }))).catch(() => [])));
       const link = (x: { contactId?: string | null; organizationId?: string | null }) => (who === 'person' ? x.contactId : x.organizationId);
       const all: Mark[] = [];
       for (const a of acts.items) { const id = link(a); if (id) all.push({ key: a.id, who: id, day: a.dueDate, type: a.type, title: a.subject, activity: a, state: a.done ? 'done' : a.dueDate < today ? 'over' : undefined }); }
@@ -68,9 +68,9 @@ export function ContactsTimeline({ onAdd }: { onAdd?: (who: Who) => void }) {
   return (
     <>
       <div className="bar">
-        <div className="seg" role="group" aria-label="Show">{([['person', 'contact', 'People'], ['organization', 'org', 'Organizations']] as const).map(([v, icon, l]) =>
+        <div className="seg" role="group" aria-label="Show">{([['person', 'contact', 'People'], ['organization', 'org', 'Organizations']] as const).filter(([v]) => can(v === 'person' ? 'contacts:read' : 'organizations:read')).map(([v, icon, l]) =>
           <button key={v} className={who === v ? 'on' : ''} aria-label={l} title={l} aria-pressed={who === v} onClick={() => setWho(v)}><Icon name={icon} /></button>)}</div>
-        {onAdd && can(who === 'person' ? 'contacts:write' : 'organizations:write') && <Button variant="primary" onClick={() => onAdd(who)}><Icon name="plus" size={16} /> {who === 'person' ? 'Person' : 'Organization'}</Button>}
+        {onAdd && can(who === 'person' ? 'contacts:create' : 'organizations:create') && <Button variant="primary" onClick={() => onAdd(who)}><Icon name="plus" size={16} /> {who === 'person' ? 'Person' : 'Organization'}</Button>}
         <div className="grow" />
         <span className="count"><b>{rows?.length ?? 0}{more ? '+' : ''} {rows?.length === 1 ? noun[0] : noun[1]}</b></span>
         <select aria-label="Period" value={back} onChange={(e) => setBack(Number(e.target.value))}>{[1, 3, 6, 12].map((n) => <option key={n} value={n}>{n} {n === 1 ? 'month' : 'months'} back</option>)}</select>
@@ -94,7 +94,7 @@ export function ContactsTimeline({ onAdd }: { onAdd?: (who: Who) => void }) {
               return m.activity ? <button key={m.key} className={`ctl-mark ${m.state ?? ''}`} style={{ left: at(m.day) }} title={title} aria-label={title} onClick={() => setModal({ activity: m.activity })}>{body}</button>
                 : <a key={m.key} className="ctl-mark" style={{ left: at(m.day) }} title={title} aria-label={title} href={m.href}>{body}</a>;
             })}</div>
-          <div className="ctl-add">{can('activities:write') && <button className="tbtn" aria-label={`Add activity for ${r.name}`} onClick={() => setModal({ row: r })}><Icon name="plus" size={16} /></button>}</div>
+          <div className="ctl-add">{can('activities:create') && <button className="tbtn" aria-label={`Add activity for ${r.name}`} onClick={() => setModal({ row: r })}><Icon name="plus" size={16} /></button>}</div>
         </div>)}
       </div>}
       {modal && <ActivityModal activity={modal.activity} defaults={modal.row ? (who === 'person' ? { contactId: modal.row.id, organizationId: modal.row.organizationId ?? null } : { organizationId: modal.row.id }) : undefined}
