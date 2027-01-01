@@ -1,7 +1,8 @@
 'use client';
+import { ask, notify } from '@/lib/feedback';
 import { useCallback, useEffect, useState } from 'react';
 import { get, post, put } from '@/lib/api/client';
-import { Button, DetailLink, Empty, ErrorBox, Modal, dateTime, useAction } from '@/components/ui';
+import { Button, DetailLink, Empty, ErrorBox, Loading, Modal, dateTime, useAction } from '@/components/ui';
 import { useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
 import type { Contact } from '@shared/types/contact';
@@ -29,14 +30,20 @@ export function MergeDuplicates() {
   }, []);
   useEffect(() => { void load(kind, draft); }, [kind, draft, load]);
   const open = (k: Kind) => { setDraft(null); setKind(k); };
-  const merge = (g: Group, target: string) => a.run(async () => {
-    if (!confirm('Merge these records? This cannot be undone.')) return;
+  const [merging, setMerging] = useState<string | null>(null);
+  const merge = async (g: Group, target: string) => {
+    if (!await ask('Merge these records? This cannot be undone.')) return;
+    setMerging(target);
+    await a.run(async () => {
     for (const p of g.items) if (p.id !== target) await post('/contacts/merge', { targetId: target, sourceId: p.id });
+    notify('The records were merged.');
     await load(kind, draft);
-  });
+    });
+    setMerging(null);
+  };
   return (
     <>
-      <div className="bar"><h1>Merge duplicates</h1><div className="grow" />
+      <div className="bar"><div className="grow" />
         {can('settings:read') && <Button onClick={() => setEditing(true)}>Edit matching rules</Button>}</div>
       <div className="tabs" role="tablist">{([['contact', 'People'], ['organization', 'Organizations']] as const).filter(([k]) => can(k === 'contact' ? 'contacts:read' : 'organizations:read')).map(([k, l]) =>
         <button key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'on' : ''} onClick={() => open(k)}>{l}</button>)}</div>
@@ -44,7 +51,7 @@ export function MergeDuplicates() {
         <Button small onClick={() => setDraft(null)}>Discard</Button>
         {can('settings:update') && <Button small variant="primary" busy={a.busy} onClick={() => a.run(async () => { await put(`/duplicate-rules?entityType=${kind}`, draft); setDraft(null); })}>Save rules</Button>}</div>}
       <ErrorBox error={error ?? a.error} />
-      {!data && !error && <div className="empty">Looking for duplicates…</div>}
+      {!data && !error && <Loading label="Looking for duplicates…" />}
       {data && !data.configured && <Empty>No matching rules are set for {kind === 'contact' ? 'people' : 'organizations'}.{can('settings:read') && <div><Button variant="primary" onClick={() => setEditing(true)}>Add a rule</Button></div>}</Empty>}
       {data?.configured && data.items.length === 0 && <Empty>No duplicates found in {data.scanned} {data.scanned === 1 ? 'record' : 'records'}.</Empty>}
       {data?.truncated && <p className="muted">Only the first {data.scanned} records were checked.</p>}
@@ -52,14 +59,14 @@ export function MergeDuplicates() {
       {data?.items.map((g, i) => {
         const target = keep[i] ?? g.items[0]!.id; const mergeable = kind === 'contact' && can('contacts:update');
         return <div className="card" key={g.items.map((p) => p.id).join()} style={{ marginBottom: 10 }}>
-          <div className="tablewrap"><table className="table"><thead><tr>{mergeable && <th className="chk">Keep</th>}<th>Name</th>
+          <div className="tablewrap"><table className="table cards"><thead><tr>{mergeable && <th className="chk">Keep</th>}<th>Name</th>
             {kind === 'contact' ? <><th>Email</th><th>Phone</th></> : <><th>Address</th><th>Website</th></>}<th className="num">Open deals</th><th className="num">Activities</th><th>Created</th></tr></thead>
             <tbody>{g.items.map((p) => <tr key={p.id}>
               {mergeable && <td className="chk"><input type="radio" name={`keep${i}`} checked={target === p.id} onChange={() => setKeep({ ...keep, [i]: p.id })} aria-label={`Keep ${p.name}`} /></td>}
-              <td><DetailLink kind={kind === 'contact' ? 'contacts' : 'organizations'} id={p.id}>{p.name}</DetailLink></td>
-              {kind === 'contact' ? <><td>{p.emails[0]?.value}</td><td>{p.phones[0]?.value}</td></> : <><td>{p.address?.formatted}</td><td>{p.website}</td></>}
-              <td className="num">{p.openDealsCount}</td><td className="num">{p.totalActivities}</td><td>{dateTime(p.createdAt)}</td></tr>)}</tbody></table></div>
-          {mergeable && <div className="actions"><Button variant="primary" busy={a.busy} onClick={() => merge(g, target)}>Merge into selected</Button></div>}
+              <td data-label="Name"><DetailLink kind={kind === 'contact' ? 'contacts' : 'organizations'} id={p.id}>{p.name}</DetailLink></td>
+              {kind === 'contact' ? <><td data-label="Email">{p.emails[0]?.value}</td><td data-label="Phone">{p.phones[0]?.value}</td></> : <><td data-label="Address">{p.address?.formatted}</td><td data-label="Website">{p.website}</td></>}
+              <td data-label="Open deals" className="num">{p.openDealsCount}</td><td data-label="Activities" className="num">{p.totalActivities}</td><td data-label="Created">{dateTime(p.createdAt)}</td></tr>)}</tbody></table></div>
+          {mergeable && <div className="actions"><Button variant="primary" busy={merging === target} disabled={a.busy} onClick={() => void merge(g, target)}>Merge into selected</Button></div>}
         </div>;
       })}
       {editing && <Rules kind={kind} draft={draft} onClose={() => setEditing(false)} onPreview={(k, r) => { setKind(k); setDraft(r); setEditing(false); }} />}
@@ -72,7 +79,7 @@ function Rules({ kind, draft, onClose, onPreview }: { kind: Kind; draft: RuleSet
   useEffect(() => {
     let live = true; setSet(null);
     Promise.all([get<{ items: { key: string; label: string }[] }>('/duplicate-rules/fields', { entityType: tab }), get<RuleSet>('/duplicate-rules', { entityType: tab })])
-      .then(([f, r]) => { if (!live) return; setFields(f.items); setSet(draft && tab === kind ? draft : { skipEmptyFields: r.skipEmptyFields, rules: r.rules }); setError(undefined); }).catch((e) => live && setError(e));
+      .then(([f, r]) => { if (!live) return; setFields(f.items); setSet(draft && tab === kind ? draft : { skipEmptyFields: r.skipEmptyFields, rules: r.rules ?? [] }); setError(undefined); }).catch((e) => live && setError(e));
     return () => { live = false; };
   }, [tab]);
   const rules = (next: Rule[]) => setSet({ ...set!, rules: next });
@@ -83,10 +90,11 @@ function Rules({ kind, draft, onClose, onPreview }: { kind: Kind; draft: RuleSet
         <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div><div className="grow" />
         {set && <label className="skipf"><button type="button" role="switch" aria-checked={set.skipEmptyFields} aria-label="Skip empty fields" className={`switch ${set.skipEmptyFields ? 'on' : ''}`} onClick={() => setSet({ ...set, skipEmptyFields: !set.skipEmptyFields })} /> Skip empty fields</label>}</div>
       <ErrorBox error={error} />
+      {!set && !error && <Loading small label="Loading the rules…" />}
       <p><b>Match ANY of these conditions</b></p>
       {set?.rules.map((r, i) => <div key={r.id}>
         {i > 0 && <div className="orline"><span>OR</span></div>}
-        <div className="rule">
+        <div className="rulebox">
           {r.conditions.map((c, j) => <span key={c.field} className="cond">
             {j > 0 && <span className="chip">AND</span>}
             <select aria-label={`Rule ${i + 1} field ${j + 1}`} value={c.field} onChange={(e) => rules(set.rules.map((x) => (x.id === r.id ? { ...x, conditions: x.conditions.map((y, n) => (n === j ? { field: e.target.value } : y)) } : x)))}>

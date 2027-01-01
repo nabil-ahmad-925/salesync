@@ -1,20 +1,26 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { get, type Page } from '@/lib/api/client';
-import { Field } from './ui';
+import { Field, Loading } from './ui';
 
-export function RecordPicker({ label, kind, value, onChange }: { label: string; kind: 'contacts' | 'organizations'; value: { id: string; name: string } | null; onChange: (v: { id: string; name: string } | null) => void }) {
-  const [q, setQ] = useState(''); const [opts, setOpts] = useState<{ id: string; name: string }[]>([]);
+type Item = { id: string; name: string };
+export function RecordPicker({ label, kind, value, onChange }: { label: string; kind: 'contacts' | 'organizations'; value: Item | null; onChange: (v: Item | null) => void }) {
+  const [q, setQ] = useState(''); const [opts, setOpts] = useState<Item[]>([]); const [state, setState] = useState<'idle' | 'busy' | 'error'>('idle'); const [open, setOpen] = useState(false);
+  const ready = q.trim().length >= 2;
   useEffect(() => {
-    if (q.length < 2) { setOpts([]); return; }
-    const t = setTimeout(() => get<Page<{ id: string; name: string }>>(`/${kind}`, { q, limit: 8 }).then((r) => setOpts(r.items)).catch(() => setOpts([])), 250);
-    return () => clearTimeout(t);
-  }, [q, kind]);
+    if (!ready) { setOpts([]); setState('idle'); return; }
+    let live = true; setState('busy');
+    const t = setTimeout(() => get<Page<Item>>(`/${kind}`, { q: q.trim(), limit: 8 }).then((r) => { if (live) { setOpts(r.items); setState('idle'); } }).catch(() => { if (live) { setOpts([]); setState('error'); } }), 250);
+    return () => { live = false; clearTimeout(t); };
+  }, [q, ready, kind]);
   return (
     <Field label={label}>
-      {value ? <div className="chips"><span className="chip">{value.name} <a href="#" onClick={(e) => { e.preventDefault(); onChange(null); }} aria-label={`Remove ${value.name}`}>✕</a></span></div>
-        : <><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type 2+ letters to search" aria-label={label} />
-          {opts.length > 0 && <select size={Math.min(opts.length + 1, 6)} onChange={(e) => { const o = opts.find((x) => x.id === e.target.value); if (o) { onChange(o); setQ(''); setOpts([]); } }}>{opts.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>}</>}
+      {value ? <div className="chips"><span className="chip">{value.name} <button type="button" className="chip-x" onClick={() => onChange(null)} aria-label={`Remove ${value.name}`}>✕</button></span></div>
+        : <div className="picker" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false); }}>
+          <input value={q} onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); }} placeholder="Type 2+ letters to search" aria-label={label} />
+          {open && ready && <div className="lp-menu">{state === 'busy' ? <Loading small label="Searching…" /> : state === 'error' ? <div className="muted pad">The search did not work. Please try again.</div> : opts.length === 0 ? <div className="muted pad">No matches</div>
+            : opts.map((o) => <button type="button" key={o.id} onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(o); setQ(''); setOpen(false); }}>{o.name}</button>)}</div>}
+        </div>}
     </Field>
   );
 }

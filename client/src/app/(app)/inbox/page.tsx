@@ -31,7 +31,7 @@ function InboxWelcome({ error, pending, onChanged }: { error: unknown; pending?:
   return (
     <SubLayout nav={<>
       <button className="btn primary" disabled style={{ width: '100%', justifyContent: 'center', padding: 10, marginBottom: 8, opacity: 0.55 }}><Icon name="plus" size={16} /> New email</button>
-      {FOLDERS.map(([f, ic, l]) => <SubItem key={f} icon={ic} on={f === 'inbox'}>{l}</SubItem>)}
+      {FOLDERS.map(([f, ic, l]) => <SubItem key={f} icon={ic} on={f === 'inbox'} disabled>{l}</SubItem>)}
     </>}>
       <ErrorBox error={error} />
       {pending && <div className="banner"><Icon name="mail" size={22} /><div className="grow"><b>{pending.address} is connected.</b><div>Choose what to sync to start seeing your email here.</div></div>
@@ -39,8 +39,8 @@ function InboxWelcome({ error, pending, onChanged }: { error: unknown; pending?:
       {step === 'permissions' && <PermissionStep email={address} provider={guess} shared={shared} onClose={() => setStep(null)} onPreview={() => void onChanged().then(() => setStep('sync'))} />}
       {step === 'sync' && pending && <SyncStep accountId={pending.id} onBack={() => setStep('permissions')} onClose={() => setStep(null)} onStarted={() => { setStep(null); void onChanged(); }} />}
       <div className="hero">
-        <div style={{ display: 'flex', gap: 40, alignItems: 'center' }}>
-          <div style={{ flex: 1 }}>
+        <div className="hero-top">
+          <div>
             <h1>Close deals faster with better email. Smart, secure, configurable <b>Sales Inbox.</b></h1>
             {can('inbox:own') ? <>
               <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Your email address" style={{ width: 340, maxWidth: '100%', margin: '26px 0 10px', display: 'block', padding: '10px 12px' }} />
@@ -51,7 +51,7 @@ function InboxWelcome({ error, pending, onChanged }: { error: unknown; pending?:
               <label className="muted" style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 10, fontSize: 13 }}><input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} /> Shared mailbox (the whole team can see it)</label>
             </> : <p className="muted">Your role cannot connect a mailbox. Ask an admin.</p>}
           </div>
-          <svg width="300" height="260" viewBox="0 0 300 260" aria-hidden="true" style={{ flex: 'none' }}>
+          <svg width="300" height="260" viewBox="0 0 300 260" aria-hidden="true">
             <circle cx="140" cy="130" r="100" fill="none" stroke="#a89ff0" strokeWidth="2" /><circle cx="205" cy="55" r="8" fill="#6c5ce7" /><circle cx="40" cy="130" r="5" fill="#fff" stroke="#a89ff0" strokeWidth="2" /><circle cx="150" cy="230" r="7" fill="#c9c3f5" />
             <rect x="165" y="95" width="95" height="75" rx="8" fill="#b7aef5" /><path d="M165 103l47 35 48-35" fill="none" stroke="#7d6fe6" strokeWidth="3" /><rect x="185" y="62" width="55" height="55" rx="4" fill="#fff" /><path d="M200 90l12-12M214 80l3 3M204 76l2 2" stroke="#6c5ce7" strokeWidth="3" strokeLinecap="round" />
             <circle cx="250" cy="160" r="22" fill="#5b4fe0" /><path d="M241 160a9 9 0 0 1 15-6M259 160a9 9 0 0 1-15 6M256 148v6h-6M244 172v-6h6" stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="round" />

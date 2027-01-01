@@ -1,12 +1,16 @@
 'use client';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { ask } from '@/lib/feedback';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { del, get, post, type Page } from '@/lib/api/client';
-import { Button, ErrorBox } from '@/components/ui';
+import { IconAction, RowActions, Button, ErrorBox, Loading, Saving, Spinner } from '@/components/ui';
 import { Drop, PRIORITIES, PriorityBadge, RangePicker, dayLabel, weekStartOf, iso, addDays } from '@/components/ActivityKit';
 import { Icon } from '@/components/icons';
+import { Pager } from '@/components/Pager';
+import { usePages } from '@/lib/paging';
 import { useMe } from '@/components/AppShell';
 import { useRef_ } from '@/components/Ref';
 import { ChooseFields, People, shortDay, stamp, taskLate, today, useVisible, type Choice, type Phase, type Project, type Task } from './kit';
+import { writeTask } from './writeTask';
 import { TaskPanel } from './TaskPanel';
 
 const COLUMNS: Choice[] = [
@@ -39,24 +43,19 @@ export function Tasks({ projects, phases, onChanged, onOpenProject }: { projects
   const { visible, save, error: prefError } = useVisible('projects.tasks', COLUMNS);
   const [status, setStatus] = useState('open'); const [priority, setPriority] = useState(''); const [assignee, setAssignee] = useState(''); const [project, setProject] = useState(''); const [phase, setPhase] = useState('');
   const [period, setPeriod] = useState<Period>('all'); const [custom, setCustom] = useState({ from: '', to: '' });
-  const [items, setItems] = useState<Task[]>([]); const [next, setNext] = useState<string>(); const [loading, setLoading] = useState(true); const [error, setError] = useState<unknown>();
+  const [error, setError] = useState<unknown>();
   const [picked, setPicked] = useState<string[]>([]); const [modal, setModal] = useState<{ task?: Task } | null>(null); const [choose, setChoose] = useState(false);
-  const load = useCallback(async (cursor?: string) => {
-    setLoading(true);
-    try {
-      const page = await get<Page<Task>>('/project-tasks', { status, priority, assigneeId: assignee, projectId: project, phaseId: phase, ...range(period, custom), limit: 100, cursor });
-      setItems((x) => (cursor ? [...x, ...page.items] : page.items)); setNext(page.nextCursor ?? undefined); setError(undefined);
-    } catch (e) { setError(e); }
-    setLoading(false);
-  }, [status, priority, assignee, project, phase, period, custom]);
-  useEffect(() => { setPicked([]); void load(); }, [load]);
+  const [going, setGoing] = useState<string[]>([]); const busy = going.length > 0;
+  const list = usePages<Task>((cursor, limit) => get<Page<Task>>('/project-tasks', { status, priority, assigneeId: assignee, projectId: project, phaseId: phase, ...range(period, custom), limit, cursor }), [status, priority, assignee, project, phase, period, custom]);
+  const { items, loading, reload: load } = list; const setItems = list.setItems;
+  useEffect(() => setPicked([]), [status, priority, assignee, project, phase, period, custom, list.pager.page]);
   const changed = async () => { await load(); onChanged(); };
   const each = async (ids: string[], fn: (t: Task) => Promise<unknown>) => {
-    let failed: unknown;
+    let failed: unknown; setGoing(ids);
     try { for (const id of ids) await fn(items.find((t) => t.id === id)!); setPicked([]); } catch (e) { failed = e; }
-    await changed(); if (failed) setError(failed);
+    await changed(); setGoing([]); if (failed) setError(failed);
   };
-  const toggle = (t: Task) => each([t.id], () => post(`/project-tasks/${t.id}/${t.done ? 'undone' : 'done'}`, { version: t.version }));
+  const toggle = (t: Task) => each([t.id], () => writeTask('POST', `/project-tasks/${t.id}/${t.done ? 'undone' : 'done'}`, { version: t.version }));
   const name = (id: string) => (id === me.user.id ? me.user.name : users.find((u) => u.id === id)?.name ?? 'Deactivated user');
   const cols = COLUMNS.filter((c) => c.locked || visible[c.key]);
   const cell = (t: Task, k: string): ReactNode => {
@@ -84,7 +83,7 @@ export function Tasks({ projects, phases, onChanged, onOpenProject }: { projects
     <div className="bar">
       {can('projects:create') && <Button variant="primary" onClick={() => setModal({})}><Icon name="plus" size={16} /> Task</Button>}
       <div className="grow" />
-      <span className="count"><button className="tbtn" style={{ padding: 2 }} onClick={() => void load()} aria-label="Refresh" title="Refresh"><Icon name="refresh" size={17} /></button><b>{items.length}{next ? '+' : ''} task{items.length === 1 ? '' : 's'}</b></span>
+      <span className="count"><button className="tbtn" style={{ padding: 2 }} onClick={() => void load()} disabled={loading} aria-label="Refresh" title="Refresh">{loading && items.length ? <Spinner size={16} /> : <Icon name="refresh" size={17} />}</button><b>{list.seen}{list.more ? '+' : ''} task{list.seen === 1 ? '' : 's'}</b></span>
       <Pick label="To-do" value={status} options={[...STATUS]} onPick={setStatus} />
       <Pick label="Priority" value={priority} options={[['', 'Any priority'], ...PRIORITIES.map((p) => [p.key, p.label] as const)]} onPick={setPriority} />
       <Pick label="Assignee" value={assignee} options={[['', 'Any assignee'], ['me', `${me.user.name} (you)`], ...users.filter((u) => u.id !== me.user.id).map((u) => [u.id, u.name] as const)]} onPick={setAssignee} />
@@ -101,29 +100,27 @@ export function Tasks({ projects, phases, onChanged, onOpenProject }: { projects
       <Pick label="Open projects" value={project} options={[['', 'Open projects'], ...projects.map((p) => [p.id, p.title] as const)]} onPick={setProject} />
       <Pick label="Phase" value={phase} options={[['', 'Any phase'], ...phases.map((c) => [c.id, c.name] as const)]} onPick={setPhase} />
     </div>
-    <ErrorBox error={error} />
+    <ErrorBox error={error ?? list.error} />
     {!!prefError && <div className="err">Your column choice could not be saved.</div>}
-    {picked.length > 0 && <div className="bar bulk"><b>{picked.length} selected</b><div className="grow" />
-      {can('projects:update') && <button className="btn sm" onClick={() => void each(picked, (t) => post(`/project-tasks/${t.id}/done`, { version: t.version }))}>Mark as done</button>}
-      {can('projects:delete') && <button className="btn sm" onClick={() => { if (confirm(`Delete ${picked.length} task(s)?`)) void each(picked, (t) => del(`/project-tasks/${t.id}`)); }}>Delete</button>}
+    {picked.length > 0 && <div className="bar bulk"><b>{picked.length} selected</b><Saving on={busy} /><div className="grow" />
+      {can('projects:update') && <button className="btn sm" disabled={busy} onClick={() => void each(picked, (t) => post(`/project-tasks/${t.id}/done`, { version: t.version }))}>Mark as done</button>}
+      {can('projects:delete') && <button className="btn sm" disabled={busy} onClick={async () => { if (await ask(picked.length === 1 ? 'Delete this task?' : `Delete ${picked.length} tasks?`)) void each(picked, (t) => del(`/project-tasks/${t.id}`)); }}>Delete</button>}
       <button className="btn sm" onClick={() => setPicked([])}>Clear</button></div>}
-    <div className="tablewrap"><table className="table acts">
+    <div className={`tablewrap updating ${loading && items.length && !busy ? 'on' : ''}`} aria-busy={loading}><table className="table acts cards">
       <thead><tr><th className="chk"><input type="checkbox" aria-label="Select all" checked={items.length > 0 && picked.length === items.length} onChange={(e) => setPicked(e.target.checked ? items.map((t) => t.id) : [])} /></th><th className="c-done">Done</th>
         {cols.map((c) => <th key={c.key}>{c.label}</th>)}
         <th className="rowmenu"><button className="tbtn" style={{ padding: 2 }} aria-label="Customize columns" title="Customize columns" onClick={() => setChoose(true)}><Icon name="gear" size={17} /></button></th></tr></thead>
-      <tbody>{items.map((t) => <tr key={t.id} className={`${picked.includes(t.id) ? 'sel' : ''} ${t.done ? 'is-done' : ''}`}>
+      <tbody>{items.map((t) => <tr key={t.id} className={`${picked.includes(t.id) ? 'sel' : ''} ${t.done ? 'is-done' : ''} ${going.includes(t.id) ? 'is-busy' : ''}`}>
         <td className="chk"><input type="checkbox" aria-label={`Select ${t.subject}`} checked={picked.includes(t.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, t.id] : picked.filter((x) => x !== t.id))} /></td>
-        <td className="c-done"><input type="checkbox" className="round" aria-label={`Done: ${t.subject}`} checked={t.done} disabled={!can('projects:update')} onChange={() => void toggle(t)} /></td>
-        {cols.map((c) => <td key={c.key}><div className="cell-in">{cell(t, c.key)}</div></td>)}
-        <td className="rowmenu"><Drop align="right" width={150} trigger={(o) => <button className="tbtn" style={{ padding: 2 }} aria-label={`${t.subject} options`} onClick={o}><Icon name="more" size={15} /></button>}>
-          {(close) => <><button onClick={() => { close(); setModal({ task: t }); }}><Icon name="pencil" size={15} /> Open</button>
-            {can('projects:delete') && <button onClick={() => { close(); if (confirm('Delete this task?')) void each([t.id], () => del(`/project-tasks/${t.id}`)); }}><Icon name="trash" size={15} /> Delete</button>}</>}
-        </Drop></td>
+        <td className="c-done" data-label="Done"><input type="checkbox" className="round" aria-label={`Done: ${t.subject}`} checked={t.done} disabled={!can('projects:update') || busy} onChange={() => void toggle(t)} /></td>
+        {cols.map((c) => <td key={c.key} data-label={c.label}><div className="cell-in">{cell(t, c.key)}</div></td>)}
+        <td className="rowmenu"><RowActions><IconAction icon={can('projects:update') ? 'pencil' : 'eye'} label={`${can('projects:update') ? 'Edit' : 'View'} ${t.subject}`} onClick={() => setModal({ task: t })} />
+          {can('projects:delete') && <IconAction danger icon="trash" label={`Delete ${t.subject}`} disabled={busy} onClick={async () => { if (await ask('Delete this task?')) void each([t.id], () => del(`/project-tasks/${t.id}`)); }} />}</RowActions></td>
       </tr>)}</tbody>
     </table></div>
     {!loading && items.length === 0 && <div className="empty">No tasks match.</div>}
-    {loading && <div className="empty">Loading…</div>}
-    {next && !loading && <div style={{ textAlign: 'center', marginTop: 10 }}><Button onClick={() => void load(next)}>Load more</Button></div>}
+    {loading && items.length === 0 && <Loading />}
+    <Pager {...list.pager} />
     {modal && <TaskPanel task={modal.task} siblings={items} defaults={{ projectId: project || undefined }} projects={projects} phases={phases} onClose={() => setModal(null)} onChanged={() => void changed()} onOpenProject={onOpenProject} />}
     {choose && <ChooseFields title="Customize columns" choices={COLUMNS} visible={visible} onSave={save} onClose={() => setChoose(false)} />}
   </>);

@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { get, post } from '@/lib/api/client';
 import { DEV_BYPASS } from '@/lib/auth';
-import { Button, ErrorBox, Modal, useAction } from './ui';
+import { Button, ErrorBox, Loading, Modal, useAction } from './ui';
 import { Icon } from './icons';
 
 export type MailProviderKey = 'google' | 'microsoft';
@@ -68,10 +68,10 @@ export function SyncStep({ accountId, onBack, onClose, onStarted }: { accountId:
       <p className="sublabel">Synced folders</p>
       {radio(all, () => setAll(true), 'Sync emails from all folders')}
       {radio(!all, () => setAll(false), 'Select folders to sync emails from')}
-      {!all && <div className="folderlist">{!folders ? <span className="muted">Loading folders…</span> : folders.map((f) => <label key={f.id}><input type="checkbox" checked={picked.includes(f.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, f.id] : picked.filter((x) => x !== f.id))} /> {f.name}</label>)}</div>}
+      {!all && <div className="folderlist">{!folders ? (a.error ? <span className="muted">The folders could not be loaded.</span> : <Loading small label="Loading folders…" />) : folders.map((f) => <label key={f.id}><input type="checkbox" checked={picked.includes(f.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, f.id] : picked.filter((x) => x !== f.id))} /> {f.name}</label>)}</div>}
       <div className="actions">
         <Button onClick={onBack}><Icon name="chevronRight" size={15} style={{ transform: 'rotate(180deg)' }} /> Back</Button>
-        <div style={{ flex: 1 }} />
+        <div className="grow" />
         <Button onClick={onClose}>Cancel</Button>
         <Button variant="primary" busy={a.busy} disabled={!all && picked.length === 0} onClick={() => a.run(async () => { await post(`/integrations/accounts/${accountId}/start-sync`, { visibility, pastDays, folders: all ? null : picked }); onStarted(); })}>Start sync</Button>
       </div>

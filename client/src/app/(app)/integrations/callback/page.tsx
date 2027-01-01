@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { post } from '@/lib/api/client';
 import { errorMessage } from '@/lib/hooks';
+import { Loading } from '@/components/ui';
 
 export default function OAuthCallback() {
   const [msg, setMsg] = useState('Finishing the connection…'); const [bad, setBad] = useState(false);
@@ -16,5 +17,6 @@ export default function OAuthCallback() {
         window.location.replace(mail?.setupPending ? `/inbox/?setup=${mail.id}` : saved.back ?? '/settings/');
       }).catch((e) => { setBad(true); setMsg(errorMessage(e)); });
   }, []);
-  return <div className={bad ? 'err' : 'empty'} role="status">{msg} {bad && <a href="/settings/">Back to settings</a>}</div>;
+  if (!bad) return <Loading label={msg} />;
+  return <div className="err" role="alert">{msg} <a href="/settings/">Back to settings</a></div>;
 }

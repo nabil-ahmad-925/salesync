@@ -1,8 +1,12 @@
 'use client';
+import { go } from '@/lib/nav';
+import { ask, notify } from '@/lib/feedback';
+import { EditDealModal, type DealFull } from '@/components/deals/EditDeal';
+import { currencyOptions } from '@/lib/currency';
 import { useState } from 'react';
 import { get, patch, post, del, type Page } from '@/lib/api/client';
 import { useFetch, useRouteId } from '@/lib/hooks';
-import { Badge, Button, DetailLink, ErrorBox, Field, Loading, Modal, dateOnly, money, useAction } from '@/components/ui';
+import { Badge, Button, DetailLink, ErrorBox, Field, Loading, Modal, Saving, dateOnly, money, useAction } from '@/components/ui';
 import { Pop, useCrumbs, useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
 import { Followers, Layout, Line, KV, Section } from '@/components/Detail';
@@ -14,7 +18,6 @@ import type { Deal } from '@shared/types/deal';
 import type { Contact } from '@shared/types/contact';
 import type { Organization } from '@shared/types/organization';
 
-type DealFull = Deal & { contact: Contact | null; organization: Organization | null; participants: Contact[]; owner: { id: string; name: string } | null; originLead: { id: string; title: string } | null; pipeline: PipelineFull | null };
 interface Project { id: string; title: string; linkedDealIds: string[]; version: number }
 type Editing = 'deal' | 'contact' | 'organization' | 'project' | 'lost' | null;
 const daysIn = (iso: string) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000));
@@ -26,7 +29,7 @@ export default function DealView() {
   const { data: d, error, reload } = useFetch(() => (id ? get<DealFull>(`/deals/${id}`) : Promise.resolve(undefined)), [id]);
   const projects = useFetch(() => (can('projects:read') ? get<Page<Project>>('/projects', { limit: 100 }) : Promise.resolve({ items: [] as Project[] })), [can('projects:read')]);
   const [editing, setEditing] = useState<Editing>(null); const [history, setHistory] = useState(0);
-  useCrumbs('Deals');
+  useCrumbs('Deals', d?.title ?? '…');
   if (error) return <ErrorBox error={error} />;
   if (!d) return <Loading />;
   const stages = d.pipeline?.stages ?? []; const curIdx = stages.findIndex((s) => s.id === d.stageId);
@@ -46,26 +49,26 @@ export default function DealView() {
   return (
     <>
       <div className="detail-head">
-        <h1>{d.title}</h1>
+        <h1>{d.title}</h1><Saving on={a.busy} />
         <OwnerPick ownerId={d.ownerId} canEdit={writable} onChange={(ownerId) => act(() => patch(`/deals/${d.id}`, { ownerId }))} />
         <Followers ids={d.followerIds} canEdit={writable} onChange={(next) => act(() => patch(`/deals/${d.id}`, { followerIds: next }))} />
         {writable && open && <>
           <div className="split green"><Button variant="ok" busy={a.busy} onClick={() => act(() => post(`/deals/${d.id}/won`))}>Won</Button>
-            {can('projects:create') && <Pop trigger={(t) => <Button variant="ok" aria-label="More ways to win" onClick={t}><Icon name="chevronDown" size={14} /></Button>}>
+            {can('projects:create') && <Pop trigger={(t) => <Button variant="ok" aria-label="More ways to win" disabled={a.busy} onClick={t}><Icon name="chevronDown" size={14} /></Button>}>
               <button onClick={winWithProject}><Icon name="projects" size={16} /> Won and create a project</button>
             </Pop>}</div>
-          <Button variant="danger" onClick={() => setEditing('lost')}>Lost</Button></>}
-        {writable && !open && <><Badge color={d.status === 'won' ? '#1f8a3c' : '#d8452f'}>{d.status === 'won' ? 'Won' : 'Lost'}</Badge><Button onClick={() => act(() => post(`/deals/${d.id}/reopen`))}>Reopen</Button></>}
+          <Button variant="danger" disabled={a.busy} onClick={() => setEditing('lost')}>Lost</Button></>}
+        {writable && !open && <><Badge color={d.status === 'won' ? '#1f8a3c' : '#d8452f'}>{d.status === 'won' ? 'Won' : 'Lost'}</Badge><Button busy={a.busy} onClick={() => act(() => post(`/deals/${d.id}/reopen`))}>Reopen</Button></>}
         <Pop trigger={(t) => <button className="btn icon" onClick={t} aria-label="More actions"><Icon name="more" size={18} /></button>}>
           {writable && <button onClick={() => setEditing('deal')}><Icon name="pencil" size={16} /> Edit deal</button>}
-          {(can('deals:delete') || (can('deals:delete_own') && d.ownerId === me.user.id)) && <button style={{ color: 'var(--bad)' }} onClick={async () => { if (confirm('Delete this deal?')) { await del(`/deals/${d.id}`); window.location.href = '/deals/'; } }}><Icon name="trash" size={16} /> Delete deal</button>}
+          {(can('deals:delete') || (can('deals:delete_own') && d.ownerId === me.user.id)) && <button style={{ color: 'var(--bad)' }} onClick={async () => { if (await ask('Delete this deal?')) await a.run(async () => { await del(`/deals/${d.id}`); notify('The deal was deleted.'); go('/deals/'); }); }}><Icon name="trash" size={16} /> Delete deal</button>}
         </Pop>
       </div>
       <ErrorBox error={a.error} />
       <div className="stagebar" role="group" aria-label="Stage">
-        {stages.map((s, i) => <div key={s.id} className={i < curIdx ? 'done' : i === curIdx ? 'cur' : ''} onClick={() => writable && open && i !== curIdx && move(d.pipelineId, s.id)} title={i === curIdx ? `${days(daysIn(d.stageChangedAt))} in this stage` : `Move to ${s.name}`}>{i === curIdx ? `${days(daysIn(d.stageChangedAt))} · ${s.name}` : s.name}</div>)}</div>
+        {stages.map((s, i) => <button type="button" key={s.id} aria-current={i === curIdx ? 'step' : undefined} disabled={a.busy || !writable || !open || i === curIdx} className={i < curIdx ? 'done' : i === curIdx ? 'cur' : ''} onClick={() => void move(d.pipelineId, s.id)} title={i === curIdx ? `${days(daysIn(d.stageChangedAt))} in this stage` : `Move to ${s.name}`}>{i === curIdx ? `${days(daysIn(d.stageChangedAt))} · ${s.name}` : s.name}</button>)}</div>
       <div className="crumbline"><a href="/deals/">{d.pipeline?.name}</a> <span className="muted">→</span>
-        {writable && open ? <Pop align="left" trigger={(t) => <button className="linkish" onClick={t} aria-label="Change pipeline or stage">{stages[curIdx]?.name}</button>}>
+        {writable && open ? <Pop align="left" trigger={(t) => <button className="linkish" disabled={a.busy} onClick={t} aria-label="Change pipeline or stage">{stages[curIdx]?.name}</button>}>
           <div style={{ minWidth: 220, maxHeight: 320, overflow: 'auto' }}>{ref.pipelines.map((p) => <div key={p.id}><div className="menuhead">{p.name}</div>
             {p.stages.map((s) => <button key={s.id} disabled={s.id === d.stageId} onClick={() => move(p.id, s.id)}>{s.name}{s.id === d.stageId && <Icon name="check" size={15} />}</button>)}</div>)}</div>
         </Pop> : <span>{stages[curIdx]?.name}</span>}
@@ -80,8 +83,9 @@ export default function DealView() {
             <Line icon="contact" action={writable ? <a href="#" onClick={click(() => document.getElementById('participants')?.scrollIntoView({ behavior: 'smooth' }))}>+ Participants</a> : null}>
               {d.contact ? <><DetailLink kind="contacts" id={d.contact.id}>{d.contact.name}</DetailLink>{writable && <button className="tbtn" style={{ padding: 2 }} aria-label="Change contact person" onClick={() => setEditing('contact')}><Icon name="pencil" size={15} /></button>}</>
                 : writable ? <a href="#" onClick={click(() => setEditing('contact'))}>Link a person</a> : <span className="muted">No person</span>}</Line>
-            <Line icon="note">{d.labelIds.length ? d.labelIds.map((l) => { const x = ref.labels.find((y) => y.id === l); return x ? <Badge key={l} color={x.color}>{x.name}</Badge> : null; }) : <a href="#" onClick={click(() => setEditing('deal'))}>Add labels</a>}</Line>
-            <Line icon="flag">{d.expectedCloseDate ? <>Expected close {dateOnly(d.expectedCloseDate)}</> : <a href="#" onClick={click(() => setEditing('deal'))}>Set expected close date</a>}</Line>
+            <Line icon="note">{d.labelIds.length ? d.labelIds.map((l) => { const x = ref.labels.find((y) => y.id === l); return x ? <Badge key={l} color={x.color}>{x.name}</Badge> : null; }) : writable ? <button className="linkish" onClick={() => setEditing('deal')}>Add labels</button> : <span className="muted">No labels</span>}</Line>
+            <Line icon="flag">{d.expectedCloseDate ? <>Expected close {dateOnly(d.expectedCloseDate)}</> : writable ? <button className="linkish" onClick={() => setEditing('deal')}>Set expected close date</button> : <span className="muted">No expected close date</span>}</Line>
+            {projects.loading && !projects.data && can('projects:read') && <Loading small label="Loading projects…" />}
             {linkedProjects.map((p) => <Line key={p.id} icon="projects"><a href="/projects/">{p.title}</a></Line>)}
             {can('projects:create') && <button className="linkish addline" onClick={() => setEditing('project')}><Icon name="plus" size={15} /> Project</button>}
           </Section>
@@ -105,7 +109,7 @@ export default function DealView() {
             {d.participants.map((p) => <Line key={p.id} icon="contact" action={writable ? <a href="#" onClick={click(() => void act(() => patch(`/deals/${d.id}`, { participantIds: d.participantIds.filter((x) => x !== p.id) })))} aria-label={`Remove ${p.name}`}>Remove</a> : null}><DetailLink kind="contacts" id={p.id}>{p.name}</DetailLink></Line>)}
             {writable && <RecordPicker label="Add participant" kind="contacts" value={null} onChange={(v) => v && v.id !== d.contactId && !d.participantIds.includes(v.id) && act(() => patch(`/deals/${d.id}`, { participantIds: [...d.participantIds, v.id] }))} />}
           </Section></div>
-          <Section title="Overview" tools={<button className="tbtn" style={{ padding: 2 }} aria-label="Refresh" onClick={() => void refresh()}><Icon name="refresh" size={16} /></button>}>
+          <Section title="Overview" tools={<button className="tbtn" style={{ padding: 2 }} aria-label="Refresh" disabled={a.busy} onClick={() => void a.run(refresh)}><Icon name="refresh" size={16} /></button>}>
             <KV k="Deal age">{days(daysIn(d.createdAt))}</KV>
             <KV k="Inactive">{d.lastActivityAt ? days(daysIn(d.lastActivityAt)) : 'No activity yet'}</KV>
             <KV k="In this stage">{days(daysIn(d.stageChangedAt))}</KV>
@@ -117,7 +121,7 @@ export default function DealView() {
         right={<RecordTabs key={history} kind="deal" id={d.id} dealId={d.id} contactId={d.contactId} organizationId={d.organizationId} onChanged={reload} related={{ contact: d.contact?.name, organization: d.organization?.name }} />}
       />
       {editing === 'lost' && <LostModal onClose={() => setEditing(null)} onLost={(reason) => { setEditing(null); void act(() => post(`/deals/${d.id}/lost`, { reason })); }} />}
-      {editing === 'deal' && <EditModal deal={d} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
+      {editing === 'deal' && <EditDealModal deal={d} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
       {(editing === 'contact' || editing === 'organization') && <LinkModal deal={d} kind={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
       {editing === 'project' && <ProjectModal deal={d} others={(projects.data?.items ?? []).filter((p) => !p.linkedDealIds.includes(d.id))} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
     </>
@@ -150,7 +154,7 @@ function ProjectModal({ deal, others, onClose, onSaved }: { deal: DealFull; othe
   return <Modal title="Add a project" onClose={onClose}>
     <ErrorBox error={a.error ?? columns.error} />
     {others.length > 0 && <Field label="Link an existing project"><select aria-label="Existing project" value={existing} onChange={(e) => setExisting(e.target.value)}><option value="">No, create a new one</option>{others.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</select></Field>}
-    {!existing && (columns.data && columns.data.length === 0 ? <p className="muted">There is no project column yet. Add one under <a href="/projects/">Projects</a> first.</p> : <>
+    {!existing && (columns.loading && !columns.data ? <Loading small label="Loading project columns…" /> : columns.data && columns.data.length === 0 ? <p className="muted">There is no project column yet. Add one under <a href="/projects/">Projects</a> first.</p> : <>
       <Field label="Project title"><input value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
       <Field label="Column"><select aria-label="Column" value={column} onChange={(e) => setColumn(e.target.value)}>{columns.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field></>)}
     <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!existing && (!title.trim() || !column)} onClick={() => a.run(async () => {
@@ -160,25 +164,4 @@ function ProjectModal({ deal, others, onClose, onSaved }: { deal: DealFull; othe
       onSaved();
     })}>Save</Button></div>
   </Modal>;
-}
-
-function EditModal({ deal, onClose, onSaved }: { deal: DealFull; onClose: () => void; onSaved: () => void }) {
-  const ref = useRef_(); const a = useAction();
-  const [f, setF] = useState({ title: deal.title, amount: String(deal.value.amount), currency: deal.value.currency, expectedCloseDate: deal.expectedCloseDate ?? '', ownerId: deal.ownerId, sourceChannelId: deal.sourceChannelId ?? '', labelIds: deal.labelIds, probability: deal.probability === null ? '' : String(deal.probability) });
-  return (
-    <Modal title="Edit deal" onClose={onClose}>
-      <ErrorBox error={a.error} />
-      <Field label="Title"><input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
-      <div className="row"><Field label="Value"><input type="number" min={0} value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field><Field label="Currency"><input maxLength={3} value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value.toUpperCase() })} /></Field></div>
-      <div className="row"><Field label="Owner"><select value={f.ownerId} onChange={(e) => setF({ ...f, ownerId: e.target.value })}>{ref.users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></Field>
-        <Field label="Expected close"><input type="date" value={f.expectedCloseDate} onChange={(e) => setF({ ...f, expectedCloseDate: e.target.value })} /></Field></div>
-      {deal.pipeline?.dealProbabilityEnabled && <Field label="Probability % (blank = use the stage's)"><input type="number" min={0} max={100} value={f.probability} onChange={(e) => setF({ ...f, probability: e.target.value })} /></Field>}
-      <Field label="Source channel"><select value={f.sourceChannelId} onChange={(e) => setF({ ...f, sourceChannelId: e.target.value })}><option value="">–</option>{ref.channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-      <Field label="Labels"><div className="chips">{ref.labels.filter((l) => l.entityTypes.includes('deal')).map((l) => <label key={l.id} className="chip"><input type="checkbox" checked={f.labelIds.includes(l.id)} onChange={(e) => setF({ ...f, labelIds: e.target.checked ? [...f.labelIds, l.id] : f.labelIds.filter((x) => x !== l.id) })} /> {l.name}</label>)}</div></Field>
-      <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!f.title.trim()} onClick={() => a.run(async () => {
-        await patch(`/deals/${deal.id}`, { title: f.title, value: { amount: Number(f.amount), currency: f.currency }, ownerId: f.ownerId, expectedCloseDate: f.expectedCloseDate || null, sourceChannelId: f.sourceChannelId || null, labelIds: f.labelIds, probability: f.probability === '' ? null : Number(f.probability), version: deal.version });
-        onSaved();
-      })}>Save</Button></div>
-    </Modal>
-  );
 }

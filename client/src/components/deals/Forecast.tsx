@@ -1,11 +1,12 @@
 'use client';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { DndContext, DragOverlay, PointerSensor, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { DndContext, DragOverlay, useDroppable, type DragEndEvent } from '@dnd-kit/core';
 import { patch, type Query } from '@/lib/api/client';
 import { ErrorBox, Loading, money } from '@/components/ui';
 import { useMe } from '@/components/AppShell';
 import { useRef_ } from '@/components/Ref';
 import { Icon } from '@/components/icons';
+import { columnSteps, useDragSensors } from '@/lib/drag';
 import { getAll, useNames } from './names';
 import type { Deal } from '@shared/types/deal';
 
@@ -13,7 +14,7 @@ export type ForecastCard = Deal & { organization: { id: string; name: string } |
 type Sums = Record<string, number>;
 const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 const add = (s: Sums, currency: string, v: number) => { s[currency] = (s[currency] ?? 0) + v; };
-const show = (s: Sums, fallback: string) => Object.entries(s).map(([c, v]) => money({ amount: Math.round(v * 100) / 100, currency: c })).join(' + ') || `${fallback}0`;
+const show = (s: Sums, fallback: string) => Object.entries(s).map(([c, v]) => money({ amount: Math.round(v * 100) / 100, currency: c })).join(' + ') || `${fallback}\u00a00`;
 
 function Month({ id, label, weighted, won, total, currency, children }: { id: string; label: string; weighted: Sums; won: Sums; total: Sums; currency: string; children: ReactNode }) {
   const { setNodeRef, isOver } = useDroppable({ id });
@@ -34,11 +35,12 @@ export function Forecast({ pipelineId, query, showLost, offset, months, tick, re
 }) {
   const { can, me } = useMe(); const { users, pipelines } = useRef_();
   const [deals, setDeals] = useState<Deal[]>(); const [error, setError] = useState<unknown>(); const [active, setActive] = useState<string | null>(null);
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const sensors = useDragSensors(columnSteps); const [loading, setLoading] = useState(true); const seq = useRef(0);
   const q = JSON.stringify(query);
   const load = useCallback(async () => {
-    try { setDeals((await getAll<Deal>('/deals', JSON.parse(q) as Query)).items.filter((d) => d.pipelineId === pipelineId && (showLost || d.status !== 'lost'))); setError(undefined); }
-    catch (e) { setError(e); setDeals([]); }
+    const mine = ++seq.current; setLoading(true);
+    try { const all = (await getAll<Deal>('/deals', JSON.parse(q) as Query)).items; if (mine !== seq.current) return; setDeals(all.filter((d) => d.pipelineId === pipelineId && (showLost || d.status !== 'lost'))); setError(undefined); }
+    catch (e) { if (mine === seq.current) { setError(e); setDeals([]); } } finally { if (mine === seq.current) setLoading(false); }
   }, [q, pipelineId, showLost]);
   useEffect(() => { void load(); }, [load, tick]);
   const orgs = useNames('organizations', deals?.map((d) => d.organizationId) ?? []);
@@ -80,7 +82,7 @@ export function Forecast({ pipelineId, query, showLost, offset, months, tick, re
       <ErrorBox error={error} />
       {undated > 0 && <div className="muted" style={{ marginBottom: 8 }}>{undated} open deal{undated === 1 ? ' has' : 's have'} no expected close date, so {undated === 1 ? 'it is' : 'they are'} not shown here.</div>}
       <DndContext sensors={sensors} onDragStart={(e) => setActive(String(e.active.id))} onDragEnd={onDragEnd} onDragCancel={() => setActive(null)}>
-        <div className="forecast" style={{ gridTemplateColumns: `repeat(${months}, minmax(220px, 1fr))` }}>
+        <div className={`forecast updating ${loading && !active ? 'on' : ''}`} aria-busy={loading} style={{ gridTemplateColumns: `repeat(${months}, minmax(220px, 1fr))` }}>
           {columns.map((c) => {
             const key = monthKey(c); const list = deals.filter((d) => d.expectedCloseDate?.startsWith(key));
             const weighted: Sums = {}; const won: Sums = {}; const total: Sums = {};

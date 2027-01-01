@@ -1,10 +1,13 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { ask } from '@/lib/feedback';
+import { useState } from 'react';
 import { del, get, patch, post } from '@/lib/api/client';
 import { useFetch } from '@/lib/hooks';
-import { Button, ErrorBox, Field, Loading, useAction } from '@/components/ui';
+import { IconAction, RowActions, Button, ErrorBox, Field, Loading, Modal, useAction } from '@/components/ui';
 import { useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
+import { Pager } from '@/components/Pager';
+import { useSlices } from '@/lib/paging';
 import type { Permission } from '@shared/types/permissions';
 import type { Role } from '@shared/types/role';
 
@@ -76,7 +79,6 @@ export function RoleForm({ role, base = '/roles', onClose, onSaved }: { role?: R
   const [description, setDescription] = useState(role?.description ?? '');
   const [color, setColor] = useState(role?.color ?? COLORS[0]!);
   const [open, setOpen] = useState<string[]>(view || role ? modules.map((m) => m.name) : [modules[0]!.name]);
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); } }; window.addEventListener('keydown', k, true); return () => window.removeEventListener('keydown', k, true); }, [onClose]);
 
   const grantable = (p: Permission) => !view && can(p);
   const setMany = (subs: Sub[], on: boolean) => setSelected((cur) => {
@@ -93,8 +95,7 @@ export function RoleForm({ role, base = '/roles', onClose, onSaved }: { role?: R
   const title = view ? `${name} permissions` : role ? 'Edit role' : 'Create new role';
 
   return (
-    <div className="overlay" onMouseDown={(e) => { e.stopPropagation(); if (e.target === e.currentTarget) onClose(); }}>
-      <div className="modal role-modal" role="dialog" aria-label={title}>
+    <Modal title={title} className="role-modal" bare onClose={onClose}>
         <div className="rm-head">
           <span className="rm-badge"><Icon name="lock" size={18} /></span>
           <div><h2>{title}</h2><div className="muted">{!view ? 'Choose what this role can see and do' : role?.isSystem ? 'Built-in roles cannot be changed' : 'What this role can see and do'}</div></div>
@@ -143,19 +144,20 @@ export function RoleForm({ role, base = '/roles', onClose, onSaved }: { role?: R
           <Button onClick={onClose}>{view ? 'Close' : 'Cancel'}</Button>
           {!view && <Button variant="primary" busy={a.busy} disabled={!name.trim() || selected.size === 0} onClick={() => void save()}>{role ? 'Save role' : 'Create role'}</Button>}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
 export function RolesSettings({ company }: { company?: { id: string; name: string } }) {
   const base = company ? `/tenants/${company.id}/roles` : '/roles';
-  const { can } = useMe(); const a = useAction();
+  const { can } = useMe(); const a = useAction(); const [going, setGoing] = useState<string | null>(null);
   const roles = useFetch(() => get<{ items: Role[] }>(base).then((r) => r.items), [base]);
   const [form, setForm] = useState<{ role?: Role; view?: boolean } | null>(null);
   const sorted = [...(roles.data ?? [])].sort((x, y) => (x.isSystem ? BUILT_IN.indexOf(x.name) : 99) - (y.isSystem ? BUILT_IN.indexOf(y.name) : 99) || x.name.localeCompare(y.name));
-  const remove = (r: Role) => {
-    if (confirm(`Delete the role "${r.name}"?`)) void a.run(async () => { await del(`${base}/${r.id}`); await roles.reload(); });
+  const { rows: onPage, pager } = useSlices(sorted);
+  const remove = async (r: Role) => {
+    if (!await ask(`Delete the role "${r.name}"?`)) return;
+    setGoing(r.id); void a.run(async () => { await del(`${base}/${r.id}`); await roles.reload(); });
   };
   const allowed = (r: Role) => {
     const held = expandPermissions(r.permissions);
@@ -170,20 +172,21 @@ export function RolesSettings({ company }: { company?: { id: string; name: strin
       </div>
       <ErrorBox error={roles.error} /><ErrorBox error={a.error} />
       {!roles.data && !roles.error && <Loading />}
-      {sorted.length > 0 && <table className="table">
+      {sorted.length > 0 && <div className="tablewrap"><table className="table cards">
         <thead><tr><th>Role</th><th>Has access to</th><th aria-label="Actions" /></tr></thead>
-        <tbody>{sorted.map((r) => (
+        <tbody>{onPage.map((r) => (
           <tr key={r.id}>
-            <td style={{ whiteSpace: 'nowrap' }}><span className="rm-dot" style={{ background: r.color ?? '#9a9aad' }} /><b style={{ fontWeight: 600 }}>{roleName(r)}</b>
+            <td data-label="Role" style={{ whiteSpace: 'nowrap' }}><span className="rm-dot" style={{ background: r.color ?? '#9a9aad' }} /><b style={{ fontWeight: 600 }}>{roleName(r)}</b>
               <span className="chip" style={{ marginLeft: 8 }}>{r.isSystem ? 'Built-in' : 'Custom'}</span>{r.description && <div className="muted" style={{ fontSize: 12.5, whiteSpace: 'normal' }}>{r.description}</div>}</td>
-            <td className="muted">{allowed(r)}</td>
-            <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
-              <Button small onClick={() => setForm({ role: r, view: true })}>View permissions</Button>{' '}
-              {!r.isSystem && can('roles:update') && <Button small onClick={() => setForm({ role: r })}>Edit</Button>}{' '}
-              {!r.isSystem && can('roles:delete') && <Button small variant="danger" disabled={a.busy} onClick={() => remove(r)}>Delete</Button>}
+            <td data-label="Has access to" className="muted">{allowed(r)}</td>
+            <td className="rowmenu" style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+              <RowActions><IconAction icon="eye" label={`View permissions of ${roleName(r)}`} onClick={() => setForm({ role: r, view: true })} />
+              {!r.isSystem && can('roles:update') && <IconAction icon="pencil" label={`Edit ${roleName(r)}`} onClick={() => setForm({ role: r })} />}
+              {!r.isSystem && can('roles:delete') && <IconAction danger icon="trash" label={`Delete ${roleName(r)}`} busy={a.busy && going === r.id} disabled={a.busy} onClick={() => void remove(r)} />}</RowActions>
             </td>
           </tr>))}</tbody>
-      </table>}
+      </table></div>}
+      <Pager {...pager} />
       {form && <RoleForm role={form.role} base={base} onClose={() => setForm(null)} onSaved={form.view ? undefined : () => { setForm(null); void roles.reload(); }} />}
     </>
   );

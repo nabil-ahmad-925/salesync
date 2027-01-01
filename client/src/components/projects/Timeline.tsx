@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Drop, iso, parseDay } from '@/components/ActivityKit';
 import { Icon } from '@/components/icons';
+import { Loading } from '@/components/ui';
+import { notifyError } from '@/lib/feedback';
 import { all, daysBetween, isLate, shift, shortDay, taskLate, today, type Project, type Task } from './kit';
 
 const ZOOM = { Week: 26, Month: 8, Quarter: 3 } as const;
@@ -25,7 +27,7 @@ export function Timeline({ projects, onOpen, onTask }: { projects: Project[]; on
   const toggle = (id: string) => {
     if (open[id]) { const { [id]: _gone, ...rest } = open; void _gone; setOpen(rest); return; }
     setOpen({ ...open, [id]: 'loading' });
-    void all<Task>('/project-tasks', { projectId: id, status: 'all' }).then((t) => setOpen((o) => ({ ...o, [id]: t }))).catch(() => setOpen((o) => ({ ...o, [id]: [] })));
+    void all<Task>('/project-tasks', { projectId: id, status: 'all' }).then((t) => setOpen((o) => ({ ...o, [id]: t }))).catch((e) => { notifyError(e); setOpen(({ [id]: _gone, ...rest }) => { void _gone; return rest; }); });
   };
   const rows = [...projects].sort((a, b) => {
     const va = a[sort] ?? ''; const vb = b[sort] ?? '';
@@ -61,7 +63,7 @@ export function Timeline({ projects, onOpen, onTask }: { projects: Project[]; on
             <div className="g-track" style={{ width }}><div className="g-today" style={{ left: x(now) }} />
               {b ? <button className={`g-bar ${isLate(p) ? 'late' : ''}`} style={b} onClick={() => onOpen(p)} title={`${p.title}: ${p.startDate ? shortDay(p.startDate) : '?'} – ${p.endDate ? shortDay(p.endDate) : '?'}, ${p.progress.percent}% done`}><span style={{ width: `${p.progress.percent}%` }} /></button>
                 : <span className="g-nodate" style={{ left: x(now) + 8 }}>No dates</span>}</div></div>
-          {tasks === 'loading' && <div className="g-row sub"><div className="g-name muted">Loading…</div></div>}
+          {tasks === 'loading' && <div className="g-row sub"><div className="g-name"><Loading small label="Loading tasks…" /></div></div>}
           {Array.isArray(tasks) && tasks.length === 0 && <div className="g-row sub"><div className="g-name muted">No tasks</div></div>}
           {Array.isArray(tasks) && tasks.map((t) => { const tb = bar(t.startDate, t.dueDate); return <div className="g-row sub" key={t.id}>
             <div className="g-name"><button className={`linkish plain ${t.done ? 'struck' : ''}`} onClick={() => onTask(t)}>{t.subject}</button></div>

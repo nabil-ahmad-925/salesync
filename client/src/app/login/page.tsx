@@ -5,6 +5,7 @@ import { DEV_BYPASS, authErrorMessage, configureAuth, getAccessToken, getRemembe
 import { AuthCard, AuthForm, AuthInput, PasswordInput, PasswordRules, SubmitButton } from '@/components/AuthUI';
 import { Loading } from '@/components/ui';
 import { destinationAfterSignIn } from '@/lib/routing';
+import { notify, notifyError } from '@/lib/feedback';
 
 type Step =
   | { kind: 'signin' }
@@ -37,7 +38,8 @@ export default function LoginPage() {
     (async () => { if (DEV_BYPASS || (await getAccessToken())) window.location.replace(await destinationAfterSignIn(dest)); else setReady(true); })();
   }, []);
 
-  const finish = async () => window.location.replace(await destinationAfterSignIn(next));
+  // Never settles, so the button keeps its spinner until the next page opens.
+  const finish = async () => { window.location.replace(await destinationAfterSignIn(next)); await new Promise<void>(() => undefined); };
   const resetUrl = () => `/forgot-password/?email=${encodeURIComponent(email.trim().toLowerCase())}&required=1`;
 
   async function handle(out: SignInOutput): Promise<void> {
@@ -106,7 +108,7 @@ export default function LoginPage() {
         <ol className="auth-steps">
           <li>In your authenticator app, add an account and choose to enter a setup key. On a phone you can instead <a href={step.uri}>open this link</a>.</li>
           <li>Enter this key: <code className="auth-secret">{step.secret.replace(/(.{4})/g, '$1 ').trim()}</code>
-            <button type="button" className="linkish" onClick={() => void navigator.clipboard?.writeText(step.secret)}>Copy</button></li>
+            <button type="button" className="linkish" onClick={() => void navigator.clipboard.writeText(step.secret).then(() => notify('Key copied.')).catch(notifyError)}>Copy</button></li>
           <li>Type the 6-digit code the app shows.</li>
         </ol>
         {codeInput}

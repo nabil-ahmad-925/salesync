@@ -6,6 +6,8 @@ import { Badge, Button, Empty, ErrorBox, Field, Loading, Modal, dateOnly, useAct
 import { useCrumbs } from '@/components/AppShell';
 import { RolesSettings } from '@/components/RolesSettings';
 import { Icon } from '@/components/icons';
+import { Pager } from '@/components/Pager';
+import { useSlices } from '@/lib/paging';
 import type { AdminInviteStatus, Tenant } from '@shared/types/tenant';
 
 type Company = Tenant & { adminStatus: AdminInviteStatus; isPlatform: boolean };
@@ -13,8 +15,8 @@ type Company = Tenant & { adminStatus: AdminInviteStatus; isPlatform: boolean };
 const STATUS: Record<AdminInviteStatus, [string, string, string]> = {
   invited: ['Invited', '#b45309', 'Has the email, has not signed in yet'],
   active: ['Active', '#1f8a3c', 'Signed in and set their own password'],
-  disabled: ['Disabled', '#6b7280', 'Their account is turned off in Cognito'],
-  unknown: ['Unknown', '#6b7280', 'No matching account found in Cognito'],
+  disabled: ['Disabled', '#6b7280', 'Their account is turned off'],
+  unknown: ['Unknown', '#6b7280', 'No matching sign-in account was found'],
 };
 
 export default function Companies() {
@@ -22,15 +24,15 @@ export default function Companies() {
   const { data, error, reload } = useFetch(() => get<{ items: Company[] }>('/tenants'), []);
   const [creating, setCreating] = useState(false); const [rolesOf, setRolesOf] = useState<Company | null>(null);
   const [notice, setNotice] = useState<string>();
-  const resend = useAction();
+  const resend = useAction(); const [sending, setSending] = useState<string | null>(null);
 
   if (error instanceof ApiError && error.status === 403) return <Empty>Only the Salesync platform admin can see and create companies.</Empty>;
 
   const items = data?.items ?? [];
+  const { rows: onPage, pager } = useSlices(items);
   return (
     <>
       <div className="bar">
-        <h1>Companies</h1>
         <span className="muted">Each company has its own separate data. Creating one invites its first admin by email.</span>
         <div className="grow" />
         <Button variant="primary" onClick={() => { setNotice(undefined); setCreating(true); }}><Icon name="plus" size={16} /> New company</Button>
@@ -41,26 +43,27 @@ export default function Companies() {
       {!data && !error && <Loading />}
       {data && items.length === 0 && <Empty>No companies yet. Create the first one to invite its admin.</Empty>}
       {items.length > 0 && (
-        <table className="table">
+        <div className="tablewrap"><table className="table cards">
           <thead><tr><th>Company</th><th>First admin</th><th>Admin status</th><th>Created</th><th aria-label="Actions" /></tr></thead>
-          <tbody>{items.map((c) => {
+          <tbody>{onPage.map((c) => {
             const [label, color, hint] = STATUS[c.adminStatus];
             return (
               <tr key={c.id}>
-                <td><b style={{ fontWeight: 600 }}>{c.name}</b>{c.isPlatform && <span className="chip" style={{ marginLeft: 8 }}>Your company</span>}
+                <td data-label="Company"><b style={{ fontWeight: 600 }}>{c.name}</b>{c.isPlatform && <span className="chip" style={{ marginLeft: 8 }}>Your company</span>}
                   {c.status === 'provisioning' && <div className="warn" style={{ fontSize: 12.5 }}><Icon name="warning" size={14} /> Setup did not finish. Create it again with a different email, or contact support.</div>}</td>
-                <td>{c.adminName}<div className="muted" style={{ fontSize: 12.5 }}>{c.adminEmail}</div></td>
-                <td title={hint}><Badge color={color}>{label}</Badge></td>
-                <td style={{ whiteSpace: 'nowrap' }}>{dateOnly(c.createdAt)}</td>
-                <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>{c.status === 'active' && !c.isPlatform && <Button small onClick={() => setRolesOf(c)}><Icon name="lock" size={14} /> Roles</Button>}{' '}{c.adminStatus === 'invited' && !c.isPlatform && (
-                  <Button small busy={resend.busy} title="Send a new temporary password (the old one expires after 7 days)"
-                    onClick={() => void resend.run(async () => { await post(`/tenants/${c.id}/resend-invite`); setNotice(`A new invite email was sent to ${c.adminEmail}.`); })}>
+                <td data-label="First admin">{c.adminName}<div className="muted" style={{ fontSize: 12.5 }}>{c.adminEmail}</div></td>
+                <td data-label="Admin status" title={hint}><Badge color={color}>{label}</Badge></td>
+                <td data-label="Created" style={{ whiteSpace: 'nowrap' }}>{dateOnly(c.createdAt)}</td>
+                <td className="rowmenu" style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>{c.status === 'active' && !c.isPlatform && <Button small onClick={() => setRolesOf(c)}><Icon name="lock" size={14} /> Roles</Button>}{' '}{c.adminStatus === 'invited' && !c.isPlatform && (
+                  <Button small busy={resend.busy && sending === c.id} disabled={resend.busy} title="Send a new temporary password (the old one expires after 7 days)"
+                    onClick={() => { setSending(c.id); void resend.run(async () => { await post(`/tenants/${c.id}/resend-invite`); setNotice(`A new invite email was sent to ${c.adminEmail}.`); }); }}>
                     <Icon name="mail" size={14} /> Resend invite</Button>)}</td>
               </tr>
             );
           })}</tbody>
-        </table>
+        </table></div>
       )}
+      <Pager {...pager} />
       {rolesOf && <Modal title={`${rolesOf.name}: roles`} wide onClose={() => setRolesOf(null)}><RolesSettings company={rolesOf} /></Modal>}
       {creating && <CreateCompany onClose={() => setCreating(false)} onCreated={(c) => { setCreating(false); setNotice(`${c.name} is ready. We emailed ${c.adminEmail} a temporary password; they will choose their own when they first sign in.`); void reload(); }} />}
     </>

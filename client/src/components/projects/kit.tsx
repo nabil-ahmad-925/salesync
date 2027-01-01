@@ -1,9 +1,10 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type InputHTMLAttributes } from 'react';
 import { get, put, type Page } from '@/lib/api/client';
 import { Drop, addDays, iso, linked, parseDay } from '@/components/ActivityKit';
 import { Icon } from '@/components/icons';
-import { initials } from '@/components/ui';
+import { Modal, initials } from '@/components/ui';
+import { notify } from '@/lib/feedback';
 import type { BoardColumn, PortfolioProject } from '@shared/types/project-board';
 import type { ProjectTask } from '@shared/types/project-task';
 import type { SavedFilter } from '@shared/types/config';
@@ -55,6 +56,11 @@ export function PeoplePicker({ value, users, onChange, placeholder, max = 50 }: 
   </Drop>;
 }
 
+/** Saves when the field is left, not on every digit of a typed year. */
+export function DateInput({ value, onSave, ...rest }: { value: string | null; onSave: (v: string | null) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onBlur' | 'type' | 'defaultValue'>) {
+  return <input key={value ?? ''} type="date" defaultValue={value ?? ''} onBlur={(e) => { if (e.target.value !== (value ?? '')) onSave(e.target.value || null); }} {...rest} />;
+}
+
 export function useDealNames(ids: string[]) {
   const [names, setNames] = useState<Record<string, string>>({});
   const key = [...new Set(ids)].sort().join(',');
@@ -72,12 +78,13 @@ export function useVisible(viewKey: string, choices: Choice[]) {
   const [saved, setSaved] = useState<Record<string, boolean>>({}); const [error, setError] = useState<unknown>();
   useEffect(() => {
     get<{ columns?: { key: string; visible: boolean }[] }>(`/view-preferences/${viewKey}`)
-      .then((p) => setSaved(Object.fromEntries((p.columns ?? []).map((c) => [c.key, c.visible])))).catch(() => undefined);
+      .then((p) => setSaved(Object.fromEntries((p.columns ?? []).map((c) => [c.key, c.visible])))).catch(() => undefined /* the default fields are used */);
   }, [viewKey]);
   const visible: Record<string, boolean> = { ...defaults, ...saved };
   const save = useCallback(async (v: Record<string, boolean>) => {
+    setSaved(v);
     await put(`/view-preferences/${viewKey}`, { columns: Object.entries(v).map(([key, visible]) => ({ key, visible })) });
-    setSaved(v); setError(undefined);
+    setError(undefined); notify('Your choice was saved.');
   }, [viewKey]);
   return { visible, save: (v: Record<string, boolean>) => void save(v).catch(setError), error };
 }
@@ -86,8 +93,8 @@ export function ChooseFields({ title, note, choices, visible, onSave, onClose }:
   const [draft, setDraft] = useState(visible); const [q, setQ] = useState('');
   const list = choices.filter((c) => c.label.toLowerCase().includes(q.toLowerCase()));
   const row = (c: Choice) => <label key={c.key}><input type="checkbox" checked={c.locked || !!draft[c.key]} disabled={c.locked} onChange={(e) => setDraft({ ...draft, [c.key]: e.target.checked })} /> {c.label}</label>;
-  return <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}><div className="modal" role="dialog" aria-label={title} style={{ maxWidth: 380 }}>
-    <h2>{title}</h2>{note && <p className="muted">{note}</p>}
+  return <Modal title={title} small onClose={onClose}>
+    {note && <p className="muted">{note}</p>}
     <input className="menu-search" placeholder="Search…" aria-label="Search fields" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
     <div className="fieldlist">
       <div className="cap">Visible</div>{list.filter((c) => c.locked || draft[c.key]).map(row)}
@@ -95,7 +102,7 @@ export function ChooseFields({ title, note, choices, visible, onSave, onClose }:
     </div>
     <div className="actions"><button className="linkish" onClick={() => setDraft(Object.fromEntries(choices.map((c) => [c.key, !c.off])))}>Default</button><div style={{ flex: 1 }} />
       <button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={() => { onSave(draft); onClose(); }}>Save</button></div>
-  </div></div>;
+  </Modal>;
 }
 
 export type AdHoc = { match: 'all' | 'any'; conditions: SavedFilter['conditions'] };

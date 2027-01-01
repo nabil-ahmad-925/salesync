@@ -17,7 +17,7 @@ export function Section({ title, count, tools, defaultOpen = true, children }: {
     </section>
   );
 }
-export const KV = ({ k, children }: { k: string; children: ReactNode }) => <div className="kv"><div className="k">{k}</div><div className="v">{children ?? '–'}</div></div>;
+export const KV = ({ k, children }: { k: string; children: ReactNode }) => <div className="kv"><div className="k">{k}</div><div className="v">{children || children === 0 ? children : '–'}</div></div>;
 export const Line = ({ icon, children, action }: { icon: IconName; children: ReactNode; action?: ReactNode }) => <div className="rowline"><span className="ico"><Icon name={icon} size={18} /></span><span>{children}</span>{action && <span className="go">{action}</span>}</div>;
 export function Layout({ left, right }: { left: ReactNode; right: ReactNode }) { return <div className="detail"><div className="left">{left}</div><div className="right">{right}</div></div>; }
 
