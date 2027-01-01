@@ -249,6 +249,30 @@ describe('templates', () => {
     expect((await call(inbox, admin, 'PATCH', `/email-templates/${t.id}`, { name: '' })).status).toBe(400);
     expect((await call(inbox, admin, 'PATCH', `/email-templates/${t.id}`, { name: 'n'.repeat(201) })).status).toBe(400);
   });
+  it('pages newest first, and searches and filters across every page', async () => {
+    const tag = `Pg${newId()}`; const mk = async (as: TestUser, n: number, isShared: boolean) => (await call(inbox, as, 'POST', '/email-templates', { name: `${tag} ${n}`, subject: n === 1 ? 'Rare' : 'Plain', bodyHtml: 'x', isShared })).body.id as string;
+    const ids: string[] = []; for (let n = 0; n < 7; n++) ids.push(await mk(admin, n, n % 2 === 0));
+    const hidden = await mk(rep, 7, false); const fromRep = await mk(rep, 8, true);
+    const walk = async (query: Record<string, string>) => {
+      const seen: string[] = []; let cursor: string | undefined;
+      for (let i = 0; i < 30; i++) {
+        const r = await call(inbox, admin, 'GET', '/email-templates', undefined, { limit: '2', ...query, ...(cursor ? { cursor } : {}) });
+        expect(r.status).toBe(200); expect(r.body.items.length).toBeLessThanOrEqual(2);
+        seen.push(...r.body.items.map((x: { id: string }) => x.id)); cursor = r.body.nextCursor ?? undefined; if (!cursor) break;
+      }
+      return seen;
+    };
+    const newest = [...ids].reverse();
+    expect(await walk({ q: tag })).toEqual([fromRep, ...newest]);
+    expect(await walk({ q: tag, show: 'mine' })).toEqual(newest);
+    expect(await walk({ q: tag, show: 'shared' })).toEqual([fromRep, ids[6], ids[4], ids[2], ids[0]]);
+    expect(await walk({ q: 'rare' })).toEqual([ids[1]]);
+    expect(await walk({})).not.toContain(hidden);
+    const names = (await call(inbox, admin, 'GET', '/email-templates', undefined, { q: tag })).body.items.map((x: { name: string }) => x.name);
+    expect(names).toHaveLength(8); expect(names).toEqual([...names].sort());
+    expect((await call(inbox, admin, 'GET', '/email-templates', undefined, { show: 'other' })).status).toBe(400);
+    expect((await call(inbox, admin, 'GET', '/email-templates', undefined, { limit: '2', cursor: 'junk' })).status).toBe(400);
+  });
   it('only the owner edits or deletes; shared templates are visible to others', async () => {
     const t = (await call(inbox, admin, 'POST', '/email-templates', { name: 'Shared', bodyHtml: 'x', isShared: true })).body;
     const p = (await call(inbox, admin, 'POST', '/email-templates', { name: 'Private', bodyHtml: 'x' })).body;
