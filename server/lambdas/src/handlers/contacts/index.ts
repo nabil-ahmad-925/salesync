@@ -26,7 +26,6 @@ import { DuplicateEntityType, PutDuplicateRulesInput, type DuplicateEntityType a
 import { validateDuplicateRules } from '../../shared/domain/duplicates';
 
 const router = createRouter();
-// Record ids are 26 characters. Reject anything else with 400 instead of looking it up and answering 404.
 const idParam = (req: Req): string => {
   const id = req.params.id!;
   if (!Id.safeParse(id).success) throw badRequest('Invalid id');
@@ -36,7 +35,6 @@ const idParam = (req: Req): string => {
 const CONTACT_FILTERS = { ownerId: 'ownerId', statusId: 'statusId', labelId: 'labelIds', organizationId: 'organizationId', sourceChannelId: 'sourceChannelId' };
 const ORG_FILTERS = { ownerId: 'ownerId', labelId: 'labelIds', industryId: 'industryId' };
 
-                                                                                                       
 async function listEntities<T extends { id: string }>(req: Req, cfg: {
   entity: 'CONTACT' | 'ORG';
   repo: { query: (o: never) => Promise<{ items: T[]; nextCursor?: string }>; getMany: (ids: string[]) => Promise<T[]> };
@@ -108,7 +106,6 @@ router.post('/contacts/merge', withAuth('contacts:update', MergeInput, async (re
   }
   if (source.organizationId) {
     items.push(relDelete(`CONTACT#${source.id}`, { type: 'ORG', id: source.organizationId }));
-                                                                                                                             
     if (!target.organizationId) items.push(relPut(`CONTACT#${target.id}`, { type: 'ORG', id: source.organizationId }));
     else items.push(bump(`ORG#${source.organizationId}`, { contactsCount: -1 }));
   }
@@ -122,7 +119,6 @@ router.post('/contacts/merge', withAuth('contacts:update', MergeInput, async (re
   return next;
 }));
 
-                                                                                                                         
 async function contactChildKeys(sourceId: string): Promise<string[]> {
   const keys = new Set<string>();
   let cursor: Record<string, unknown> | undefined;
@@ -196,7 +192,6 @@ const ConvertToLeadInput = z.object({ title: CreateLeadInput.shape.title.optiona
 router.post('/contacts/{id}/convert-to-lead', withAuth('leads:create', ConvertToLeadInput, async (req, body) => {
   const contact = await contactRepo.require(idParam(req), 'contact');
   if (body.sourceChannelId && !(await channelRepo.get(body.sourceChannelId))) throw badRequest('Unknown sourceChannelId');
-  // One open lead per contact: converting the same contact again would create a duplicate.
   const linked = await leadRepo.getMany((await listChildIds({ type: 'CONTACT', id: contact.id }, 'LEAD#', { limit: 100 })).items);
   if (linked.some((l) => l.contactId === contact.id && !l.isArchived)) throw conflict('This contact already has an open lead');
   return createLead({
@@ -205,7 +200,6 @@ router.post('/contacts/{id}/convert-to-lead', withAuth('leads:create', ConvertTo
   }, req.ctx.userId);
 }, { status: 201 }));
 
-                     
 router.get('/organizations', withAuth('organizations:read', NoBody, (req) => listEntities<Organization>(req, { entity: 'ORG', repo: orgRepo as never, filters: ORG_FILTERS })));
 router.post('/organizations', withAuth('organizations:create', CreateOrganizationInput, async (req, body) => {
   const now = nowIso();
@@ -247,7 +241,6 @@ router.delete('/organizations/{id}', withAuth('organizations:read', NoBody, asyn
   return { ok: true };
 }));
 
-                                                                                          
 router.post('/imports', withAuth(null, CreateImportInput, async (req, body) => {
   if (!req.can(body.kind === 'lead' ? 'leads:create' : 'contacts:create')) throw forbidden();
   if (body.defaultOwnerId) {
@@ -270,7 +263,6 @@ router.get('/imports/{id}', withAuth(null, NoBody, async (req) => {
   return job;
 }));
 
-                                                      
 router.get('/search', withAuth(['contacts:read', 'organizations:read', 'leads:read', 'deals:read'], NoBody, async (req) => {
   const q = (req.query.q ?? '').trim();
   if (q.length < 2) return { contacts: [], organizations: [], leads: [], deals: [] };

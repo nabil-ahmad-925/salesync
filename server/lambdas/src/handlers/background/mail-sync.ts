@@ -5,7 +5,6 @@ import { mailProviderFor } from '../../shared/integrations';
 import { ingestMessages } from '../../shared/domain/mail';
 import { runWithTenant } from '../../shared/db/tenant-context';
 
-                                                                                                                     
 export const handler = async (): Promise<{ accounts: number; messages: number; failed: number }> => {
   let messages = 0; let failed = 0;
   const accounts = (await emailAccountRepo.all('TYPE#EMAIL_ACCOUNT', { index: 'GSI2' })).filter((a) => a.status !== 'disconnected' && !a.setupPending);

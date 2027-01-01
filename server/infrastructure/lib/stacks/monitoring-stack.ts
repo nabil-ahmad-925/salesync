@@ -16,7 +16,6 @@ export interface MonitoringStackProps extends cdk.StackProps {
   readonly deadLetterQueue: sqs.IQueue;
 }
 
-                                                                                          
 export class MonitoringStack extends cdk.Stack {
   readonly topic: sns.Topic;
 

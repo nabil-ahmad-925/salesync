@@ -17,7 +17,6 @@ const router = createRouter();
 
 // Only the built-in admin role counts. A custom role that happens to be called "admin" is an ordinary role.
 const isAdminRole = async (roleId: string) => { const role = await roleRepo.get(roleId); return !!role?.isSystem && role.name === 'admin'; };
-// An over-long id would exceed the database key limit (a 500); no record can have one.
 const idParam = (req: { params: Record<string, string | undefined> }, what: string): string => {
   const id = req.params.id!;
   if (id.length > 64) throw notFound(what);
@@ -32,14 +31,12 @@ async function activeAdminCount(): Promise<number> {
   const users = await userRepo.all('TYPE#USER', { index: 'GSI2' });
   return users.filter((u) => u.isActive && u.roleId === adminRole.id).length;
 }
-                                                                    
 async function assertNotLastAdmin(user: User) {
   if (user.isActive && (await isAdminRole(user.roleId)) && (await activeAdminCount()) <= 1) {
     throw conflict('The last active admin cannot be demoted or deactivated');
   }
 }
 
-// The platform admin manages companies, not a team: the Team actions are for customer companies' admins only.
 async function requireCompanyAdmin(req: Parameters<typeof isPlatformAdmin>[0]): Promise<void> {
   if (await isPlatformAdmin(req)) throw forbidden('The Salesync platform admin manages companies, not a team. Each company\'s admin invites their own people.');
 }
@@ -52,10 +49,8 @@ router.get('/me', withAuth(null, NoBody, async (req) => {
   return { user, role: role ? { id: role.id, name: role.name } : null, permissions: [...req.permissions] };
 }));
 
-// People can change their own name and timezone. Email, role and active status stay with their admin.
 router.patch('/me', withAuth(null, UpdateMeInput, async (req, body) => userRepo.update(req.ctx.userId, body)));
 
-// Each person comes with their sign-in state from Cognito (invited / active / disabled), for the Team screen.
 router.get('/users', withAuth('users:read', NoBody, async (req) => {
   await requireCompanyAdmin(req);
   const page = await userRepo.query({ index: 'GSI2', pk: 'TYPE#USER', limit: pageLimit(req.query), cursor: req.query.cursor });

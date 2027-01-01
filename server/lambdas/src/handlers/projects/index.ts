@@ -22,14 +22,12 @@ import { Id } from '../../shared/types/primitives';
 
 const router = createRouter();
 const LIVE = { expr: PROJECT_LIVE.expr, values: PROJECT_LIVE.values };
-// An absurdly long id would exceed DynamoDB's key limit (a 500); no real record has one.
 const MAX_ID_LENGTH = 64;
 const idParam = (req: { params: Record<string, string | undefined> }, what: string): string => {
   const id = req.params.id!;
   if (id.length > MAX_ID_LENGTH) throw notFound(what);
   return id;
 };
-
 
 const toPublic = (p: PortfolioProject) => ({ ...p, credentials: p.credentials.map(({ secretCipher: _s, ...c }) => { void _s; return c; }) });
 const columnsSorted = async () => (await boardColumnRepo.all('CONFIG#BOARDCOL')).sort((a, b) => a.rank.localeCompare(b.rank));
@@ -162,7 +160,6 @@ router.delete('/projects/{id}', withAuth('projects:delete', NoBody, async (req) 
   return { ok: true };
 }));
 
-
 router.post('/projects/{id}/move', withAuth('projects:update', MoveProjectInput, async (req, body) => {
   const p = await requireLiveProject(idParam(req, 'project'));
   if (p.isArchived) throw conflict('Unarchive the project before moving it');
@@ -204,7 +201,6 @@ router.post('/projects/{id}/comments', withAuth('projects:update', CreateProject
   return projectCommentRepo.create({ id: newId(), projectId: req.params.id!, authorId: req.ctx.userId, content: body.content, createdAt: nowIso() });
 }, { status: 201 }));
 
-
 router.post('/projects/{id}/credentials/{credId}/reveal', withAuth('projects:credentials', z.unknown(), async (req) => {
   const p = await requireLiveProject(idParam(req, 'project'));
   const cred = p.credentials.find((c) => c.id === req.params.credId);
@@ -212,7 +208,6 @@ router.post('/projects/{id}/credentials/{credId}/reveal', withAuth('projects:cre
   await transact([eventItem({ entityType: 'project', entityId: p.id, actorId: req.ctx.userId, type: 'credential_revealed', meta: { credentialId: cred.id, label: cred.label } })]);
   return { id: cred.id, label: cred.label, username: cred.username, secret: await decryptSecret(cred.secretCipher) };
 }));
-
 
 const TaskQuery = z.object({
   status: z.enum(['open', 'done', 'all']).default('open'), priority: z.enum(['low', 'medium', 'high']).optional(),
@@ -243,7 +238,6 @@ router.post('/project-tasks/{id}/undone', withAuth('projects:update', SetTaskDon
 
 router.get('/project-tasks/{id}/notes', withAuth('projects:read', NoBody, async (req) => listTaskNotes(await getTask(idParam(req, 'task')), pageLimit(req.query, 100), req.query.cursor)));
 router.post('/project-tasks/{id}/notes', withAuth('projects:update', TaskNoteInput, async (req, body) => addTaskNote(await getTask(idParam(req, 'task')), body.content, req.ctx.userId), { status: 201 }));
-// A note can be changed or removed by whoever wrote it, or by someone allowed to delete project records.
 router.patch('/project-tasks/{id}/notes/{noteId}', withAuth('projects:update', TaskNoteInput, async (req, body) =>
   editTaskNote(await getTask(idParam(req, 'task')), req.params.noteId!, body.content, { userId: req.ctx.userId, moderator: req.can('projects:delete') })));
 router.delete('/project-tasks/{id}/notes/{noteId}', withAuth('projects:update', NoBody, async (req) => {

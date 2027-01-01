@@ -5,19 +5,6 @@ import { nowIso } from '../db/util';
 import { CrmEvent } from '../types/event';
 import { metricsFor, statKeys } from './stats';
 
-/*
- * Sample data: a new company starts with a few example records ("[Sample] ...") on every main screen, so its people can see
- * how Salesync looks with data in it. A company admin removes them all with one button.
- *
- * One small item per company in the settings table (CONFIG#SAMPLE / STATE) records where that stands and which records are samples.
- * Only companies made with "Create company" get one (POST /tenants writes status "pending"); the platform's own company never does.
- *
- *   pending  -> seeding  -> ready  -> clearing -> cleared
- *
- * Seeding starts the first time anyone in the company opens Salesync (GET /sample-data), runs as the company's first admin,
- * and goes through the same API code as a person would, so counters, links and Insights come out exactly as for real records.
- */
-
 export type SampleStatus = 'pending' | 'seeding' | 'ready' | 'clearing' | 'cleared';
 export type SampleKind = 'organization' | 'contact' | 'lead' | 'deal' | 'activity' | 'note' | 'project' | 'project_task';
 export interface SampleRecord { kind: SampleKind; id: string }
@@ -33,13 +20,11 @@ export async function getSampleState(): Promise<SampleState | null> {
   return { status: r.Item.status as SampleStatus, records: (r.Item.records as SampleRecord[] | undefined) ?? [], changedAt: String(r.Item.changedAt) };
 }
 
-/** Called once by POST /tenants for a new company. */
 export async function markSamplePending(): Promise<void> {
   await doc.send(new PutCommand({ TableName: tables.settings, Item: { ...KEY, status: 'pending', records: [], changedAt: nowIso() }, ConditionExpression: 'attribute_not_exists(pk)' }))
     .catch((e: { name?: string }) => { if (e.name !== 'ConditionalCheckFailedException') throw e; });
 }
 
-/** Moves the state on only if it is still `from` (and, when given, last changed before `staleBefore`). False when someone else got there first. */
 export async function moveSampleState(from: SampleStatus, to: SampleStatus, staleBefore?: string): Promise<boolean> {
   try {
     await doc.send(new UpdateCommand({

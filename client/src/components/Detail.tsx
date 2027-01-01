@@ -5,7 +5,6 @@ import { Pop, useMe } from './AppShell';
 import { useRef_ } from './Ref';
 import { Avatar } from './ui';
 
-                                                                                                   
 export function Section({ title, count, tools, defaultOpen = true, children }: { title: string; count?: number; tools?: ReactNode; defaultOpen?: boolean; children?: ReactNode }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
@@ -22,7 +21,6 @@ export const KV = ({ k, children }: { k: string; children: ReactNode }) => <div 
 export const Line = ({ icon, children, action }: { icon: IconName; children: ReactNode; action?: ReactNode }) => <div className="rowline"><span className="ico"><Icon name={icon} size={18} /></span><span>{children}</span>{action && <span className="go">{action}</span>}</div>;
 export function Layout({ left, right }: { left: ReactNode; right: ReactNode }) { return <div className="detail"><div className="left">{left}</div><div className="right">{right}</div></div>; }
 
-                                                                                                   
 export function Followers({ ids, canEdit, onChange }: { ids: string[]; canEdit: boolean; onChange: (next: string[]) => void }) {
   const { me } = useMe(); const { users } = useRef_(); const following = ids.includes(me.user.id);
   return (

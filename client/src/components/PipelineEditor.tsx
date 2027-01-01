@@ -37,7 +37,6 @@ function StageColumn({ row, prob, onChange, onDelete, onInsertBefore }: { row: R
   );
 }
 
-                                                                                                                                                    
 export function PipelineEditor({ onClose, onChanged, initialId, createNew }: { onClose: () => void; onChanged: (id?: string) => void; initialId?: string; createNew?: boolean }) {
   const { pipelines, channels, reload } = useRef_(); const a = useAction(); const { can } = useMe();
   const [selId, setSelId] = useState(createNew ? '' : (initialId ?? pipelines[0]?.id ?? ''));

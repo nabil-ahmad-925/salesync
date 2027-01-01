@@ -4,7 +4,6 @@ import { patch, post } from '@/lib/api/client';
 import { Button, ErrorBox, Field, Modal, useAction } from '@/components/ui';
 import type { Canvas, CanvasFolder } from '@shared/types/canvas';
 
-/** Folders in tree order (parents before their children), each with its depth. `without` leaves out a folder and everything under it. */
 export function folderTree(folders: CanvasFolder[], without?: string): { folder: CanvasFolder; depth: number }[] {
   const out: { folder: CanvasFolder; depth: number }[] = [];
   const walk = (parentId: string | null, depth: number) => {
@@ -32,7 +31,6 @@ function FolderSelect({ label, folders, value, without, onChange }: { label: str
   </select></Field>;
 }
 
-/** Create a canvas, or rename, move and retag an existing one. */
 export function CanvasForm({ canvas, folders, folderId, onClose, onSaved }: {
   canvas?: Canvas; folders: CanvasFolder[]; folderId?: string | null; onClose: () => void; onSaved: (c: Canvas) => void;
 }) {
@@ -59,7 +57,6 @@ export function CanvasForm({ canvas, folders, folderId, onClose, onSaved }: {
   );
 }
 
-/** Create a folder, or rename and move an existing one. */
 export function FolderForm({ folder, folders, parentId, onClose, onSaved }: {
   folder?: CanvasFolder; folders: CanvasFolder[]; parentId?: string | null; onClose: () => void; onSaved: () => void;
 }) {

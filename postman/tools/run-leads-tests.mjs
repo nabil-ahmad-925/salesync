@@ -89,7 +89,6 @@ for (const [envKey, prefix, required] of personas) {
   }
 }
 
-// ---- temporary environment (live tokens: written outside the repo, deleted afterwards) ----
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'salesync-newman-'));
 const envPath = path.join(tmp, 'env.json');
 const base = cfg.BASE_ENV_FILE && fs.existsSync(cfg.BASE_ENV_FILE) ? JSON.parse(fs.readFileSync(cfg.BASE_ENV_FILE, 'utf8')) : { name: 'Salesync (generated)', values: [] };
@@ -97,14 +96,12 @@ const setVar = (key, value) => {
   const v = base.values.find((x) => x.key === key);
   if (v) { v.value = value; v.enabled = true; } else base.values.push({ key, value, type: 'default', enabled: true });
 };
-// Start from a clean slate for per-run ids so stale ids from an earlier run can never leak in.
 for (const v of base.values) if (!['baseUrl', 'cognitoDomain', 'clientId'].includes(v.key)) v.value = '';
 setVar('baseUrl', cfg.BASE_URL);
 setVar('tokenExpiresAt', adminExpiresAt);
 for (const [k, v] of Object.entries(tokens)) setVar(k, v);
 fs.writeFileSync(envPath, JSON.stringify(base));
 
-// ---- collection (optionally without the [GAP] folder / only some folders) ----
 let collFile = collectionPath;
 if (noGaps) {
   const c = JSON.parse(fs.readFileSync(collectionPath, 'utf8'));
@@ -123,7 +120,6 @@ const run = hasNewman
 
 fs.rmSync(tmp, { recursive: true, force: true }); // remove live tokens
 
-// ---- summary ----
 if (!fs.existsSync(resultsPath)) { console.error('No results file was produced.'); process.exit(run.status || 1); }
 const r = JSON.parse(fs.readFileSync(resultsPath, 'utf8'));
 const a = r.run.stats.assertions;

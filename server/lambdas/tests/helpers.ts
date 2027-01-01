@@ -17,7 +17,6 @@ const gsi = (n: number) => ({
   IndexName: `GSI${n}`, KeySchema: [{ AttributeName: `GSI${n}PK`, KeyType: 'HASH' as const }, { AttributeName: `GSI${n}SK`, KeyType: 'RANGE' as const }],
   Projection: { ProjectionType: 'ALL' as const },
 });
-                                                                                                   
 export async function createTables(): Promise<void> {
   const s = suffix();
   const attrs = (keys: string[]) => keys.map((k) => ({ AttributeName: k, AttributeType: 'S' as const }));
@@ -55,7 +54,6 @@ export async function dropTables(): Promise<void> { for (const n of names) await
 
 export interface TestUser { user: User; roleId: string }
 const roleIds = new Map<string, string>();
-                                                                                       
 export async function makeUser(roleName: keyof typeof SYSTEM_ROLES, name = roleName): Promise<TestUser> {
   return runWithTenant('test-tenant', async () => {
   if (roleIds.size === 0 || !(await roleRepo.get([...roleIds.values()][0]!))) {

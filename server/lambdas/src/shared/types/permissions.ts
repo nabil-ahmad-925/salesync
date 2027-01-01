@@ -35,7 +35,6 @@ const manage: Permission[] = [
   'canvas:read', 'canvas:write', 'canvas:delete', 'calendar:own', 'inbox:own',
 ];
 
-                                                                 
 export const SYSTEM_ROLES: Record<'admin' | 'manager' | 'rep' | 'viewer', Permission[]> = {
   admin: [...manage, 'users:manage', 'roles:manage'],
   manager: manage,

@@ -3,7 +3,6 @@ import { useState, type FormEvent, type InputHTMLAttributes, type ReactNode } fr
 import { PASSWORD_RULES } from '@/lib/auth';
 import { Icon, type IconName } from './icons';
 
-/** Page frame for every sign-in screen: logo bar on top, one centred card. */
 export function AuthCard({ title, subtitle, children, footer }: { title: string; subtitle?: ReactNode; children: ReactNode; footer?: ReactNode }) {
   return (
     <div className="auth">
@@ -34,7 +33,6 @@ export function AuthForm({ onSubmit, error, info, children }: { onSubmit: () => 
   );
 }
 
-/** A soft input box with an icon on the left and its label sitting inside, above the typed text. */
 export function AuthInput({ id, label, icon, trailing, ...input }: { id: string; label: string; icon: IconName; trailing?: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <div className="af">
@@ -57,7 +55,6 @@ export function PasswordInput({ id, label = 'Password', value, onChange, autoCom
   );
 }
 
-/** Live checklist of the pool's password policy, plus the "passwords match" check. */
 export function PasswordRules({ password, confirm }: { password: string; confirm: string }) {
   const rows: [string, boolean][] = [...PASSWORD_RULES.map(([l, ok]) => [l, ok(password)] as [string, boolean]), ['Both passwords match', password.length > 0 && password === confirm]];
   return (

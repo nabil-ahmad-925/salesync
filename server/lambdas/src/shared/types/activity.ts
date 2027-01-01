@@ -41,7 +41,6 @@ const serverOwned = {
   calendarSyncPending: true, calendarSyncError: true, calendarSyncAction: true, pendingOldCalendarAccountId: true, pendingOldExternalEventId: true,
   calendarEventRemoved: true, pendingLookupExternalEventId: true, calendarTimezone: true,
 } as const;
-// Stricter rules apply to what a client SENDS. The stored-record schema above stays lenient so old rows still read back.
 const isHttpUrl = (s: string): boolean => { try { const u = new URL(s); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; } };
 const inputRules = {
   dueDate: InputIsoDate,

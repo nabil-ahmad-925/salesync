@@ -13,7 +13,7 @@ import type { Construct } from 'constructs';
 import type { SalesyncConfig } from '../config/environment';
 import {
   AUTHORIZER_ACCESS, BACKGROUND, BACKGROUND_ACCESS, MODULES, MODULE_NAMES, PLATFORM_SETUP_ACCESS,
-  type Access, type BackgroundName, type FilesPrefix, type ModuleName,
+  type Access, type BackgroundName, type FilesPrefix, type ModuleName, type TableAction, type TableKey,
 } from '../config/modules';
 import type { SalesyncTables } from './dynamodb-stack';
 import type { OAuthSecrets } from './secrets-stack';
@@ -35,7 +35,6 @@ export class LambdaStack extends cdk.Stack {
   readonly backgroundFunctions: Record<BackgroundName, nodejs.NodejsFunction>;
   readonly authorizerFunction: nodejs.NodejsFunction;
   readonly allFunctions: nodejs.NodejsFunction[];
-                                                                                                                  
   readonly sendQueue: sqs.Queue;
   readonly deadLetterQueue: sqs.Queue;
 
@@ -77,12 +76,12 @@ export class LambdaStack extends cdk.Stack {
       logGroup: new logs.LogGroup(this, `${name}Logs`, { retention: logs.RetentionDays.ONE_MONTH, removalPolicy: cdk.RemovalPolicy.DESTROY }),
     });
 
-                                                                    
-    // Gives one Lambda exactly what config/modules.ts lists for it, and nothing else.
     const S3_ACTIONS = { get: 's3:GetObject', put: 's3:PutObject', delete: 's3:DeleteObject' } as const;
     const grant = (fn: nodejs.NodejsFunction, access: Access) => {
-      for (const t of access.write ?? []) tables[t].grantReadWriteData(fn);
-      for (const t of access.read ?? []) tables[t].grantReadData(fn);
+      // Only the listed actions: grantReadData and grantReadWriteData would also add Scan, BatchWriteItem and DescribeTable.
+      for (const [t, actions] of Object.entries(access.tables ?? {}) as [TableKey, readonly TableAction[]][]) {
+        tables[t].grant(fn, ...actions.map((a) => `dynamodb:${a}`));
+      }
       for (const [prefix, ops] of Object.entries(access.files ?? {}) as [FilesPrefix, readonly ('get' | 'put' | 'delete')[]][]) {
         fn.addToRolePolicy(new iam.PolicyStatement({ actions: ops.map((o) => S3_ACTIONS[o]), resources: [filesBucket.arnForObjects(`${prefix}*`)] }));
       }
@@ -104,7 +103,6 @@ export class LambdaStack extends cdk.Stack {
     }
     this.moduleFunctions = modules;
 
-                                                                                                             
     const entries: Record<BackgroundName, { entry: string; timeout: number; memory?: number }> = {
       aggregator: { entry: 'background/aggregator.ts', timeout: 60 },
       mailSync: { entry: 'background/mail-sync.ts', timeout: 110 },
@@ -121,8 +119,6 @@ export class LambdaStack extends cdk.Stack {
     }
     this.sendQueue.grantConsumeMessages(background.sendMail);
     this.backgroundFunctions = background;
-    // Salesync's own company, set up on every deploy from SALESYNC_PLATFORM_ADMIN_EMAIL (see lambdas/src/shared/domain/platform.ts).
-    // It skips what already exists, so running it each time is harmless and repairs anything missing.
     const platformAdmin = props.config.platformAdmin;
     if (platformAdmin) {
       const setup = make('PlatformSetup', 'platform-setup/index.ts', { timeout: 300 });

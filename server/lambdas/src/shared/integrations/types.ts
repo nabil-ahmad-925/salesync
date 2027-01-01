@@ -11,9 +11,7 @@ export interface RemoteMessage {
 export interface MailChanges { messages: RemoteMessage[]; nextCursor: string }
 export interface OutgoingMail { from: string; to: string[]; cc: string[]; bcc: string[]; subject: string; bodyHtml: string }
 
-                                                                                                    
 export interface MailFolder { id: string; name: string }
-/** What the owner chose to sync. Without it, a mailbox syncs its inbox and sent mail as before. */
 export interface SyncChoice { since: string | null; folders: string[] | null }
 export interface MailProvider {
   listFolders(): Promise<MailFolder[]>;
@@ -23,7 +21,6 @@ export interface MailProvider {
 
 export interface CalendarEventInput {
   subject: string; startIso: string; endIso: string; timezone: string; attendees: string[]; location?: string | null; description?: string | null;
-  /** False for an event that needs no video meeting, such as a task. */
   conference?: boolean;
 }
 export interface RemoteEvent { externalId: string; subject: string; startIso: string; endIso: string; location: string | null; videoLink: string | null }
@@ -38,7 +35,6 @@ export interface CalendarProvider {
   createEventIdempotent(calendarId: string, input: CalendarEventInput, operationId: string): Promise<{ externalId: string; videoLink: string | null; recoverable: boolean }>;
 }
 
-                                                        
 export interface StoredCredentials {
   provider: 'google' | 'microsoft' | 'imap' | 'caldav';
   refreshToken?: string;

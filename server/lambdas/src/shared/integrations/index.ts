@@ -9,7 +9,6 @@ export async function credentialsOf(account: { credentialsEnc: string }): Promis
   return JSON.parse(await decryptSecret(account.credentialsEnc)) as StoredCredentials;
 }
 
-                                                                           
 export async function mailProviderFor(account: EmailAccount): Promise<MailProvider> {
   const creds = await credentialsOf(account);
   if (account.provider === 'google' && creds.refreshToken) return new GmailProvider(creds.refreshToken);

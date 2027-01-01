@@ -21,8 +21,6 @@ export class ApiGatewayStack extends cdk.Stack {
 
   constructor(scope: Construct, id: string, props: ApiGatewayStackProps) {
     super(scope, id, props);
-                                                                                                                         
-                                                                                                                       
     const authorizer = new HttpLambdaAuthorizer('Authorizer', props.authorizerFunction, {
       responseTypes: [HttpLambdaResponseType.SIMPLE], identitySource: ['$request.header.Authorization'], resultsCacheTtl: cdk.Duration.seconds(60),
     });

@@ -17,8 +17,6 @@ import { defaultCalendarAccountId, isCalendarActivity, pushToCalendar, pushUpdat
 const router = createRouter();
 const FILTERS = { ownerId: 'ownerId', type: 'type', priority: 'priority' };
 
-// Record ids are 26 characters (or a 36-character user id). Anything else cannot exist, so answer 404 without touching the database
-// (a huge id would otherwise overflow a DynamoDB key and become a 500).
 const idParam = (req: { params: Record<string, string | undefined> }): string => {
   const id = req.params.id!;
   if (!Id.safeParse(id).success) throw notFound('activity');
@@ -31,19 +29,16 @@ function primaryEmailOf(contact: { emails: { value: string; primary: boolean }[]
   return contact.emails.find((e) => e.primary)?.value ?? contact.emails[0]?.value ?? null;
 }
 
-/** Everyone linked to the activity is invited: its contact, or else the contact of its deal or lead, and its participants. */
 async function linkedEmails(a: Pick<Activity, 'contactId' | 'participantIds'>): Promise<string[]> {
   const people = await contactRepo.getMany([...(a.contactId ? [a.contactId] : []), ...a.participantIds]);
   return people.map(primaryEmailOf).filter((e): e is string => !!e);
 }
 
-/** A calendar someone picks must be theirs, the activity owner's, or shared with the company. */
 async function assertCalendarUsable(req: Req, accountId: string, ownerId: string): Promise<void> {
   if (!req.can('calendar:own')) throw forbidden('Your role has no calendar');
   const account = await calendarAccountRepo.get(accountId);
   if (!account || !(account.isShared || account.ownerId === req.ctx.userId || account.ownerId === ownerId)) throw notFound('calendar account');
 }
-/** The owner's calendar, if their role has one. */
 async function calendarOf(req: Req, ownerId: string): Promise<string | null> {
   const owner = ownerId === req.ctx.userId ? null : await userRepo.get(ownerId);
   const has = owner ? (await getRolePermissions(owner.roleId)).has('calendar:own') : req.can('calendar:own');
@@ -98,7 +93,6 @@ async function allActivityStatuses(limit: number, cursor: string | undefined, fi
     try { parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')); } catch { throw badRequest('Invalid cursor'); }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw badRequest('Invalid cursor');
     const keys = Object.keys(parsed);
-    // Our own cursors always carry a "todo" and/or "done" position and nothing else.
     if (keys.length === 0 || keys.some((k) => k !== 'todo' && k !== 'done')) throw badRequest('Invalid cursor');
     return parsed as Record<string, unknown>;
   })() : {};

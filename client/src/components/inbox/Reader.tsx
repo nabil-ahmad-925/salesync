@@ -96,7 +96,6 @@ function LinkPanel({ thread, messages, own, shared, busy, setLinks }: { thread: 
     return () => clearTimeout(t);
   }, [q, adding]);
 
-  // People who wrote in but are not a contact yet can be added from here.
   const senders = messages.map((m) => m.from).filter((x, i, all) => x.email.toLowerCase() !== own.toLowerCase() && all.findIndex((y) => y.email.toLowerCase() === x.email.toLowerCase()) === i);
   useEffect(() => {
     if (!can('contacts:create')) return;

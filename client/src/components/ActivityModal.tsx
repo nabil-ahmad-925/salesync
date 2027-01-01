@@ -14,11 +14,10 @@ import type { Activity } from '@shared/types/activity';
 
 export interface ActivityDefaults { type?: ActType; dueDate?: string; dueTime?: string | null; durationMinutes?: number | null; ownerId?: string; dealId?: string | null; leadId?: string | null; contactId?: string | null; organizationId?: string | null }
 
-const HOUR = 40; // pixels per hour in the day panel
+const HOUR = 40;
 const dayNum = (s: string) => { const [y, m, d] = s.split('-').map(Number) as [number, number, number]; return Date.UTC(y, m - 1, d) / 86_400_000; };
 const isUrl = (s: string) => { try { const u = new URL(s); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; } };
 
-/** "Schedule an activity": the one window for adding, viewing, editing, completing and deleting an activity. */
 export function ActivityModal({ activity, defaults, onClose, onSaved }: { activity?: Activity; defaults?: ActivityDefaults; onClose: () => void; onSaved: () => void }) {
   const { me, can } = useMe(); const { users } = useRef_(); const { data: accts } = useAccounts();
   // A snapshot: a list reloading behind the window must not reset what is being typed.
@@ -40,7 +39,6 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
   const [showLoc, setShowLoc] = useState(!!init.location); const [showVideo, setShowVideo] = useState(!!init.videoLink);
   const [busy, setBusy] = useState(false); const [error, setError] = useState<unknown>(); const [confirmDel, setConfirmDel] = useState(false);
 
-  // Names for whatever the activity is already linked to.
   useEffect(() => {
     let live = true;
     const ids = src ?? dflt ?? {};
@@ -52,7 +50,6 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
     return () => { live = false; };
   }, [src, dflt]);
 
-  // The backend invites the main email of every newly linked person, so say so beside the guests.
   const [emails, setEmails] = useState<{ name: string; email: string }[]>([]);
   useEffect(() => {
     let live = true; const had = [src?.contactId, ...(src?.participantIds ?? [])];
@@ -62,7 +59,6 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
   const typed = d.guests.split(/[,;\s]+/).map((g) => g.trim().toLowerCase());
   const autoGuests = emails.filter((x) => !typed.includes(x.email.toLowerCase()));
 
-  // Picking a deal or lead fills in its person and organization, as the backend would.
   const pickDeal = async (v: Ref[]) => {
     setDeal(v);
     const r = v[0]; if (!r) return;
@@ -73,7 +69,6 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
     } catch { /* the link itself still saves */ }
   };
 
-  // Moving the start keeps the length; moving the date keeps the end on or after it.
   const length = d.start && d.end ? (dayNum(d.endDate) - dayNum(d.date)) * 1440 + toMin(d.end) - toMin(d.start) : null;
   const shift = (date: string, start: string) => {
     if (start && length && length > 0) { const e = endOf({ dueDate: date, dueTime: start, durationMinutes: length })!; set({ date, start, end: e.time, endDate: e.date }); }
@@ -106,7 +101,6 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
   const title = !src ? 'Schedule an activity' : editable ? 'Edit activity' : 'Activity';
   const others = users.filter((u) => u.id !== me.user.id);
   const calAccounts = accts?.calendarAccounts ?? [];
-  // Until someone chooses, a new activity goes to its owner's own calendar, as the server decides it.
   const ownCalendar = calAccounts.find((c) => c.ownerId === d.ownerId && c.status !== 'disconnected');
   const calendarChoice = d.calendarAccountId ?? ownCalendar?.id ?? (d.ownerId === me.user.id ? '' : 'auto');
   return (
@@ -177,7 +171,6 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
   );
 }
 
-/** The right-hand day view: that person's other activities, with the one being edited drawn in blue. Click a free time to move it there. */
 function DayPanel({ date, ownerId, skipId, draft, onPick }: { date: string; ownerId: string; skipId?: string; draft: { type: ActType; subject: string; start: string; length: number | null }; onPick?: (date: string, start: string) => void }) {
   const { me } = useMe();
   const [day, setDay] = useState(date); const [items, setItems] = useState<Activity[]>([]);

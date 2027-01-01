@@ -56,12 +56,10 @@ describe('task details', () => {
     expect((await get(base)).body.items.map((n: { content: string }) => n.content)).toEqual(['second', 'first']);
     expect((await get(`/project-tasks/${t.id}`)).body.notesCount).toBe(2);
     expect((await patch(`${base}/${note.id}`, { content: 'edited' })).body.content).toBe('edited');
-    // Sales reps can read project records but not change them.
     expect((await post(base, { content: 'no' }, rep)).status).toBe(403);
     expect((await patch(`${base}/${note.id}`, { content: 'no' }, rep)).status).toBe(403);
     expect((await del(`${base}/${note.id}`)).status).toBe(200);
     expect((await del(`${base}/${note.id}`)).status).toBe(404);
-    // Editing the task afterwards does not reset the count.
     await patch(`/project-tasks/${t.id}`, { subject: 'renamed' });
     expect((await get(`/project-tasks/${t.id}`)).body.notesCount).toBe(1);
   });

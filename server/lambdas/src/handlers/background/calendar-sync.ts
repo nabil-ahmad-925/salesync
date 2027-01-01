@@ -7,7 +7,6 @@ import { runWithTenant } from '../../shared/db/tenant-context';
 import type { Activity } from '../../shared/types/activity';
 import { SYSTEM_ACTOR } from '../../shared/domain/tenants';
 
-                                                                                                                             
 export const handler = async (): Promise<{ accounts: number; updated: number; failed: number }> => {
   let updated = 0; let failed = 0;
   const accounts = (await calendarAccountRepo.all('TYPE#CALENDAR_ACCOUNT', { index: 'GSI2' })).filter((a) => a.status !== 'disconnected');

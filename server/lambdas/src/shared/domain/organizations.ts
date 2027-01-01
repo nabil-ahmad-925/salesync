@@ -17,7 +17,6 @@ async function childIds(orgId: string, prefix: string): Promise<string[]> {
   return ids;
 }
 
-// Runs fn over ids a few at a time, so a big organization does not fire hundreds of writes at once.
 async function inBatches(ids: string[], fn: (id: string) => Promise<void>): Promise<void> {
   for (let i = 0; i < ids.length; i += 10) await Promise.all(ids.slice(i, i + 10).map(fn));
 }

@@ -62,7 +62,7 @@ function physicalKey(table: string, logical: Record<string, unknown>): Record<st
 function isGlobalIndex(table: string, attr: string, value: unknown): boolean {
   if (table === tableName(tables.users) && attr === 'GSI1PK') return true;
   if ((table === tableName(tables.emailAccounts) || table === tableName(tables.calendarAccounts)) && attr === 'GSI2PK') return true;
-  if (table === tableName(tables.canvases) && attr === 'GSI2PK' && value === 'CANVAS#CLEANUP') return true; // deleted-canvas cleanup queue
+  if (table === tableName(tables.canvases) && attr === 'GSI2PK' && value === 'CANVAS#CLEANUP') return true;
   return table === tableName(tables.emailDrafts) && attr === 'GSI2PK' && value === 'DRAFT#SCHEDULED';
 }
 function tenantPrefix(tenantId: string, value: string): string {

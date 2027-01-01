@@ -22,10 +22,6 @@ interface Route { method: string; segments: string[]; fn: RouteFn }
 export const API_PREFIX = '/api/v1';
 export const NoBody = z.unknown();
 
-   
-                                                                              
-                                                                                            
-   
 export function withAuth<B, R>(
   permission: Permission | Permission[] | null,
   bodySchema: z.ZodType<B>,
@@ -55,7 +51,6 @@ export function withAuth<B, R>(
   };
 }
 
-                                                                                                               
 export function createRouter() {
   const routes: Route[] = [];
   const add = (method: string, path: string, fn: RouteFn) => { routes.push({ method, segments: path.split('/').filter(Boolean), fn }); };

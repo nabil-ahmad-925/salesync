@@ -8,10 +8,6 @@ import { Icon } from '@/components/icons';
 import type { Permission } from '@shared/types/permissions';
 import type { Role } from '@shared/types/role';
 
-/*
- * Settings → Roles. Built-in roles are shown with their permissions but cannot be changed. A custom role picks, for each part of
- * Salesync, which operations it allows. The server enforces these; the screens only hide what the role cannot use.
- */
 // The same rule as the server's expandPermissions: the app can import only types from there.
 function expandPermissions(stored: readonly Permission[]): Set<Permission> {
   const out = new Set<string>(stored);
@@ -52,7 +48,6 @@ const MODULES: { name: string; subs: Sub[] }[] = [
   ] },
 ];
 const permsOf = (s: Sub) => OPS.flatMap((o) => (s.perms[o] ? [s.perms[o]!] : []));
-// Managing the team and roles belongs to the built-in admin alone, so custom roles are not offered it (the server refuses it too).
 const CUSTOM_MODULES = MODULES.map((m) => ({ ...m, subs: m.subs.filter((s) => !s.adminOnly) }));
 const modulesFor = (r?: Pick<Role, 'isSystem'>) => (r?.isSystem ? MODULES : CUSTOM_MODULES);
 
@@ -60,7 +55,6 @@ const COLORS = ['#2f80ed', '#8b5cf6', '#22c55e', '#f97316', '#e11d48', '#14b8a6'
 const BUILT_IN = ['admin', 'manager', 'rep', 'viewer'];
 export const roleName = (r: Pick<Role, 'name' | 'isSystem'>) => (r.isSystem ? r.name.charAt(0).toUpperCase() + r.name.slice(1) : r.name);
 
-/** Ticking Create, Update or Delete also ticks Read; unticking Read clears the row. */
 function withOp(selected: Set<Permission>, sub: Sub, op: Op, on: boolean): Set<Permission> {
   const next = new Set(selected); const p = sub.perms[op]!;
   if (on) { next.add(p); if (sub.perms.read) next.add(sub.perms.read); }
@@ -73,7 +67,6 @@ function TriBox({ all, some, disabled, label, onChange }: { all: boolean; some: 
   return <input type="checkbox" aria-label={label} checked={all} disabled={disabled} ref={(el) => { if (el) el.indeterminate = some && !all; }} onChange={(e) => onChange(e.target.checked)} />;
 }
 
-/** Create, view or edit one role. Without `onSaved` it only shows what the role allows. */
 export function RoleForm({ role, base = '/roles', onClose, onSaved }: { role?: Role; base?: string; onClose: () => void; onSaved?: (r: Role) => void }) {
   const { can } = useMe(); const a = useAction(); const view = !onSaved;
   const modules = modulesFor(role);
@@ -85,7 +78,6 @@ export function RoleForm({ role, base = '/roles', onClose, onSaved }: { role?: R
   const [open, setOpen] = useState<string[]>(view || role ? modules.map((m) => m.name) : [modules[0]!.name]);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); onClose(); } }; window.addEventListener('keydown', k, true); return () => window.removeEventListener('keydown', k, true); }, [onClose]);
 
-  // Nobody can grant more than they have themselves.
   const grantable = (p: Permission) => !view && can(p);
   const setMany = (subs: Sub[], on: boolean) => setSelected((cur) => {
     const next = new Set(cur);
@@ -156,7 +148,6 @@ export function RoleForm({ role, base = '/roles', onClose, onSaved }: { role?: R
   );
 }
 
-/** The Roles tab in Settings, or with `company`, that company's roles for the platform admin. */
 export function RolesSettings({ company }: { company?: { id: string; name: string } }) {
   const base = company ? `/tenants/${company.id}/roles` : '/roles';
   const { can } = useMe(); const a = useAction();

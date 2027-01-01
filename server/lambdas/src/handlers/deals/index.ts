@@ -19,7 +19,6 @@ import {
 const router = createRouter();
 const FILTERS = { ownerId: 'ownerId', labelId: 'labelIds', sourceChannelId: 'sourceChannelId', status: 'status' };
 
-                         
 interface Totals { count: number; byCurrency: Record<string, number> }
 
 async function stageTotals(partition: string, filter?: (item: Deal) => boolean): Promise<Totals> {
@@ -63,7 +62,6 @@ async function decorate(deals: Deal[], stages: Stage[]) {
   });
 }
 
-                                                                                                       
 router.get('/deals/board', withAuth('deals:read', NoBody, async (req) => {
   const pipelineId = req.query.pipelineId;
   if (!pipelineId) throw badRequest('pipelineId is required');
@@ -90,7 +88,6 @@ router.get('/deals/board', withAuth('deals:read', NoBody, async (req) => {
   return { pipeline: { ...pipeline, stages }, columns, closed };
 }));
 
-                         
 router.get('/deals', withAuth('deals:read', NoBody, async (req) => {
   const filter = await resolveFilter<Deal>(req, FILTERS);
   const base = { limit: pageLimit(req.query), cursor: req.query.cursor, filter, forward: req.query.sort === 'asc' } as const;
@@ -219,7 +216,6 @@ router.post('/deals/{id}/won', withAuth('deals:update', StatusInput, (req, body)
 router.post('/deals/{id}/lost', withAuth('deals:update', LostDealInput, (req, body) => setStatus(req, 'lost', body.reason, body.version)));
 router.post('/deals/{id}/reopen', withAuth('deals:update', StatusInput, (req, body) => setStatus(req, 'open', undefined, body.version)));
 
-                             
 router.get('/pipelines', withAuth(null, NoBody, async () => ({ items: await listPipelines() })));
 router.post('/pipelines', withAuth('pipelines:create', CreatePipelineInput, async (req, body) => {
   await assertChannel(body.defaultChannelId);
@@ -259,7 +255,6 @@ router.post('/pipelines/reorder', withAuth('pipelines:update', ReorderPipelinesI
   if (new Set(body.ids).size !== body.ids.length) throw badRequest('ids contains duplicates');
   const items: TxItem[] = [];
   if (body.ids.length) {
-    // Listed pipelines come first in the given order; any not listed keep their relative order after them, so orders stay unique and contiguous.
     const all = (await pipelineRepo.query({ index: 'GSI2', pk: 'TYPE#PIPELINE', limit: 100 })).items;
     const listed = await Promise.all(body.ids.map((id) => pipelineRepo.require(id, 'pipeline')));
     const rest = all.filter((p) => !body.ids.includes(p.id)).sort((a, b) => a.order - b.order);
@@ -268,11 +263,6 @@ router.post('/pipelines/reorder', withAuth('pipelines:update', ReorderPipelinesI
   await transact(items);
   return { items: await listPipelines() };
 }));
-
-   
-                                                                                                
-                                                                                   
-   
 
 router.put('/pipelines/{id}/stages', withAuth('pipelines:update', PutStagesInput, async (req, body) => {
   const { stages: current, ...pipeline } = await getPipeline(req.params.id!);

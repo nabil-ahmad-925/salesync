@@ -45,10 +45,8 @@ export const dealParents = (d: Pick<Deal, 'contactId' | 'participantIds' | 'orga
   ...(d.organizationId ? [{ type: 'ORG' as const, id: d.organizationId }] : []),
   ...(d.originLeadId ? [{ type: 'LEAD' as const, id: d.originLeadId }] : []),
 ];
-                                                                          
 export const dealCounter = (status: Deal['status']) => (status === 'open' ? 'openDealsCount' : 'closedDealsCount');
 
-/** Rejects references to owners, followers or participant contacts that do not exist. */
 export async function assertDealRefs(i: { ownerId?: string | null; participantIds?: string[]; followerIds?: string[] }): Promise<void> {
   if (i.ownerId && !(await userRepo.get(i.ownerId))) throw notFound('owner');
   const people = [...new Set(i.participantIds ?? [])];
@@ -56,11 +54,9 @@ export async function assertDealRefs(i: { ownerId?: string | null; participantId
   const followers = [...new Set(i.followerIds ?? [])];
   if (followers.length && (await userRepo.getMany(followers)).length !== followers.length) throw notFound('follower');
 }
-/** Pipeline default channel must exist. */
 export async function assertChannel(id: string | null | undefined): Promise<void> {
   if (id && !(await channelRepo.get(id))) throw badRequest('Unknown channel id');
 }
-/** Stage names must be unique inside a pipeline (case-insensitive). */
 export function assertUniqueStageNames(names: string[]): void {
   const seen = new Set<string>();
   for (const n of names) { const k = n.trim().toLowerCase(); if (seen.has(k)) throw badRequest(`Duplicate stage name "${n}"`); seen.add(k); }
@@ -69,7 +65,6 @@ export function assertUniqueStageNames(names: string[]): void {
 export interface NewDeal {
   input: CreateDealInput; actorId: string; originLeadId?: string | null; extra?: (deal: Deal) => TxItem[];
 }
-                                                                                               
 export async function createDeal({ input, actorId, originLeadId = null, extra }: NewDeal): Promise<Deal> {
   const { stages, ...pipeline } = await getPipeline(input.pipelineId);
   if (!stages.some((s) => s.id === input.stageId)) throw badRequest('stageId does not belong to that pipeline');

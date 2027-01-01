@@ -13,7 +13,6 @@ import { markSamplePending } from '../src/shared/domain/sample-data';
 import { applyEvent } from '../src/handlers/background/aggregator';
 import { CrmEvent } from '../src/shared/types/event';
 
-// A new company opens Salesync to example records everywhere; a company admin removes them all with one click.
 let admin: TestUser; let rep: TestUser;
 beforeAll(async () => {
   await createTables();
@@ -48,7 +47,6 @@ describe('sample data', () => {
     expect(board.map((c) => c.name)).toEqual(['Planned', 'In progress', 'Delivered']);
     expect(board.flatMap((c) => c.cards).length).toBe(2);
 
-    // A second open does not make them again.
     const again = await call(sample, admin, 'GET', '/sample-data');
     expect(again.body).toMatchObject({ status: 'ready', canClear: true, count: res.body.count });
     expect((await items(deals, '/deals')).length).toBe(5);
@@ -83,9 +81,8 @@ describe('sample data', () => {
     const after = (await call(insights, admin, 'GET', '/insights/overview')).body.totals;
     expect(after).toMatchObject({ reached: 0, replies: 0, leadsCreated: 0, dealsCreated: 0, dealsWon: 0, dealsLost: 0, wonValue: 0, meetingsBooked: 0 });
 
-    // Clearing again, or opening again, changes nothing.
     expect((await call(sample, admin, 'DELETE', '/sample-data')).body.status).toBe('cleared');
-    await aggregate();   // the aggregator never counts an event twice, and the take-back is not repeated
+    await aggregate();
     expect((await call(insights, admin, 'GET', '/insights/overview')).body.totals).toMatchObject({ reached: 0, dealsCreated: 0 });
     expect((await call(sample, rep, 'GET', '/sample-data')).body).toMatchObject({ status: 'cleared', count: expect.any(Number), canClear: false });
   });

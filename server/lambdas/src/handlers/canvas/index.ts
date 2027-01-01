@@ -11,48 +11,10 @@ import { COUNTS_VERSION, ensureFolderCounts } from '../../shared/domain/canvas-f
 import { cleanupMarkerItem } from '../../shared/domain/canvas-cleanup';
 import { Canvas, CanvasChangesInput, CanvasEdge, CanvasFolder, CanvasNode, CanvasNodeFieldsInput, CreateCanvasInput, CreateFolderInput, UpdateCanvasInput, UpdateFolderInput } from '../../shared/types/canvas';
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 const router = createRouter();
-
 
 const TX_MAX = 100;
 
-// An absurdly long id would exceed DynamoDB's key limit (a 500); no real record has one.
 const MAX_ID_LENGTH = 64;
 const idParam = (req: { params: Record<string, string | undefined> }, what: string): string => {
   const id = req.params.id!;
@@ -67,12 +29,6 @@ function withCondition(item: TxItem, expr: string, values: Record<string, unknow
   const u = item.Update!;
   return { Update: { ...u, ConditionExpression: `(${u.ConditionExpression}) AND ${expr}`, ExpressionAttributeValues: { ...(u.ExpressionAttributeValues ?? {}), ...values } } };
 }
-
-
-
-
-
-
 
 type Counter = 'canvasCount' | 'childCount';
 const folderCount = (folderId: string, field: Counter, delta: 1 | -1, o: { live?: boolean; extra?: { expr: string; values: Record<string, unknown> } } = {}): TxItem => ({
@@ -91,8 +47,6 @@ const liveGuard = (canvasId: string): TxItem => ({
     ConditionExpression: `attribute_exists(pk) AND ${LIVE.expr}`, ExpressionAttributeValues: { ...LIVE.values },
   },
 });
-
-
 
 router.get('/canvas-folders', withAuth('canvas:read', NoBody, async () => ({ items: (await canvasFolderRepo.all('TYPE#CANVAS_FOLDER', { index: 'GSI2' })).sort((a, b) => a.rank.localeCompare(b.rank)) })));
 router.post('/canvas-folders', withAuth('canvas:create', CreateFolderInput, async (req, body) => {
@@ -158,14 +112,6 @@ router.delete('/canvas-folders/{id}', withAuth('canvas:delete', NoBody, async (r
   ], () => conflict('Move or delete what is inside this folder first'));
   return { ok: true };
 }));
-
-
-
-
-
-
-
-
 
 router.get('/canvases', withAuth('canvas:read', NoBody, async (req) => {
   const flag = req.query.archived;
@@ -235,7 +181,6 @@ router.delete('/canvases/{id}', withAuth('canvas:delete', NoBody, async (req) =>
   return { ok: true };
 }));
 
-
 const nodeItem = (n: CanvasNode, prevVersion: number | null): TxItem => ({
   Put: {
     TableName: tables.canvases, Item: { ...n, PK: `CANVAS#${n.canvasId}`, SK: `NODE#${n.id}`, entityType: 'CanvasNode', schemaVersion: 1 },
@@ -247,11 +192,6 @@ const refOf = (n: CanvasNode): [kind: 'file' | 'folder' | 'canvas', id: string] 
   n.type === 'file' ? ['file', n.fileId] : n.type === 'folder' ? ['folder', n.targetFolderId] : n.type === 'canvas' ? ['canvas', n.targetCanvasId] : null;
 
 interface RefCheck { what: 'file' | 'folder' | 'canvas'; item: TxItem }
-
-
-
-
-
 
 async function checkReferences(nodes: CanvasNode[], before: Map<string, CanvasNode>): Promise<RefCheck[]> {
   const need = { file: new Set<string>(), folder: new Set<string>(), canvas: new Set<string>() };
@@ -289,7 +229,6 @@ router.post('/canvases/{id}/changes', withAuth('canvas:update', CanvasChangesInp
   const edgeById = new Map(existingEdges.map((e) => [e.id, e]));
   const originalNodes = new Map(nodeById);
 
-
   const dup = (ids: string[]) => ids.length !== new Set(ids).size;
   if (dup(body.upsertNodes.map((u) => u.id)) || dup(body.upsertEdges.map((u) => u.id))) throw badRequest('The same node or edge appears more than once in upserts');
   const upsertNodeIds = new Set(body.upsertNodes.map((u) => u.id));
@@ -314,7 +253,6 @@ router.post('/canvases/{id}/changes', withAuth('canvas:update', CanvasChangesInp
     nodePuts.push(nodeItem(merged, cur ? cur.version : null));
   }
   const refChecks = await checkReferences(savedNodes, originalNodes);
-
 
   const deletedNodes = new Set(body.deleteNodeIds.filter((id) => originalNodes.has(id)));
   for (const id of deletedNodes) nodeById.delete(id);

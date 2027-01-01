@@ -7,7 +7,6 @@ import { Button, ErrorBox, Field } from '@/components/ui';
 type Target = { provider: 'google' | 'microsoft'; kinds: ('mail' | 'calendar')[]; shared: boolean; back: string };
 const NAME = { google: 'Google', microsoft: 'Microsoft' };
 
-/** Asks which account to connect, then hands over to Google or Microsoft, where the person signs in and allows access. */
 export default function ConnectAccount() {
   const [target, setTarget] = useState<Target | null>(null); const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false); const [error, setError] = useState<unknown>();

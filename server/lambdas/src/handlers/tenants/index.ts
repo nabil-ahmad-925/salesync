@@ -13,11 +13,6 @@ import { markSamplePending } from '../../shared/domain/sample-data';
 import { CreateTenantInput, type AdminInviteStatus, type Tenant } from '../../shared/types/tenant';
 import type { User } from '../../shared/types/user';
 
-/*
- * Customer companies, for the Salesync platform admin only.
- * POST /tenants creates a company: a new tenant id, its roles and defaults, then its first admin,
- * whom Cognito emails a temporary password. On first sign-in Salesync makes them choose their own.
- */
 const cognito = new CognitoIdentityProviderClient({});
 const poolId = () => process.env.USER_POOL_ID as string;
 const cognitoStatus = (email: string) => lookUp(cognito, email);
@@ -58,13 +53,11 @@ router.post('/tenants', withAuth('users:manage', CreateTenantInput, async (req, 
     try { await userRepo.create(admin); }
     catch (e) { await cognito.send(new AdminDeleteUserCommand({ UserPoolId: poolId(), Username: body.adminEmail })).catch(() => undefined); throw e; }
     await markTenantActive(tenantId, sub);
-    // Example records appear the first time anyone in the company opens Salesync (handlers/sample-data).
     await markSamplePending();
     return { ...tenant, status: 'active' as const, adminUserId: sub, adminStatus: 'invited' as AdminInviteStatus, isPlatform: false };
   });
 }, { status: 201 }));
 
-// Cognito's temporary password expires (7 days by default). This sends a fresh one to a first admin who hasn't signed in yet.
 router.post('/tenants/{id}/resend-invite', withAuth('users:manage', NoBody, async (req) => {
   await requirePlatformAdmin(req);
   const id = req.params.id!;

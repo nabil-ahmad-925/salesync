@@ -18,13 +18,6 @@ import { handler as notes } from '../notes/index';
 import { handler as projects } from '../projects/index';
 import { handler as insights } from '../insights/index';
 
-/*
- * Sample data for a new company (see shared/domain/sample-data.ts for the life cycle).
- *   GET    /sample-data  anyone in the company: where it stands. The first call in a new company makes the samples.
- *   DELETE /sample-data  a company admin: removes every sample record, then the button that offers it goes away for everyone.
- * Records are made and removed by calling the modules' own API code in this process, as a person would, so nothing here
- * duplicates their rules (counters, links, history, Insights).
- */
 type Handler = (e: ApiEvent) => Promise<APIGatewayProxyStructuredResultV2>;
 const router = createRouter();
 
@@ -45,7 +38,6 @@ const day = (offset: number) => new Date(Date.parse(`${today()}T00:00:00Z`) + of
 const at = (offset: number, hour = 10) => `${day(offset)}T${String(hour).padStart(2, '0')}:00:00.000Z`;
 const usd = (amount: number) => ({ amount, currency: 'USD' });
 
-/** The example records. Every name starts with [Sample] so nobody mistakes one for a real customer. */
 export async function seedSampleData(as: AuthContext): Promise<void> {
   const make = async (kind: SampleKind, h: Handler, path: string, body: unknown): Promise<string> => {
     const { id } = await api(h, as, 'POST', path, body);
@@ -60,7 +52,7 @@ export async function seedSampleData(as: AuthContext): Promise<void> {
   const pipelines = await listPipelines();
   const linkedin = pipelines.find((p) => p.name === 'LinkedIn') ?? pipelines[0];
   const upwork = pipelines.find((p) => p.name === 'Upwork') ?? linkedin;
-  if (!linkedin || !upwork) return;   // a company without pipelines gets contacts only below; never expected after provisioning
+  if (!linkedin || !upwork) return;
   const stage = (p: typeof linkedin, i: number) => p.stages[Math.min(i, p.stages.length - 1)]!.id;
   const LI = ch('linkedin'); const UP = ch('upwork');
 
@@ -83,7 +75,6 @@ export async function seedSampleData(as: AuthContext): Promise<void> {
   const james = await person('James', 'Carter', 'Procurement Lead', axiom, UP, 'Connection request sent', 'james.carter@axiom.example.com');
   const lucia = await person('Lucia', 'Gomez', 'Product Lead', northwind, LI, 'Not interested', 'lucia.gomez@northwind.example.com');
 
-  // Outreach over the last month, so Insights has a graph to show. Each contact counts once as reached and once as replied.
   const outreach: [string, number, number | null][] = [[lucia, -28, null], [hina, -25, -22], [mark, -20, -18], [priya, -12, -10], [daniel, -6, null], [james, -3, null]];
   for (const [contactId, sent, reply] of outreach) {
     await api(insights, as, 'POST', '/outreach-events', { contactId, kind: 'sent', at: at(sent) });
@@ -118,7 +109,6 @@ export async function seedSampleData(as: AuthContext): Promise<void> {
   await make('note', notes, '/notes', { contentHtml: '<p>Priya prefers email over calls. Their current support contract ends next month.</p>', links: links({ contactIds: [priya], organizationIds: [bluecore] }) });
   await make('note', notes, '/notes', { contentHtml: '<p>Northwind runs two online stores. Daniel looks after operations, Lucia after product.</p>', links: links({ organizationIds: [northwind] }) });
 
-  // The project board needs columns. A new company has none, so it gets three ordinary ones that stay after the samples go.
   let columns = (await boardColumnRepo.all('CONFIG#BOARDCOL')).sort((a, b) => a.rank.localeCompare(b.rank));
   if (columns.length === 0) {
     for (const [name, color] of [['Planned', '#64748b'], ['In progress', '#2563eb'], ['Delivered', '#16a34a']] as const) await api(projects, as, 'POST', '/project-columns', { name, color });
@@ -140,7 +130,6 @@ export async function seedSampleData(as: AuthContext): Promise<void> {
   await task('Test with clinic staff', 20, false);
 }
 
-/** Who the samples are made as: the company's first admin, else any active admin, else the person who opened Salesync. */
 async function seeder(req: Req): Promise<AuthContext> {
   const as = (u: User): AuthContext => ({ userId: u.id, tenantId: req.ctx.tenantId, roleId: u.roleId, email: u.email });
   const tenant = await getTenant(req.ctx.tenantId);
@@ -165,7 +154,6 @@ router.get('/sample-data', withAuth(null, NoBody, async (req) => {
     await moveSampleState('seeding', 'ready');
     s = await getSampleState();
   } else if (s?.status === 'seeding') {
-    // Someone else is making them. If that stopped (a timeout) long ago, settle on whatever was made.
     if (await moveSampleState('seeding', 'ready', new Date(Date.now() - STALE_MS).toISOString())) s = await getSampleState();
   }
   return present(req, s);

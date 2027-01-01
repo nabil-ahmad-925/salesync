@@ -11,7 +11,6 @@ import type { Organization } from '../types/organization';
 
 export const contactName = (first: string, last?: string) => `${first.trim()} ${(last ?? '').trim()}`.trim();
 
-                                                                               
 export function cleanPoints(points: ContactPoint[], lower = false): ContactPoint[] {
   const seen = new Set<string>();
   const out = points
@@ -105,7 +104,6 @@ export async function deleteContact(contact: Contact, actorId: string): Promise<
   await transact(items);
 }
 
-                                                                                                                
 export async function getOrCreateOrg(name: string, actorId: string, ownerId = actorId): Promise<Organization> {
   const n = normalize(name);
   const found = await orgRepo.query({ index: 'GSI5', pk: searchPk('ORG', n), skBegins: `${n}#`, limit: 1 });

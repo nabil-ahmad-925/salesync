@@ -11,7 +11,6 @@ import type { SavedFilter } from '@shared/types/config';
 export interface AdHoc { match: 'all' | 'any'; conditions: Condition[] }
 export interface ColumnDef<T> { key: string; label: string; render: (row: T) => React.ReactNode; num?: boolean; defaultOff?: boolean }
 
-                                                                   
 export function FilterBar({ entityType, fields, savedId, setSavedId, adhoc, setAdhoc }: {
   entityType: SavedFilter['entityType']; fields: FieldDef[]; savedId: string; setSavedId: (id: string) => void; adhoc: AdHoc | null; setAdhoc: (a: AdHoc | null) => void;
 }) {
@@ -33,7 +32,6 @@ export function FilterBar({ entityType, fields, savedId, setSavedId, adhoc, setA
   );
 }
 
-                                                                                    
 export function useColumns<T>(viewKey: string, defs: ColumnDef<T>[]) {
   const [visible, setVisible] = useState<Record<string, boolean>>(() => Object.fromEntries(defs.map((d) => [d.key, !d.defaultOff])));
   useEffect(() => { get<{ columns: { key: string; visible: boolean }[] }>(`/view-preferences/${viewKey}`).then((p) => { if (p.columns.length) setVisible((v) => ({ ...v, ...Object.fromEntries(p.columns.map((c) => [c.key, c.visible])) })); }).catch(() => undefined); }, [viewKey]);
@@ -48,7 +46,6 @@ export function ColumnPicker<T>({ defs, visible, save }: { defs: ColumnDef<T>[];
   </>);
 }
 
-                                                                                                              
 export function FilterMenu({ entityType, fields, savedId, setSavedId, adhoc, setAdhoc, quickActive, onClearQuick, children }: {
   entityType: SavedFilter['entityType']; fields: FieldDef[]; savedId: string; setSavedId: (id: string) => void; adhoc: AdHoc | null; setAdhoc: (a: AdHoc | null) => void;
   quickActive?: boolean; onClearQuick?: () => void; children?: ReactNode;
@@ -72,7 +69,6 @@ export function FilterMenu({ entityType, fields, savedId, setSavedId, adhoc, set
   </>);
 }
 
-                                                                  
 export function ColumnGear<T>({ defs, visible, save, label }: { defs: ColumnDef<T>[]; visible: Record<string, boolean>; save: (v: Record<string, boolean>) => void; label?: string }) {
   const [open, setOpen] = useState(false);
   return (<>
@@ -81,7 +77,6 @@ export function ColumnGear<T>({ defs, visible, save, label }: { defs: ColumnDef<
   </>);
 }
 
-                                                                                                                       
 export function ListTable<T extends { id: string }>({ rows, cols, defs, visible, save, rowMenu, selected, setSelected, sort, gearLabel }: {
   rows: T[]; cols: ColumnDef<T>[]; defs: ColumnDef<T>[]; visible: Record<string, boolean>; save: (v: Record<string, boolean>) => void;
   rowMenu?: (row: T) => ReactNode; selected: Set<string>; setSelected: (s: Set<string>) => void;
@@ -102,7 +97,6 @@ export function ListTable<T extends { id: string }>({ rows, cols, defs, visible,
   );
 }
 
-                                                                   
 export const Count = ({ n, more, one, many, onRefresh }: { n: number; more?: boolean; one: string; many: string; onRefresh: () => void }) => (
   <span className="count"><button className="tbtn" style={{ padding: 2 }} onClick={onRefresh} aria-label="Refresh" title="Refresh"><Icon name="refresh" size={17} /></button><b style={{ fontWeight: 600 }}>{n}{more ? '+' : ''} {n === 1 ? one : many}</b></span>
 );

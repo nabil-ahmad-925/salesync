@@ -20,7 +20,6 @@ const provider = (req: Req): OAuthProvider => {
   return p;
 };
 const anyOwn = ['calendar:own', 'inbox:own'] as const;
-// An over-long id would exceed the database key limit (a 500); no record can have one.
 const idParam = (req: Req, what: string): string => {
   const id = req.params.id!;
   if (id.length > 64) throw notFound(what);
@@ -49,7 +48,6 @@ router.post('/integrations/{provider}/connect-url', withAuth([...anyOwn], Connec
   return { url: await buildConnectUrl(p, body.kinds, body.redirectUri, state, body.loginHint) };
 }));
 
-                                                                                                                                          
 router.post('/integrations/{provider}/callback', withAuth([...anyOwn], OAuthCallbackInput, async (req, body) => {
   const p = provider(req);
   let state: { u: string; k: ('mail' | 'calendar')[] };
@@ -82,7 +80,6 @@ router.post('/integrations/{provider}/callback', withAuth([...anyOwn], OAuthCall
   return out;
 }));
 
-// A newly connected mailbox waits here until its owner has chosen what to sync.
 async function ownMailbox(req: Req) {
   const acct = await emailAccountRepo.require(idParam(req, 'account'), 'account');
   if (acct.ownerId !== req.ctx.userId) throw forbidden('Only the person who connected this mailbox can set it up');
@@ -97,11 +94,9 @@ router.post('/integrations/accounts/{id}/start-sync', withAuth('inbox:own', Star
 }));
 
 router.post('/integrations/imap', withAuth([...anyOwn], ImapConnectInput, async () => {
-                                                                                                        
   throw new HttpError('not_implemented', 'IMAP and SMTP accounts are not available yet. Connect Google or Microsoft');
 }));
 
-                                                                               
 router.get('/integrations/accounts', withAuth([...anyOwn], NoBody, async (req) => {
   const visible = <T extends { ownerId: string; isShared: boolean }>(a: T) => a.ownerId === req.ctx.userId || a.isShared;
   const [mail, cal] = await Promise.all([emailAccountRepo.all('TYPE#EMAIL_ACCOUNT', { index: 'GSI2' }), calendarAccountRepo.all('TYPE#CALENDAR_ACCOUNT', { index: 'GSI2' })]);
@@ -120,7 +115,6 @@ router.delete('/integrations/accounts/{id}', withAuth([...anyOwn], NoBody, async
   return { ok: true };
 }));
 
-                                                                                                                                
 router.get('/calendar/events', withAuth('calendar:own', NoBody, async (req) => {
   if (!req.can('activities:read')) throw forbidden('Your role cannot see activities');
   const { from, to } = req.query;
@@ -130,7 +124,6 @@ router.get('/calendar/events', withAuth('calendar:own', NoBody, async (req) => {
   return activityRepo.query({ index: 'GSI1', pk: `OWNER#${req.ctx.userId}#ACT`, skBetween: [from, `${to}~`], limit: 100, cursor: req.query.cursor, filter: (a) => !a.calendarEventRemoved });
 }));
 
-                                                                                                      
 router.get('/scheduling-links', withAuth('calendar:own', NoBody, async (req) => schedulingRepo.query({ index: 'GSI1', pk: `OWNER#${req.ctx.userId}#SCHED`, limit: 100 })));
 router.post('/scheduling-links', withAuth('calendar:own', CreateSchedulingLinkInput, async (req, b) => {
   const now = nowIso();

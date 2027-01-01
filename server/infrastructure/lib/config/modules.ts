@@ -1,28 +1,28 @@
 import type { SalesyncTables } from '../stacks/dynamodb-stack';
 
 export type TableKey = keyof SalesyncTables;
-/** Folders in the files bucket: uploaded attachments, CSV imports, and synced email bodies. */
 export type FilesPrefix = 'files/' | 'imports/' | 'mail/';
+/**
+ * The DynamoDB actions a Lambda can be given on a table. Table-management actions (DescribeTable and the like) are left out on purpose:
+ * no Lambda needs them. A transaction is allowed by the actions inside it (PutItem, UpdateItem, DeleteItem, ConditionCheckItem).
+ * Scan reads a whole table, every company's rows included, so only the platform's list of companies has it.
+ */
+export type TableAction = 'GetItem' | 'BatchGetItem' | 'Query' | 'Scan' | 'PutItem' | 'UpdateItem' | 'DeleteItem' | 'ConditionCheckItem';
 export type CognitoAction = 'AdminCreateUser' | 'AdminDeleteUser' | 'AdminDisableUser' | 'AdminEnableUser' | 'AdminGetUser';
 
 /**
  * Exactly what one Lambda may touch. Nothing is granted unless it is listed here.
  * The lists come from tracing each handler's code (its imports, the repositories it calls, and the parent records
- * whose counters it updates), so a table appears here only if that Lambda's code can reach it.
- * When a handler starts using another table, add it here, or that call fails with AccessDeniedException.
+ * whose counters it updates), so a table or an action appears here only if that Lambda's code can reach it.
+ * When a handler starts using another table, or a new action on one it has, add it here, or that call fails with AccessDeniedException.
+ * Repository methods need: get/require GetItem, getMany BatchGetItem, query/all Query, create/buildPut PutItem,
+ * buildUpdate/buildSoftDelete UpdateItem, update GetItem and UpdateItem.
  */
 export interface Access {
-  /** Tables it reads and writes (indexes included). */
-  readonly write?: readonly TableKey[];
-  /** Tables it only reads (indexes included). */
-  readonly read?: readonly TableKey[];
-  /** Files bucket access, per folder. */
+  readonly tables?: Partial<Record<TableKey, readonly TableAction[]>>;
   readonly files?: Partial<Record<FilesPrefix, readonly ('get' | 'put' | 'delete')[]>>;
-  /** The key that encrypts stored mailbox, calendar and project credentials. */
   readonly kms?: 'decrypt' | 'encrypt-decrypt';
-  /** The Google and Microsoft OAuth client secrets. */
   readonly oauth?: boolean;
-  /** Put messages on the outgoing-mail queue. */
   readonly sendQueue?: boolean;
   readonly cognito?: readonly CognitoAction[];
 }
@@ -37,85 +37,221 @@ export interface ModuleSpec {
 export const MODULES = {
   users: {
     prefixes: ['me', 'users', 'roles'],
-    access: { write: ['users', 'settings'], read: ['tenants'], cognito: ['AdminCreateUser', 'AdminDeleteUser', 'AdminDisableUser', 'AdminEnableUser', 'AdminGetUser'] },
+    access: {
+      tables: {
+        settings: ['GetItem', 'Query', 'PutItem', 'UpdateItem', 'DeleteItem'],
+        tenants: ['GetItem'],
+        users: ['GetItem', 'Query', 'PutItem', 'UpdateItem'],
+      },
+      cognito: ['AdminCreateUser', 'AdminDeleteUser', 'AdminDisableUser', 'AdminEnableUser', 'AdminGetUser'],
+    },
   },
   contacts: {
     prefixes: ['contacts', 'organizations', 'imports', 'search'],
-    // Deleting or merging a contact moves or removes its deals, activities, notes, files and email threads.
     access: {
-      write: ['contacts', 'organizations', 'leads', 'deals', 'activities', 'notes', 'files', 'emailThreads', 'imports', 'events', 'relationships'],
-      read: ['settings', 'users'],
+      tables: {
+        activities: ['GetItem', 'UpdateItem'],
+        contacts: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem', 'DeleteItem'],
+        deals: ['GetItem', 'Query', 'UpdateItem'],
+        emailThreads: ['GetItem', 'UpdateItem'],
+        events: ['PutItem'],
+        files: ['GetItem', 'UpdateItem'],
+        imports: ['GetItem', 'PutItem'],
+        leads: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem'],
+        notes: ['GetItem', 'UpdateItem'],
+        organizations: ['GetItem', 'Query', 'PutItem', 'UpdateItem'],
+        relationships: ['Query', 'PutItem', 'DeleteItem'],
+        settings: ['GetItem'],
+        users: ['GetItem'],
+      },
       files: { 'imports/': ['put'] },
     },
   },
   leads: {
     prefixes: ['leads'],
-    // Converting a lead creates a deal and updates the contact's and organization's open-deal counts.
-    access: { write: ['leads', 'deals', 'contacts', 'organizations', 'events', 'relationships'], read: ['pipelines', 'settings', 'users'] },
+    access: {
+      tables: {
+        contacts: ['GetItem', 'BatchGetItem', 'UpdateItem'],
+        deals: ['PutItem'],
+        events: ['PutItem'],
+        leads: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem'],
+        organizations: ['GetItem', 'UpdateItem'],
+        pipelines: ['GetItem', 'Query'],
+        relationships: ['Query', 'PutItem', 'DeleteItem'],
+        settings: ['GetItem'],
+        users: ['GetItem', 'BatchGetItem'],
+      },
+    },
   },
   deals: {
     prefixes: ['deals', 'pipelines'],
-    access: { write: ['deals', 'pipelines', 'contacts', 'organizations', 'events', 'relationships'], read: ['leads', 'settings', 'users'] },
+    access: {
+      tables: {
+        contacts: ['GetItem', 'BatchGetItem', 'UpdateItem'],
+        deals: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem'],
+        events: ['PutItem'],
+        leads: ['GetItem'],
+        organizations: ['GetItem', 'BatchGetItem', 'UpdateItem'],
+        pipelines: ['GetItem', 'Query', 'PutItem', 'UpdateItem', 'DeleteItem'],
+        relationships: ['Query', 'PutItem', 'DeleteItem'],
+        settings: ['GetItem'],
+        users: ['GetItem', 'BatchGetItem'],
+      },
+    },
   },
   activities: {
     prefixes: ['activities'],
-    // Updates the activity counts on its contact, organization, lead or deal, and pushes meetings to a connected calendar.
     access: {
-      write: ['activities', 'contacts', 'organizations', 'leads', 'deals', 'calendarAccounts', 'events', 'relationships'],
-      read: ['settings', 'users'], kms: 'decrypt', oauth: true,
+      tables: {
+        activities: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem'],
+        calendarAccounts: ['GetItem', 'Query', 'PutItem', 'DeleteItem'],
+        contacts: ['GetItem', 'BatchGetItem', 'UpdateItem'],
+        deals: ['GetItem', 'UpdateItem'],
+        events: ['PutItem'],
+        leads: ['GetItem', 'UpdateItem'],
+        organizations: ['GetItem', 'UpdateItem'],
+        relationships: ['Query', 'PutItem', 'DeleteItem'],
+        settings: ['GetItem'],
+        users: ['GetItem'],
+      },
+      kms: 'decrypt', oauth: true,
     },
   },
   notes: {
     prefixes: ['notes', 'files', 'history'],
     access: {
-      write: ['notes', 'files', 'contacts', 'organizations', 'leads', 'deals', 'events', 'relationships'],
-      read: ['canvases', 'projects', 'settings'],
+      tables: {
+        canvases: ['GetItem'],
+        contacts: ['BatchGetItem'],
+        deals: ['BatchGetItem'],
+        events: ['Query', 'PutItem'],
+        files: ['GetItem', 'BatchGetItem', 'PutItem', 'UpdateItem'],
+        leads: ['BatchGetItem'],
+        notes: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem'],
+        organizations: ['BatchGetItem'],
+        projects: ['GetItem'],
+        relationships: ['Query', 'PutItem', 'DeleteItem'],
+        settings: ['GetItem'],
+      },
       files: { 'files/': ['get', 'put', 'delete'] },
     },
   },
   settings: {
     prefixes: ['labels', 'channels', 'field-options', 'saved-filters', 'view-preferences', 'users-directory'],
-    access: { write: ['settings'], read: ['contacts', 'organizations', 'users'] },
+    access: {
+      tables: {
+        settings: ['GetItem', 'Query', 'PutItem', 'UpdateItem'],
+        users: ['Query'],
+      },
+    },
   },
   insights: {
     prefixes: ['insights', 'outreach-events'],
-    access: { write: ['contacts', 'events'], read: ['pipelines', 'settings', 'stats'] },
+    access: {
+      tables: {
+        contacts: ['GetItem', 'UpdateItem'],
+        events: ['PutItem'],
+        pipelines: ['GetItem'],
+        settings: ['GetItem', 'Query'],
+        stats: ['Query'],
+      },
+    },
   },
   projects: {
     prefixes: ['project-board', 'project-columns', 'projects', 'project-tasks'],
-    access: { write: ['projects', 'projectTasks', 'settings', 'events'], read: ['deals', 'users'], kms: 'encrypt-decrypt' },
+    access: {
+      tables: {
+        deals: ['BatchGetItem'],
+        events: ['PutItem'],
+        projectTasks: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem', 'DeleteItem'],
+        projects: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem', 'ConditionCheckItem'],
+        settings: ['GetItem', 'Query', 'PutItem', 'UpdateItem'],
+        users: ['BatchGetItem'],
+      },
+      kms: 'encrypt-decrypt',
+    },
   },
   canvas: {
     prefixes: ['canvas-folders', 'canvases'],
-    access: { write: ['canvases', 'files', 'events'], read: ['settings'] },
+    access: {
+      tables: {
+        canvases: ['GetItem', 'Query', 'PutItem', 'UpdateItem', 'DeleteItem', 'ConditionCheckItem'],
+        events: ['PutItem'],
+        files: ['GetItem', 'ConditionCheckItem'],
+        settings: ['GetItem'],
+      },
+    },
   },
   calendar: {
     prefixes: ['integrations', 'calendar', 'scheduling-links'],
     access: {
-      write: ['calendarAccounts', 'emailAccounts', 'schedulingLinks', 'activities'], read: ['settings', 'users'],
+      tables: {
+        activities: ['Query'],
+        calendarAccounts: ['GetItem', 'Query', 'PutItem', 'UpdateItem'],
+        emailAccounts: ['GetItem', 'Query', 'PutItem', 'UpdateItem'],
+        schedulingLinks: ['GetItem', 'Query', 'PutItem', 'UpdateItem'],
+        settings: ['GetItem'],
+        users: ['GetItem'],
+      },
       kms: 'encrypt-decrypt', oauth: true,
     },
   },
   inbox: {
     prefixes: ['inbox', 'email-templates'],
     access: {
-      write: ['emailThreads', 'emailMessages', 'emailDrafts', 'emailTemplates', 'contacts', 'organizations', 'leads', 'deals', 'events', 'relationships'],
-      read: ['emailAccounts', 'settings'],
+      tables: {
+        contacts: ['BatchGetItem'],
+        deals: ['BatchGetItem', 'UpdateItem'],
+        emailAccounts: ['Query'],
+        emailDrafts: ['GetItem', 'Query', 'PutItem', 'UpdateItem'],
+        emailMessages: ['Query'],
+        emailTemplates: ['GetItem', 'Query', 'PutItem', 'UpdateItem'],
+        emailThreads: ['GetItem', 'BatchGetItem', 'Query', 'UpdateItem'],
+        leads: ['BatchGetItem'],
+        organizations: ['BatchGetItem'],
+        relationships: ['Query', 'PutItem', 'DeleteItem'],
+        settings: ['GetItem'],
+      },
       files: { 'mail/': ['get', 'put'] }, sendQueue: true,
     },
   },
-  // Customer companies, for the platform admin only (create a company and invite its first admin).
   tenants: {
     prefixes: ['tenants', 'platform'],
-    // Creating a company writes its record, its first admin, and its default roles, channels, field options and pipelines.
-    access: { write: ['tenants', 'users', 'settings', 'pipelines'], cognito: ['AdminCreateUser', 'AdminDeleteUser', 'AdminGetUser'] },
+    access: {
+      tables: {
+        pipelines: ['Query', 'PutItem'],
+        settings: ['GetItem', 'Query', 'PutItem', 'UpdateItem', 'DeleteItem'],
+        tenants: ['GetItem', 'Scan', 'PutItem', 'UpdateItem'],
+        users: ['Query', 'PutItem'],
+      },
+      cognito: ['AdminCreateUser', 'AdminDeleteUser', 'AdminGetUser'],
+    },
   },
-  // A new company's example records: made on first open, removed by a company admin. Runs the CRM modules' own code, so it needs what they need.
   'sample-data': {
     prefixes: ['sample-data'], timeoutSeconds: 29,
     access: {
-      write: ['contacts', 'organizations', 'leads', 'deals', 'activities', 'notes', 'files', 'projects', 'projectTasks', 'emailThreads', 'imports', 'calendarAccounts', 'settings', 'stats', 'events', 'relationships'],
-      read: ['pipelines', 'tenants', 'canvases', 'users'],
+      tables: {
+        activities: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem'],
+        calendarAccounts: ['GetItem', 'Query', 'PutItem', 'DeleteItem'],
+        canvases: ['GetItem'],
+        contacts: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem', 'DeleteItem'],
+        deals: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem'],
+        emailThreads: ['GetItem', 'UpdateItem'],
+        events: ['Query', 'PutItem'],
+        files: ['GetItem', 'BatchGetItem', 'PutItem', 'UpdateItem'],
+        imports: ['GetItem', 'PutItem'],
+        leads: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem'],
+        notes: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem'],
+        organizations: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem'],
+        pipelines: ['GetItem', 'Query'],
+        projectTasks: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem', 'DeleteItem'],
+        projects: ['GetItem', 'BatchGetItem', 'Query', 'PutItem', 'UpdateItem', 'ConditionCheckItem'],
+        relationships: ['Query', 'PutItem', 'DeleteItem'],
+        settings: ['GetItem', 'Query', 'PutItem', 'UpdateItem'],
+        stats: ['Query', 'PutItem', 'UpdateItem'],
+        tenants: ['GetItem'],
+        users: ['GetItem', 'BatchGetItem', 'Query'],
+      },
       files: { 'files/': ['get', 'put', 'delete'], 'imports/': ['put'] }, kms: 'encrypt-decrypt', oauth: true,
     },
   },
@@ -128,22 +264,73 @@ export type BackgroundName = (typeof BACKGROUND)[number];
 
 /** Background jobs. Reading the events table's stream (aggregator) and the send queue (sendMail) is granted by their triggers. */
 export const BACKGROUND_ACCESS: Record<BackgroundName, Access> = {
-  aggregator: { write: ['stats'] },
+  aggregator: { tables: { stats: ['PutItem', 'UpdateItem'] } },
   mailSync: {
-    write: ['emailAccounts', 'emailThreads', 'emailMessages', 'emailDrafts', 'deals', 'events', 'relationships'], read: ['contacts', 'organizations'],
+    tables: {
+      contacts: ['GetItem'],
+      deals: ['GetItem', 'BatchGetItem', 'PutItem', 'UpdateItem'],
+      emailAccounts: ['GetItem', 'Query', 'UpdateItem'],
+      emailDrafts: ['GetItem', 'Query', 'UpdateItem'],
+      emailMessages: ['GetItem', 'PutItem'],
+      emailThreads: ['GetItem', 'PutItem', 'UpdateItem'],
+      events: ['PutItem'],
+      organizations: ['GetItem'],
+      relationships: ['Query', 'PutItem', 'DeleteItem'],
+    },
     files: { 'mail/': ['put'] }, kms: 'decrypt', oauth: true, sendQueue: true,
   },
-  calendarSync: { write: ['activities', 'contacts', 'organizations', 'leads', 'deals', 'calendarAccounts', 'events', 'relationships'], read: ['users'], kms: 'decrypt', oauth: true },
+  calendarSync: {
+    tables: {
+      activities: ['GetItem', 'BatchGetItem', 'Query', 'UpdateItem'],
+      calendarAccounts: ['GetItem', 'Query', 'PutItem', 'UpdateItem', 'DeleteItem'],
+      contacts: ['UpdateItem'],
+      deals: ['UpdateItem'],
+      events: ['PutItem'],
+      leads: ['UpdateItem'],
+      organizations: ['UpdateItem'],
+      relationships: ['Query', 'PutItem', 'DeleteItem'],
+      users: ['GetItem'],
+    },
+    kms: 'decrypt', oauth: true,
+  },
   sendMail: {
-    write: ['emailDrafts', 'emailThreads', 'emailMessages', 'deals', 'events', 'relationships'], read: ['emailAccounts', 'contacts', 'organizations'],
+    tables: {
+      contacts: ['GetItem'],
+      deals: ['GetItem', 'BatchGetItem', 'PutItem', 'UpdateItem'],
+      emailAccounts: ['GetItem'],
+      emailDrafts: ['GetItem', 'UpdateItem'],
+      emailMessages: ['GetItem', 'PutItem'],
+      emailThreads: ['GetItem', 'PutItem', 'UpdateItem'],
+      events: ['PutItem'],
+      organizations: ['GetItem'],
+      relationships: ['Query', 'PutItem', 'DeleteItem'],
+    },
     files: { 'mail/': ['put'] }, kms: 'decrypt', oauth: true,
   },
-  importWorker: { write: ['contacts', 'organizations', 'leads', 'imports', 'events', 'relationships'], read: ['settings', 'users'], files: { 'imports/': ['get'] } },
-  canvasCleanup: { write: ['canvases'] },
+  importWorker: {
+    tables: {
+      contacts: ['GetItem', 'PutItem'],
+      events: ['PutItem'],
+      imports: ['GetItem', 'UpdateItem'],
+      leads: ['PutItem'],
+      organizations: ['GetItem', 'Query', 'PutItem', 'UpdateItem'],
+      relationships: ['PutItem'],
+      settings: ['GetItem', 'Query'],
+      users: ['GetItem'],
+    },
+    files: { 'imports/': ['get'] },
+  },
+  canvasCleanup: { tables: { canvases: ['Query', 'UpdateItem', 'DeleteItem', 'ConditionCheckItem'] } },
 };
 
-/** Checks every request's token: looks up the signed-in user. */
-export const AUTHORIZER_ACCESS: Access = { read: ['users'] };
+export const AUTHORIZER_ACCESS: Access = { tables: { users: ['Query'] } };
 
-/** Sets up Salesync's own company on each deploy (see lambdas/src/shared/domain/platform.ts). */
-export const PLATFORM_SETUP_ACCESS: Access = { write: ['tenants', 'users', 'settings', 'pipelines'], cognito: ['AdminCreateUser', 'AdminGetUser'] };
+export const PLATFORM_SETUP_ACCESS: Access = {
+  tables: {
+    pipelines: ['Query', 'PutItem'],
+    settings: ['GetItem', 'Query', 'PutItem', 'UpdateItem'],
+    tenants: ['GetItem', 'PutItem', 'DeleteItem'],
+    users: ['GetItem', 'Query', 'PutItem', 'UpdateItem'],
+  },
+  cognito: ['AdminCreateUser', 'AdminGetUser'],
+};

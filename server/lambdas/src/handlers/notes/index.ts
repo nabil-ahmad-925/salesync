@@ -28,14 +28,11 @@ const ENTITY_NAME = { CONTACT: 'contact', ORG: 'organization', LEAD: 'lead', DEA
 const parentQuery = (q: Record<string, string>): Parent | null =>
   q.dealId ? { type: 'DEAL', id: q.dealId } : q.leadId ? { type: 'LEAD', id: q.leadId } : q.contactId ? { type: 'CONTACT', id: q.contactId } : q.organizationId ? { type: 'ORG', id: q.organizationId } : null;
 
-// Record ids are 26 characters (or a 36-character user id). Anything else cannot exist, so answer 404 without touching the database
-// (a huge id would otherwise overflow a DynamoDB key and become a 500).
 const idParam = (req: { params: Record<string, string | undefined> }, what: string): string => {
   const id = req.params.id!;
   if (!Id.safeParse(id).success) throw notFound(what);
   return id;
 };
-// Every linked record must exist (and not be deleted); a note or file must not point at nothing.
 async function assertLinksExist(l: RecordLinks): Promise<void> {
   const check = async (ids: string[], repo: { getMany(ids: string[]): Promise<unknown[]> }, what: string) => {
     if (ids.length && (await repo.getMany(ids)).length !== new Set(ids).size) throw notFound(what);
@@ -52,7 +49,6 @@ router.get('/notes', withAuth('notes:read', NoBody, async (req) => {
   if (!Id.safeParse(parent.id).success) throw badRequest('Invalid record id');
   const ids = await listChildIds(parent, 'NOTE#', { limit: pageLimit(req.query), cursor: req.query.cursor, forward: false });
   const notes = await noteRepo.getMany(ids.items);
-                                                          
   return { items: notes.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt)), nextCursor: ids.nextCursor };
 }));
 
@@ -103,7 +99,6 @@ router.post('/notes/{id}/comments', withAuth('notes:create', CreateCommentInput,
   return noteCommentRepo.create({ id: newId(), noteId: id, authorId: req.ctx.userId, content: body.content, createdAt: nowIso() });
 }, { status: 201 }));
 
-                                                          
 const safeName = (n: string) => n.replace(/[^\w.\- ]+/g, '_').slice(0, 120);
 // Keys are scoped to the tenant so one tenant can never register (and then download or delete) another tenant's object.
 const KEY_TAIL = /^[0-9A-Za-z]{26}\/[\w.\- ]{1,120}$/;
@@ -150,7 +145,6 @@ router.delete('/files/{id}', withAuth('files:read', NoBody, async (req) => {
   return { ok: true };
 }));
 
-                                                             
 const HISTORY_AREA = new Map<string, Permission>([
   ['contact', 'contacts:read'], ['organization', 'organizations:read'], ['lead', 'leads:read'], ['deal', 'deals:read'], ['activity', 'activities:read'],
   ['project', 'projects:read'], ['project_task', 'projects:read'], ['canvas', 'canvas:read'], ['canvas_folder', 'canvas:read'],

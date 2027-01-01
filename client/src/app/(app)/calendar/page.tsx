@@ -30,7 +30,6 @@ const range = (p: Period, custom: { from: string; to: string }): { from?: string
   return {};
 };
 
-// Ready-made filters, each one built only from what the activities API can filter on.
 type AdHoc = { match: 'all' | 'any'; conditions: SavedFilter['conditions'] };
 const LINKS = ['dealId', 'leadId', 'contactId', 'organizationId'];
 const none: AdHoc = { match: 'all', conditions: LINKS.map((field) => ({ field, operator: 'is_empty' as const })) };
@@ -68,7 +67,6 @@ export default function ActivitiesPage() {
   useEffect(() => {
     const qs = new URLSearchParams(window.location.search);
     if (qs.get('new')) setModal({ defaults: { dueDate: iso(new Date()) } });
-    // A link straight to one activity (/calendar/?activity=<id>) opens it.
     const one = qs.get('activity');
     if (one) get<Activity>(`/activities/${encodeURIComponent(one)}`).then((a) => setModal({ activity: a })).catch(() => undefined);
     setView(qs.get('view') === 'calendar' || localStorage.getItem('acts.view') === 'calendar' ? 'calendar' : 'list');
@@ -160,7 +158,6 @@ export default function ActivitiesPage() {
   );
 }
 
-/** Pick whose activities to see. */
 function OwnerList({ owner, onPick, q = '' }: { owner: string; onPick: (o: string) => void; q?: string }) {
   const { me } = useMe(); const { users } = useRef_();
   const rows = [{ id: 'everyone', name: 'Everyone' }, { id: 'me', name: `${me.user.name} (You)` }, ...users.filter((u) => u.id !== me.user.id)].filter((r) => r.name.toLowerCase().includes(q.toLowerCase()));
@@ -169,7 +166,6 @@ function OwnerList({ owner, onPick, q = '' }: { owner: string; onPick: (o: strin
     {rows.length === 0 && <div className="muted" style={{ padding: 8 }}>No one matches.</div>}</div>;
 }
 
-/** The Filter menu: Owners and Filters tabs, one search box, ready-made and saved filters. */
 function FilterPanel({ owner, sel, savedTick, close, onOwner, onSel, onNew, onEdit, onDeleted }: {
   owner: string; sel: Sel; savedTick: number; close: () => void; onOwner: (o: string) => void; onSel: (s: Sel) => void; onNew: () => void; onEdit: (f: SavedFilter) => void; onDeleted: (id: string) => void;
 }) {
@@ -200,7 +196,6 @@ function FilterPanel({ owner, sel, savedTick, close, onOwner, onSel, onNew, onEd
   );
 }
 
-// ---- List view ----
 type EditKind = 'subject' | 'priority' | 'due' | 'duration' | 'owner' | 'contact' | 'org' | 'deal' | 'location' | 'note';
 interface Col { key: string; label: string; render: (a: Activity) => ReactNode; edit?: EditKind; off?: boolean }
 
@@ -267,7 +262,6 @@ function ListView({ owner, type, period, custom, showDone, sel, tick, onOpen, on
   const all = rows.length > 0 && rows.every((r) => picked.has(r.id));
   const targets = rows.filter((r) => picked.has(r.id));
 
-  // There is no bulk route, so each activity is sent on its own and failures are counted, not fatal.
   async function bulk(verb: string, list: Activity[], call: (a: Activity) => Promise<unknown>) {
     setBulkBusy(true); setBulkMsg(undefined); let ok = 0; let failed = 0;
     for (const a of list) { try { await call(a); ok++; } catch { failed++; } }
@@ -310,7 +304,6 @@ function ListView({ owner, type, period, custom, showDone, sel, tick, onOpen, on
   );
 }
 
-/** Column choices, kept per user on the server (view preferences). */
 function useColumnPrefs(viewKey: string, cols: Col[]) {
   const defaults = useMemo(() => Object.fromEntries(cols.map((c) => [c.key, !c.off])), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [visible, setVisible] = useState<Record<string, boolean>>(defaults);
@@ -319,7 +312,6 @@ function useColumnPrefs(viewKey: string, cols: Col[]) {
   return { visible, save, defaults };
 }
 
-/** A panel pinned under a button or cell, kept on screen, closed by an outside click, Escape or scrolling. */
 function Float({ anchor, width, onClose, children }: { anchor: HTMLElement; width: number; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const r = anchor.getBoundingClientRect();
@@ -353,7 +345,6 @@ function ColumnsButton({ cols, visible, save }: { cols: Col[]; visible: Record<s
   </>);
 }
 
-/** A table cell; when allowed, a pencil appears on hover to change just this field in place. */
 function Cell({ a, col, editable, names, onSaved }: { a: Activity; col: Col; editable: boolean; names: Record<string, Linked>; onSaved: () => void }) {
   const td = useRef<HTMLTableCellElement>(null); const [open, setOpen] = useState(false);
   return <td ref={td} className={`c-${col.key} ${editable ? 'editable' : ''} ${open ? 'editing' : ''}`}>

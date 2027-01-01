@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { Id, IsoTimestamp, IsoDate, InputIsoDate, Html, Audit, count, isSafeLink } from './primitives';
 
-
 export const CalendarDate = IsoDate.refine((v) => { const d = new Date(`${v}T00:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v; }, 'Not a real calendar date');
 
 export const ProjectTag = z.string().trim().min(1).max(40);
@@ -21,7 +20,6 @@ export const PortfolioProject = z.object({
 
   progressSource: z.enum(PROGRESS_SOURCES).default('tasks'),
 
-  // Named groups that this project's tasks can be sorted into.
   taskGroups: z.array(z.object({ id: Id, name: z.string() })).default([]),
 
   taskCount: count.default(0), doneTaskCount: count.default(0),
@@ -37,7 +35,6 @@ export const PortfolioProject = z.object({
 }).merge(Audit);
 export const ProjectComment = z.object({ id: Id, projectId: Id, authorId: Id, content: z.string().min(1).max(5000), createdAt: IsoTimestamp });
 
-// Rules for what a client SENDS. The stored schemas above stay lenient so that older records still read back.
 const ColumnName = z.string().trim().min(1).max(80);
 const Color = z.string().max(32);
 const Title = z.string().trim().min(1).max(200);
@@ -54,7 +51,6 @@ const projectEditable = PortfolioProject.omit({
 }).extend({
 
   completedOn: InputIsoDate.nullable(), startDate: CalendarDate.nullable(), endDate: CalendarDate.nullable(), linkedDealIds: z.array(Id).max(50), progressSource: z.enum(PROGRESS_SOURCES),
-  // List sizes are bounded so one project cannot exceed DynamoDB's 400 KB item limit.
   title: Title, clientName: z.string().max(200).nullable(), liveUrl: Link.nullable(), repoUrl: Link.nullable(),
   techStack: z.array(z.string().max(80)).max(50), attachmentFileIds: z.array(Id).max(100), memberIds: z.array(Id).max(50),
   looms: z.array(z.object({ id: Id.optional(), title: z.string().max(200), url: AbsoluteLink })).max(50), links: z.array(z.object({ id: Id.optional(), label: z.string().max(200), url: AbsoluteLink })).max(50), checklist: z.array(z.object({ id: Id.optional(), text: z.string().max(500), done: z.boolean() })).max(200),

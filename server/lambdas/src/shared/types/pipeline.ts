@@ -30,7 +30,6 @@ export const UpdatePipelineInput = z.object({
   defaultChannelId: Id.nullable().optional(),
   dealProbabilityEnabled: z.boolean().optional(),
 });
-                                                                                          
 export const PutStagesInput = z.object({
   stages: z.array(z.object({
     id: Id.optional(),
@@ -38,7 +37,6 @@ export const PutStagesInput = z.object({
     probability: z.number().min(0).max(100).default(100),
     rottenAfterDays: z.number().int().positive().nullable().default(null),
   })).min(1).max(30),
-                                                                                            
   moveDealsTo: z.record(Id, Id).optional(),
 });
 export const ReorderPipelinesInput = z.object({ ids: z.array(Id) });

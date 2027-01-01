@@ -9,7 +9,6 @@ import { requireTenantId } from '../db/tenant-context';
 const TTL_MS = 60_000;
 const cache = new Map<string, { at: number; perms: ReadonlySet<Permission> }>();
 
-                                                                                 
 export async function getRolePermissions(roleId: string): Promise<ReadonlySet<Permission>> {
   const key = `${requireTenantId()}#${roleId}`;
   const hit = cache.get(key);
@@ -25,14 +24,12 @@ export async function getRolePermissions(roleId: string): Promise<ReadonlySet<Pe
 export const clearPermissionCache = () => cache.clear();
 
 type CrmArea = 'contacts' | 'organizations' | 'leads' | 'deals' | 'activities' | 'notes' | 'files';
-                                                                                                
 export function assertCanDelete(req: Req, area: CrmArea, ownerId: string | undefined): void {
   if (req.can(`${area}:delete` as Permission)) return;
   if (ownerId === req.ctx.userId && req.can(`${area}:delete_own` as Permission)) return;
   throw forbidden();
 }
 
-/** Editing or completing a record: the owner may, and so may anyone allowed to delete any record in this area (admin, manager). */
 export function assertCanModify(req: Req, area: CrmArea, ownerId: string | undefined): void {
   if (ownerId === req.ctx.userId || req.can(`${area}:delete` as Permission)) return;
   throw forbidden();

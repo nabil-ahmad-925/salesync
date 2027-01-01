@@ -16,7 +16,6 @@ const slugify = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0
 const blank = () => ({ title: '', slug: '', durationOptions: [30], timezone: browserTz(), weeklyHours: Object.fromEntries(DAYS.slice(1, 6).map(([d]) => [d, [{ start: '09:00', end: '17:00' }]])) as Hours, bufferMinutes: 0, minNoticeHours: 4, maxDaysAhead: 30, isActive: true });
 type Draft = ReturnType<typeof blank>;
 
-/** "Manage availability": your general availability for meetings (the backend's scheduling links), with a preview of the times a guest would be offered. */
 export function MeetingScheduler({ onClose }: { onClose: () => void }) {
   const [links, setLinks] = useState<SchedulingLink[] | null>(null); const [error, setError] = useState<unknown>();
   const [editing, setEditing] = useState<{ id: string | null; draft: Draft } | null>(null); const [preview, setPreview] = useState<SchedulingLink | null>(null);
@@ -107,7 +106,6 @@ function LinkEditor({ initial, id, taken, onClose, onSaved }: { initial: Draft; 
   );
 }
 
-/** The times a guest would be offered on a day: your hours minus anything already in Salesync or your connected calendar. */
 function SlotPreview({ link, onClose }: { link: SchedulingLink; onClose: () => void }) {
   const [date, setDate] = useState(iso(new Date())); const [res, setRes] = useState<{ timezone: string; duration: number; slots: string[] } | null>(null); const [error, setError] = useState<unknown>(); const [loading, setLoading] = useState(false);
   useEffect(() => {

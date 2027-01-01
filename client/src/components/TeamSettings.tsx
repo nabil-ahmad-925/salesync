@@ -10,10 +10,6 @@ import type { User } from '@shared/types/user';
 import type { Role } from '@shared/types/role';
 import type { AdminInviteStatus } from '@shared/types/tenant';
 
-/*
- * Settings → Team: a company admin invites their own people (managers, sales reps, viewers) and manages them.
- * Everyone here belongs to the admin's own company; the server never shows or touches anyone else's.
- */
 type Member = User & { inviteStatus: AdminInviteStatus };
 type Status = 'active' | 'invited' | 'deactivated' | 'unknown';
 const statusOf = (m: Member): Status => (!m.isActive ? 'deactivated' : m.inviteStatus === 'invited' ? 'invited' : m.inviteStatus === 'active' ? 'active' : 'unknown');
@@ -23,7 +19,6 @@ const STATUS: Record<Status, [string, string, string]> = {
   deactivated: ['Deactivated', '#6b7280', 'Cannot sign in. Reactivate to give access back'],
   unknown: ['No sign-in', '#6b7280', 'No matching sign-in account was found'],
 };
-// What each built-in role can do, in plain words. Custom roles show their name only.
 const ROLE_HINT: Record<string, string> = {
   admin: 'Everything, including inviting people and changing roles',
   manager: 'All records and settings, but not people or roles',
@@ -42,7 +37,6 @@ async function allMembers(): Promise<Member[]> {
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** The Team tab in Settings. Settings only shows it to a company's admins, never to the platform admin. */
 export function TeamSettings() {
   const { me, can, isPlatformAdmin } = useMe();
   const members = useFetch(allMembers, []);
@@ -134,7 +128,6 @@ export function TeamSettings() {
 
 function InvitePerson({ roles, onRoleAdded, onClose, onInvited }: { roles: Role[]; onRoleAdded: () => void; onClose: () => void; onInvited: (u: User) => void }) {
   const a = useAction(); const { can } = useMe(); const [newRole, setNewRole] = useState(false);
-  // Built-in roles first, in order of access; custom roles after.
   const order = ['rep', 'manager', 'viewer', 'admin'];
   const sorted = [...roles].sort((x, y) => (x.isSystem ? order.indexOf(x.name) : 99) - (y.isSystem ? order.indexOf(y.name) : 99) || x.name.localeCompare(y.name));
   const [f, setF] = useState({ name: '', email: '', roleId: sorted[0]?.id ?? '' });

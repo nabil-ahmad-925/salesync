@@ -14,11 +14,9 @@ export type Project = Omit<PortfolioProject, 'credentials'> & {
 };
 export type Phase = Pick<BoardColumn, 'id' | 'name' | 'color' | 'rank'>;
 export type Task = ProjectTask;
-// The backend has one board, always called this.
 export const BOARD_NAME = 'Projects';
 export const PHASE_COLORS = ['#64748b', '#2563eb', '#16a34a', '#e0a100', '#d8452f', '#7c3aed', '#0891b2', '#db2777'];
 
-/** Follows nextCursor to the end, so counts, filters and the timeline see every record. */
 export async function all<T>(path: string, query: Record<string, string | undefined> = {}): Promise<T[]> {
   const out: T[] = []; let cursor: string | undefined;
   do { const p: Page<T> = await get<Page<T>>(path, { ...query, limit: '100', cursor }); out.push(...p.items); cursor = p.nextCursor ?? undefined; } while (cursor && out.length < 5000);
@@ -34,7 +32,6 @@ export const isLate = (p: Pick<Project, 'endDate' | 'completedOn'>) => !!p.endDa
 export const stamp = (s: string) => new Date(s).toLocaleDateString(undefined, { dateStyle: 'medium' });
 export const taskLate = (t: Pick<Task, 'dueDate' | 'done'>) => !t.done && !!t.dueDate && t.dueDate < today();
 
-/** A label's colour comes from its text, so the same label looks the same everywhere. */
 export const tagColor = (t: string) => PHASE_COLORS[[...t].reduce((n, c) => n + c.charCodeAt(0), 0) % PHASE_COLORS.length]!;
 export const Tags = ({ tags }: { tags: string[] }) => <span className="ptags">{tags.map((t) => <span key={t} className="ptag" style={{ background: tagColor(t) }}>{t}</span>)}</span>;
 
@@ -48,7 +45,6 @@ export const People = ({ ids, users }: { ids: string[]; users: { id: string; nam
   <span className="people">{ids.map((id) => { const n = users.find((u) => u.id === id)?.name ?? 'Deactivated user'; return <span key={id} className="avatar" title={n}>{initials(n)}</span>; })}</span>
 );
 
-/** Tick several people. */
 export function PeoplePicker({ value, users, onChange, placeholder, max = 50 }: { value: string[]; users: { id: string; name: string }[]; onChange: (v: string[]) => void; placeholder: string; max?: number }) {
   const [q, setQ] = useState('');
   const names = value.map((id) => users.find((u) => u.id === id)?.name ?? 'Deactivated user');
@@ -70,7 +66,6 @@ export function useDealNames(ids: string[]) {
   return names;
 }
 
-/** Which columns or card fields someone chose to see, kept on their account. */
 export interface Choice { key: string; label: string; off?: boolean; locked?: boolean }
 export function useVisible(viewKey: string, choices: Choice[]) {
   const defaults = Object.fromEntries(choices.map((c) => [c.key, !c.off]));
@@ -103,7 +98,6 @@ export function ChooseFields({ title, note, choices, visible, onSave, onClose }:
   </div></div>;
 }
 
-// Project filters run in the browser, on the full list: the backend has no saved filters for projects.
 export type AdHoc = { match: 'all' | 'any'; conditions: SavedFilter['conditions'] };
 export function matches(f: AdHoc, row: Record<string, unknown>): boolean {
   const test = (c: AdHoc['conditions'][number]) => {

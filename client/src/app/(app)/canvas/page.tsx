@@ -24,7 +24,6 @@ export default function CanvasDrive() {
     setFolderId(qs.get('folder')); setArchived(qs.get('section') === 'archive'); setView(localStorage.getItem('canvas.view') === 'list' ? 'list' : 'grid'); setReady(true);
   }, []);
 
-  // The archive and a search both look across every folder.
   const query = useCallback((next?: string) => get<Page<Canvas>>('/canvases', { folderId: archived || search ? undefined : folderId ?? undefined, q: search, tag: tag || undefined, archived: archived || undefined, cursor: next }), [folderId, archived, search, tag]);
   const load = useCallback(async () => {
     const n = ++request.current; setLoading(true);

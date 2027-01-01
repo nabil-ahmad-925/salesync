@@ -13,7 +13,6 @@ export default function OAuthCallback() {
     post(`/integrations/${saved.provider}/callback`, { code, state, redirectUri: saved.redirectUri, isShared: saved.isShared })
       .then((r) => {
         const mail = (r as { email?: { id: string; setupPending?: boolean } }).email;
-        // A new mailbox still has to be told what to sync, which happens in the Sales Inbox.
         window.location.replace(mail?.setupPending ? `/inbox/?setup=${mail.id}` : saved.back ?? '/settings/');
       }).catch((e) => { setBad(true); setMsg(errorMessage(e)); });
   }, []);

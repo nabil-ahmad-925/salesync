@@ -14,13 +14,11 @@ const PERMISSIONS: Record<MailProviderKey, string[]> = {
   microsoft: ['Send email as you.', 'Read and organise your mail folders.', 'Read and write your Outlook mail.'],
 };
 
-/** Step 1: what to allow on the provider's own screen, then off to that screen. */
 export function PermissionStep({ email, provider: guessed, shared, onClose, onPreview }: { email: string; provider: MailProviderKey | null; shared: boolean; onClose: () => void; onPreview: () => void }) {
   const a = useAction(); const [provider, setProvider] = useState<MailProviderKey>(guessed ?? 'google');
   const next = () => a.run(async () => {
     const redirectUri = `${window.location.origin}/integrations/callback/`;
     const r = await post<{ url?: string; preview?: boolean }>(`/integrations/${provider}/connect-url`, { redirectUri, kinds: ['mail'], loginHint: email.trim() });
-    // The preview has no real Google or Microsoft to go to, so it moves straight on to the next step.
     if (DEV_BYPASS && r?.preview) return onPreview();
     if (!r?.url?.startsWith('https://')) throw new Error(`Salesync did not get a sign-in address from ${NAME[provider]}. Try again.`);
     sessionStorage.setItem('oauth', JSON.stringify({ provider, redirectUri, isShared: shared, back: '/inbox/' }));
@@ -47,7 +45,6 @@ export function PermissionStep({ email, provider: guessed, shared, onClose, onPr
 const PAST = [[0, 'Today'], [3, '3 days ago'], [7, '1 week ago'], [30, '1 month ago'], [90, '3 months ago'], [180, '6 months ago']] as const;
 const dateOf = (days: number) => new Date(Date.now() - days * 86_400_000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
-/** Step 2, after signing in: who sees the mail and how much of it to bring in. Nothing syncs until Start sync. */
 export function SyncStep({ accountId, onBack, onClose, onStarted }: { accountId: string; onBack: () => void; onClose: () => void; onStarted: () => void }) {
   const a = useAction();
   const [visibility, setVisibility] = useState<'shared' | 'private'>('private'); const [pastDays, setPastDays] = useState(3);

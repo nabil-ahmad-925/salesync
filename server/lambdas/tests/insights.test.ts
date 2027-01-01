@@ -401,7 +401,6 @@ describe('reopened deals reverse their win/loss; the rate is capped', () => {
     await call(deals, admin, 'POST', `/deals/${d.id}/won`, {});
     await applyAll();
     expect((await ov({ channelId: ch })).totals).toMatchObject({ dealsWon: 1, wonValue: 70 });
-    // replaying the reopen event is still idempotent
     for (const e of (await allEventsSorted()).filter((x) => x.entityId === d.id)) await apply(e);
     expect((await ov({ channelId: ch })).totals).toMatchObject({ dealsWon: 1, wonValue: 70 });
   });

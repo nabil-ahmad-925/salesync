@@ -10,14 +10,12 @@ import type { CalendarAccount } from '../types/accounts';
 const INVITE_TYPES = new Set(['meeting', 'call', 'lunch']);
 export const isCalendarActivity = (a: Pick<Activity, 'calendarAccountId'>) => !!a.calendarAccountId;
 
-/** The calendar a person's new activities go to when none was chosen: one they connected themselves. */
 export async function defaultCalendarAccountId(ownerId: string): Promise<string | null> {
   const own = (await calendarAccountRepo.all('TYPE#CALENDAR_ACCOUNT', { index: 'GSI2' })).filter((a) => a.ownerId === ownerId && a.status !== 'disconnected');
   return (own.find((a) => a.status === 'connected') ?? own[0])?.id ?? null;
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
-                                                                                                                        
 export function localRange(a: Pick<Activity, 'dueDate' | 'dueTime' | 'durationMinutes'>) {
   const [y, m, d] = a.dueDate.split('-').map(Number) as [number, number, number];
   const [hh, mm] = (a.dueTime ?? '09:00').split(':').map(Number) as [number, number];
@@ -26,7 +24,6 @@ export function localRange(a: Pick<Activity, 'dueDate' | 'dueTime' | 'durationMi
   const fmt = (t: number) => { const x = new Date(t); return `${x.getUTCFullYear()}-${pad2(x.getUTCMonth() + 1)}-${pad2(x.getUTCDate())}T${pad2(x.getUTCHours())}:${pad2(x.getUTCMinutes())}:00`; };
   return { startIso: fmt(start), endIso: fmt(end) };
 }
-                                                                    
 export function toLocalParts(iso: string, timeZone: string): { date: string; time: string } {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(iso));
   const get = (t: string) => parts.find((p) => p.type === t)!.value;
@@ -107,13 +104,11 @@ async function updateInCalendar(a: Activity): Promise<Activity> {
 }
 const updateKey = (accountId: string, activityId: string) => ({ PK: `CALUPD#${accountId}`, SK: activityId });
 
-/** Queues an activity's event to be sent again by the background sync. Until then, the calendar's older version is not copied back. */
 export async function queueCalendarUpdate(a: Activity, error: string | null): Promise<Activity> {
   await doc.send(new PutCommand({ TableName: tables.calendarAccounts, Item: { ...updateKey(a.calendarAccountId!, a.id), activityId: a.id, entityType: 'CalendarUpdate', schemaVersion: 1 } }));
   return activityRepo.update(a.id, { calendarSyncPending: true, calendarSyncAction: 'update_event', calendarSyncError: error });
 }
 
-/** Sends an edited activity to its calendar. An edit the provider refuses is queued instead of lost. */
 export async function pushUpdate(a: Activity): Promise<Activity> {
   if (!a.calendarAccountId || !a.externalEventId) return a;
   let sent: Activity;
@@ -135,7 +130,6 @@ export async function retryCalendarUpdates(accountId: string): Promise<void> {
     const id = item.activityId as string;
     try {
       const a = await activityRepo.get(id);
-      // Deleted or moved to another calendar since: there is nothing left to send here.
       const current = a && a.calendarAccountId === accountId && a.externalEventId && a.calendarSyncAction === 'update_event';
       if (current && (await pushUpdate(a)).calendarSyncAction === 'update_event') continue;
       await doc.send(new DeleteCommand({ TableName: tables.calendarAccounts, Key: updateKey(accountId, id) }));
@@ -145,7 +139,6 @@ export async function retryCalendarUpdates(accountId: string): Promise<void> {
   }
 }
 
-/** After a person changes time zone, their upcoming events are sent again so 10:00 stays 10:00. */
 export async function resendForTimezone(account: CalendarAccount, timezone: string): Promise<void> {
   if (account.ownerTimezone === null || account.ownerTimezone === timezone) return;
   const today = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
@@ -165,7 +158,6 @@ async function queued(pk: string): Promise<Record<string, unknown>[]> {
 }
 const removalKey = (accountId: string, externalId: string) => ({ PK: `CALDEL#${accountId}`, SK: externalId });
 
-/** Removes a deleted activity's events. One the provider refuses is queued, and the background sync tries it again. */
 export async function deleteFromCalendar(a: Activity): Promise<void> {
   const events: [string | null, string | null][] = [
     [a.calendarAccountId, a.externalEventId], [a.calendarAccountId, a.pendingLookupExternalEventId], [a.pendingOldCalendarAccountId, a.pendingOldExternalEventId],

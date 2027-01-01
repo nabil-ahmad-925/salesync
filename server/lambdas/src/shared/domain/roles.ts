@@ -8,12 +8,6 @@ import type { Req } from '../http/router';
 import { expandPermissions, isAdminOnly, type Permission } from '../types/permissions';
 import { Role, type CreateRoleInput, type UpdateRoleInput } from '../types/role';
 
-/*
- * A company's roles. Its own admins manage them in Settings (handlers/users); the Salesync platform admin can do the same for any
- * company (handlers/tenants). Both follow these rules. They work on the current tenant.
- */
-
-/** Nobody can hand out, change or take away more than they have themselves. */
 export function assertWithinOwn(req: Req, permissions: readonly Permission[]): void {
   if ([...expandPermissions(permissions)].some((p) => !req.can(p))) throw forbidden('That role has permissions yours does not');
 }

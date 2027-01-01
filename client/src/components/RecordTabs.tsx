@@ -30,14 +30,9 @@ const DESCRIBE: Record<string, (e: CrmEvent) => string> = {
 
 type Composer = 'activity' | 'notes' | 'call' | 'email' | 'files';
 type Filter = 'all' | 'activities' | 'notes' | 'emails' | 'files' | 'leads' | 'deals' | 'changelog';
-/** A lead or deal belonging to this record, listed in its history. */
 export interface LinkedRecord { kind: 'leads' | 'deals'; id: string; title: string; at: string }
 interface Entry { key: string; at: string; kind: Exclude<Filter, 'all'>; node: ReactNode; icon: IconName; note?: boolean }
 
-   
-                                                                                                       
-                                                                          
-   
 const PARAM_AREA = { contact: 'contacts', organization: 'organizations', lead: 'leads', deal: 'deals' } as const;
 
 export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId, onChanged, compact, notesFirst, quickSchedule, linked, related }: { kind: RecordKind; id: string; contactId?: string | null; organizationId?: string | null; dealId?: string | null; leadId?: string | null; onChanged?: () => void; compact?: boolean; notesFirst?: boolean; quickSchedule?: boolean; linked?: LinkedRecord[]; related?: { contact?: string; organization?: string } }) {
@@ -133,7 +128,6 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-                                                                                                  
 function QuickSchedule({ onCreate, onMore }: { onCreate: (b: { type: string; subject: string; dueDate: string; dueTime: string | null }) => void; onMore: () => void }) {
   const [type, setType] = useState<(typeof TYPES)[number]>('call'); const [subject, setSubject] = useState(''); const [pickType, setPickType] = useState(false);
   const label = type[0]!.toUpperCase() + type.slice(1);
@@ -156,7 +150,6 @@ function QuickSchedule({ onCreate, onMore }: { onCreate: (b: { type: string; sub
   );
 }
 
-/** Notes are stored as HTML; turn it back into plain text with its line breaks (the server's contentText collapses them). */
 const htmlToText = (html: string) => html
   .replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|h[1-6]|tr|blockquote)>/gi, '\n').replace(/<[^>]+>/g, '')
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&')
@@ -168,7 +161,6 @@ function NoteItem({ n, expand, who, onChanged }: { n: Note; expand: boolean; who
   const [editing, setEditing] = useState(false); const [draft, setDraft] = useState('');
   const [comments, setComments] = useState<NoteComment[] | null>(null); const [showComments, setShowComments] = useState(false); const [reply, setReply] = useState('');
   const text = htmlToText(n.contentHtml) || n.contentText;
-  // Same rule as the server: the author may edit, and so may anyone allowed to delete any note.
   const canEdit = can('notes:update') && (n.authorId === me.user.id || can('notes:delete'));
   const canDelete = can('notes:delete') || (n.authorId === me.user.id && can('notes:delete_own'));
   const loadComments = () => a.run(async () => { setComments((await get<Page<NoteComment>>(`/notes/${n.id}/comments`)).items); });
@@ -211,7 +203,6 @@ const ALLOWED_MIME = [
 const ALLOWED = new Set<string>(ALLOWED_MIME);
 const MAX_MB = MAX_UPLOAD_BYTES / 1024 / 1024;
 
-/** Upload area: click to pick or drop files on it. Checks size and type first, with the same limits the server enforces. */
 function FileDrop({ busy, onFiles }: { busy: boolean; onFiles: (files: File[]) => void }) {
   const input = useRef<HTMLInputElement>(null); const [over, setOver] = useState(false); const [problems, setProblems] = useState<string[]>([]);
   const take = (list: FileList | null) => {

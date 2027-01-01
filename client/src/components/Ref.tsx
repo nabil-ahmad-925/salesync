@@ -10,7 +10,6 @@ interface RefData { labels: Label[]; channels: Channel[]; statuses: FieldOption[
 const Ctx = createContext<RefData | null>(null);
 export const useRef_ = () => { const c = useContext(Ctx); if (!c) throw new Error('useRef_ outside RefProvider'); return c; };
 
-                                                                                                                         
 export function RefProvider({ children }: { children: ReactNode }) {
   const [d, setD] = useState<Omit<RefData, 'reload'>>({ labels: [], channels: [], statuses: [], industries: [], users: [], pipelines: [] });
   const [ready, setReady] = useState(false);

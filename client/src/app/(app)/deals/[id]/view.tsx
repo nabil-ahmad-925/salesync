@@ -30,7 +30,6 @@ export default function DealView() {
   if (error) return <ErrorBox error={error} />;
   if (!d) return <Loading />;
   const stages = d.pipeline?.stages ?? []; const curIdx = stages.findIndex((s) => s.id === d.stageId);
-  // The timeline on the right keeps its own data, so it is rebuilt after a change made up here.
   const refresh = async () => { await Promise.all([reload(), projects.reload()]); setHistory((n) => n + 1); };
   const act = (fn: () => Promise<unknown>) => a.run(async () => { await fn(); await refresh(); });
   const writable = can('deals:update');
@@ -177,7 +176,6 @@ function EditModal({ deal, onClose, onSaved }: { deal: DealFull; onClose: () => 
       <Field label="Source channel"><select value={f.sourceChannelId} onChange={(e) => setF({ ...f, sourceChannelId: e.target.value })}><option value="">–</option>{ref.channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
       <Field label="Labels"><div className="chips">{ref.labels.filter((l) => l.entityTypes.includes('deal')).map((l) => <label key={l.id} className="chip"><input type="checkbox" checked={f.labelIds.includes(l.id)} onChange={(e) => setF({ ...f, labelIds: e.target.checked ? [...f.labelIds, l.id] : f.labelIds.filter((x) => x !== l.id) })} /> {l.name}</label>)}</div></Field>
       <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!f.title.trim()} onClick={() => a.run(async () => {
-                                                                                                                      
         await patch(`/deals/${deal.id}`, { title: f.title, value: { amount: Number(f.amount), currency: f.currency }, ownerId: f.ownerId, expectedCloseDate: f.expectedCloseDate || null, sourceChannelId: f.sourceChannelId || null, labelIds: f.labelIds, probability: f.probability === '' ? null : Number(f.probability), version: deal.version });
         onSaved();
       })}>Save</Button></div>

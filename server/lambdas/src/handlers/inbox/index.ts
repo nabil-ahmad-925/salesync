@@ -21,8 +21,6 @@ async function accessibleAccounts(req: Req) {
   return (await emailAccountRepo.all('TYPE#EMAIL_ACCOUNT', { index: 'GSI2' })).filter((a) => a.ownerId === req.ctx.userId || a.isShared);
 }
 
-// Record ids are 26 characters (or a 36-character user id). Anything else cannot exist, so answer 404 without touching the database
-// (a huge id would otherwise overflow a DynamoDB key and become a 500).
 const idParam = (req: Req, what: string): string => {
   const id = req.params.id!;
   if (!Id.safeParse(id).success) throw notFound(what);
@@ -113,8 +111,6 @@ router.post('/inbox/threads/{id}/archive', withAuth(PERM, z.object({ archive: z.
   return threadRepo.update(thread.id, { folder: body.archive ? 'archive' : 'inbox' });
 }));
 
-                         
-// A template can be attached only if it exists and is yours or shared.
 async function assertTemplateUsable(req: Req, templateId: string | null | undefined): Promise<void> {
   if (!templateId) return;
   const t = await templateRepo.get(templateId);
@@ -156,7 +152,6 @@ router.delete('/inbox/drafts/{id}', withAuth(PERM, NoBody, async (req) => {
   return { ok: true };
 }));
 
-                                                                                                                                             
 router.post('/inbox/drafts/{id}/send', withAuth(PERM, NoBody, async (req) => {
   const d = await draftRepo.require(idParam(req, 'draft'), 'draft');
   if (d.authorId !== req.ctx.userId) throw forbidden();
@@ -168,7 +163,6 @@ router.post('/inbox/drafts/{id}/send', withAuth(PERM, NoBody, async (req) => {
   return queued;
 }));
 
-                                          
 router.get('/email-templates', withAuth(PERM, NoBody, async (req) => ({ items: (await templateRepo.all('TYPE#TEMPLATE', { index: 'GSI2' })).filter((t) => t.isShared || t.ownerId === req.ctx.userId).sort((a, b) => a.name.localeCompare(b.name)) })));
 router.post('/email-templates', withAuth(PERM, CreateTemplateInput, async (req, b) => {
   const now = nowIso();

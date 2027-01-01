@@ -1,4 +1,3 @@
-                                                                                                  
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = []; let field = ''; let quoted = false;
@@ -39,7 +38,6 @@ const ALIASES: Record<string, string[]> = {
 };
 export type ImportField = keyof typeof ALIASES;
 
-                                                             
 export function mapHeaders(header: string[]): Partial<Record<ImportField, number>> {
   const out: Partial<Record<ImportField, number>> = {};
   header.forEach((h, i) => {

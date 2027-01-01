@@ -19,7 +19,6 @@ export function MergeDuplicates() {
   const { can } = useMe(); const a = useAction();
   const [kind, setKind] = useState<Kind>(can('contacts:read') ? 'contact' : 'organization'); const [data, setData] = useState<Preview | null>(null); const [error, setError] = useState<unknown>();
   const [keep, setKeep] = useState<Record<number, string>>({}); const [editing, setEditing] = useState(false);
-  // Rules that are being previewed but not saved yet.
   const [draft, setDraft] = useState<RuleSet | null>(null);
   const load = useCallback(async (k: Kind, rules: RuleSet | null) => {
     setData(null); setKeep({});

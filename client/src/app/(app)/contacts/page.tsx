@@ -45,7 +45,6 @@ export default function Contacts() {
   );
 }
 
-                                                                                        
 function usePaged<T>(path: string, params: Record<string, string | undefined>, deps: unknown[]) {
   const [items, setItems] = useState<T[]>([]); const [cursor, setCursor] = useState<string>(); const [loading, setLoading] = useState(true); const [error, setError] = useState<unknown>();
   const seq = useRef(0);
@@ -53,7 +52,6 @@ function usePaged<T>(path: string, params: Record<string, string | undefined>, d
     const mine = ++seq.current; setLoading(true);
     try { const r = await get<Page<T>>(path, { ...params, cursor: more ? after : undefined, limit: 50 }); if (mine !== seq.current) return; setItems((p) => (more ? [...p, ...r.items] : r.items)); setCursor(r.nextCursor); setError(undefined); }
     catch (e) { if (mine === seq.current) setError(e); } finally { if (mine === seq.current) setLoading(false); }
-                                                           
   }, deps);
   useEffect(() => { void load(false); }, [load]);
   return { items, cursor, loading, error, more: () => load(true, cursor), reload: () => load(false) };
@@ -258,7 +256,6 @@ function ImportModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-                                                                        
 function AddSplit({ label, onAdd, onImport }: { label: string; onAdd: () => void; onImport?: () => void }) {
   return <div className="split green"><Button variant="primary" onClick={onAdd}><Icon name="plus" size={16} /> {label}</Button>
     <Pop trigger={(t) => <Button variant="primary" aria-label="More add options" onClick={t}><Icon name="chevronDown" size={14} /></Button>}>
@@ -272,7 +269,6 @@ function MoreMenu({ onImport }: { onImport?: () => void }) {
   </Pop>;
 }
 
-/** The "Add condition" line under a list's toolbar. */
 function Conditions({ fields, value, onChange }: { fields: typeof CONTACT_FIELDS | typeof ORG_FIELDS; value: AdHoc | null; onChange: (f: AdHoc | null) => void }) {
   const [open, setOpen] = useState(false);
   return <div className="condline">
@@ -282,7 +278,6 @@ function Conditions({ fields, value, onChange }: { fields: typeof CONTACT_FIELDS
   </div>;
 }
 
-/** What can be done with the ticked rows. */
 function Bulk({ ids, noun, path, onDone }: { ids: string[]; noun: string; path: string; onDone: () => void }) {
   const a = useAction();
   if (!ids.length) return <ErrorBox error={a.error} />;

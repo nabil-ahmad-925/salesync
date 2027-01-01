@@ -5,7 +5,6 @@ import type { SalesyncConfig } from '../config/environment';
 
 export interface CognitoStackProps extends cdk.StackProps { readonly config: SalesyncConfig }
 
-                                                                                                                     
 export class CognitoStack extends cdk.Stack {
   readonly userPool: cognito.UserPool;
   readonly userPoolClient: cognito.UserPoolClient;
@@ -29,7 +28,6 @@ export class CognitoStack extends cdk.Stack {
       deletionProtection: true,
     });
     const origin = config.domain ? `https://${config.domain}` : null;
-                                                                                                                          
     const callbackUrls = [...(origin ? [`${origin}/auth/callback/`] : []), `${config.localOrigin}/auth/callback/`];
     const logoutUrls = [...(origin ? [`${origin}/`] : []), `${config.localOrigin}/`];
     this.userPoolClient = this.userPool.addClient('SpaClient', {

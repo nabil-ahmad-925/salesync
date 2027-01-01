@@ -1,7 +1,6 @@
 import type { CrmEvent } from '../types/event';
 import type { StatMetric } from '../types/stats';
 
-/** `delta` is how much the day's counter moves: +1 normally, -1 when a deal is reopened and an earlier win/loss is taken back. */
 export interface MetricHit { metric: StatMetric; valueSum: number; delta?: 1 | -1 }
 
 export const PIPELINE_SCOPED_METRICS: ReadonlySet<StatMetric> = new Set(['meetings_booked', 'deals_created', 'deals_won', 'deals_lost', 'won_value']);

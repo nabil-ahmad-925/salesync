@@ -4,10 +4,8 @@ import { AdminCreateUserCommand, AdminDeleteUserCommand, AdminDisableUserCommand
 import { call, createTables, dropTables, makeUser, type TestUser } from './helpers';
 import { handler as users } from '../src/handlers/users';
 import { newId } from '../src/shared/db/util';
-// 6 characters with an uppercase letter, a lowercase letter and a number.
 const SIX = /^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)[A-Za-z\d]{6}$/;
 
-// The Team screen: a company admin invites, manages and re-invites their own people.
 const cognito = mockClient(CognitoIdentityProviderClient);
 const accounts = new Map<string, { status: 'FORCE_CHANGE_PASSWORD' | 'CONFIRMED'; enabled: boolean }>();
 let admin: TestUser; let rep: TestUser;
@@ -51,11 +49,10 @@ describe('team screen', () => {
 
     expect((await call(users, admin, 'POST', `/users/${invited.id}/resend-invite`)).status).toBe(200);
     expect(cognito.commandCalls(AdminCreateUserCommand).find((c) => c.args[0].input.MessageAction === 'RESEND' && c.args[0].input.Username === 'new.rep@test.dev')!.args[0].input.TemporaryPassword).toMatch(SIX);
-    expect((await call(users, admin, 'POST', `/users/${rep.user.id}/resend-invite`)).status).toBe(409); // already signed in
+    expect((await call(users, admin, 'POST', `/users/${rep.user.id}/resend-invite`)).status).toBe(409);
     expect((await call(users, admin, 'POST', `/users/${newId()}/resend-invite`)).status).toBe(404);
     expect((await call(users, rep, 'POST', `/users/${invited.id}/resend-invite`)).status).toBe(403);
 
-    // A deactivated person shows as disabled and can't be re-invited until reactivated.
     expect((await call(users, admin, 'PATCH', `/users/${invited.id}`, { isActive: false })).status).toBe(200);
     expect((await list()).find((u) => u.id === invited.id)!.inviteStatus).toBe('disabled');
     expect((await call(users, admin, 'POST', `/users/${invited.id}/resend-invite`)).status).toBe(409);

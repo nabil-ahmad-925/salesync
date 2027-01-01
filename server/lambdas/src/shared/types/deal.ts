@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { Id, IsoTimestamp, IsoDate, Money, InputIsoDate, InputMoney, Audit, SourceOrigin, count } from './primitives';
 
-// Deal values cannot be negative (a refund/discount is not a deal).
 const DealValue = InputMoney.refine((m) => m.amount >= 0, 'Deal value cannot be negative');
 export const DealStatus = z.enum(['open', 'won', 'lost']);
 
@@ -23,7 +22,6 @@ export const Deal = z.object({
   participantIds: z.array(Id),
   organizationId: Id.nullable(),
   expectedCloseDate: IsoDate.nullable(),
-                                                                                                                                          
   probability: z.number().min(0).max(100).nullable().default(null),
   originLeadId: Id.nullable(),
   sourceOrigin: SourceOrigin,
@@ -45,13 +43,11 @@ const serverOwned = {
   emailMessagesCount: true, version: true,
 } as const;
 
-// Stricter than the stored record above, so older rows keep loading.
 const inputRules = { title: z.string().trim().min(1).max(200), value: DealValue, expectedCloseDate: InputIsoDate.nullable() };
 export const CreateDealInput = Deal.omit(serverOwned).extend(inputRules).partial({
   value: true, ownerId: true, followerIds: true, labelIds: true, contactId: true, participantIds: true,
   organizationId: true, expectedCloseDate: true, probability: true, sourceOrigin: true, sourceChannelId: true, sourceChannelRef: true,
 });
-                                                   
 // `probability` is redeclared without its default, so an edit that omits it leaves the stored value alone.
 export const UpdateDealInput = CreateDealInput.omit({ pipelineId: true, stageId: true }).partial()
   .extend({ probability: z.number().min(0).max(100).nullable().optional(), version: z.number().int().optional() });

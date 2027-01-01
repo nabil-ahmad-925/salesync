@@ -75,10 +75,6 @@ const setArchived = (archive: boolean) => withAuth('leads:update', NoBody, async
 router.post('/leads/{id}/archive', setArchived(true));
 router.post('/leads/{id}/unarchive', setArchived(false));
 
-   
-                                                                                                   
-                                                                                                            
-   
 router.post('/leads/{id}/convert', withAuth('leads:update', ConvertLeadInput, async (req, body) => {
   if (!req.can('deals:create')) throw forbidden();
   const lead = await leadRepo.require(req.params.id!, 'lead');
@@ -93,7 +89,6 @@ router.post('/leads/{id}/convert', withAuth('leads:update', ConvertLeadInput, as
     },
     actorId: req.ctx.userId, originLeadId: lead.id,
     extra: (d) => [
-                                                                                                   
       leadRepo.buildUpdate(lead, { isArchived: true, archivedAt: now, convertedAt: now, convertedDealId: d.id }, { condition: { expr: 'convertedDealId = :none', values: { ':none': null } } }).item,
       eventItem({ entityType: 'lead', entityId: lead.id, actorId: req.ctx.userId, type: 'lead_converted', channelId: lead.sourceChannelId, ownerId: lead.ownerId, meta: { dealId: d.id } }),
     ],

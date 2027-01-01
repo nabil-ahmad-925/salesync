@@ -65,7 +65,6 @@ describe('custom roles', () => {
       expect((await call(users, admin, 'POST', '/roles', { name: `With ${p}`, permissions: ['contacts:read', p] })).status).toBe(400);
       expect((await call(users, admin, 'PATCH', `/roles/${person.roleId}`, { permissions: [p] })).status).toBe(400);
     }
-    // A custom role that already held them before this rule.
     const old = await runWithTenant(admin.user.tenantId, () => roleRepo.create({ id: newId(), name: 'Old', permissions: ['contacts:read', ...ADMIN_ONLY] as never, isSystem: false, createdAt: nowIso(), updatedAt: nowIso(), createdBy: admin.user.id, deletedAt: null }));
     const members: TestUser[] = [person, { ...person, roleId: old.id }, await makeUser('manager'), await makeUser('rep'), await makeUser('viewer')];
     for (const m of members) {

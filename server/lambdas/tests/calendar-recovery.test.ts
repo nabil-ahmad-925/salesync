@@ -16,10 +16,9 @@ import { provisionTenantDefaults } from '../src/shared/domain/tenants';
 import { newId, nowIso } from '../src/shared/db/util';
 import { runWithTenant } from '../src/shared/db/tenant-context';
 
-/** A Google Calendar that remembers its events: a deleted event keeps its id and is listed as cancelled, as in the real one. */
 interface Event { id: string; status: string; body: { summary: string; attendees: { email: string }[]; start: { dateTime: string; timeZone: string }; end: { dateTime: string; timeZone: string } }; seq: number }
 let events: Map<string, Event>;
-let refuse: string | null; // a method Google answers with 500
+let refuse: string | null;
 let seq = 0;
 let lastUrl = '';
 const reply = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
@@ -109,7 +108,6 @@ describe('calendar sync recovers without losing anything', () => {
     await sync(); await sync();
     expect((await read(u, a.id)).body).toMatchObject({ dueTime: '10:00', calendarSyncPending: false });
     expect(live()[0]!.body.start).toEqual({ dateTime: '2034-05-05T10:00:00', timeZone: 'Asia/Karachi' });
-    // Also when nothing about the event itself changed since the last sync.
     await setZone(u, 'UTC'); await sync();
     expect(live()[0]!.body.start.timeZone).toBe('UTC');
     expect((await read(u, a.id)).body.dueTime).toBe('10:00');
@@ -140,7 +138,7 @@ describe('calendar sync recovers without losing anything', () => {
     const first = await signIn();
     const [a, b] = [await add(u), await add(u)];
     expect((await call(calendar, u, 'DELETE', `/integrations/accounts/${first.id}`)).status).toBe(200);
-    await call(activities, u, 'DELETE', `/activities/${a.id}`); // while disconnected
+    await call(activities, u, 'DELETE', `/activities/${a.id}`);
     expect(live()).toHaveLength(2);
     expect((await signIn()).id).toBe(first.id);
     await sync();
@@ -162,7 +160,6 @@ describe('who an activity reaches', () => {
     const lead = (await call(leads, u, 'POST', '/leads', { title: 'L', contactId: viaLead.id })).body;
     await add(u, { leadId: lead.id, type: 'call' });
     expect(guests()).toEqual(['lead@c.test']);
-    // Taking a guest off stays; linking someone new invites them.
     const next = (await edit(u, a.id, { attendeeEmails: ['direct@c.test'], participantIds: [extra.id, later.id] })).body;
     expect(next.attendeeEmails.sort()).toEqual(['direct@c.test', 'later@c.test']);
   });

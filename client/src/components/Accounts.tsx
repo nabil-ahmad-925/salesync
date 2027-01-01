@@ -16,8 +16,6 @@ export const useAccounts = () => {
   return { data, error, reload };
 };
 
-                                                                                                              
-/** Opens the Connect page, which asks for the account's email and then goes to the provider to sign in. */
 export async function connect(provider: 'google' | 'microsoft', kinds: ('mail' | 'calendar')[], isShared = false) {
   const q = new URLSearchParams({ provider, kinds: kinds.join(','), shared: isShared ? '1' : '0', back: window.location.pathname });
   window.location.assign(`/integrations/connect/?${q}`);

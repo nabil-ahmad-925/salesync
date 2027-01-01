@@ -31,7 +31,6 @@ export const ViewPreference = z.object({
 });
 
 const stripped = { id: true, createdAt: true, updatedAt: true, createdBy: true, deletedAt: true } as const;
-// Rules for what a client sends. The stored records above stay lenient so older rows keep loading.
 // Everything is bounded: a settings item over DynamoDB's 400 KB limit would be a 500.
 const text = (max: number) => z.string().trim().min(1).max(max);
 const Color = z.string().max(32);

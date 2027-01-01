@@ -5,7 +5,6 @@ import { Icon, type IconName } from './icons';
 import type { Activity } from '@shared/types/activity';
 import type { Permission } from '@shared/types/permissions';
 
-// Shared by the Activities page, its calendar, the activity window and the record pages.
 export const TYPES = ['call', 'meeting', 'task', 'deadline', 'email', 'lunch'] as const;
 export type ActType = (typeof TYPES)[number];
 export const TYPE_LABEL: Record<ActType, string> = { call: 'Call', meeting: 'Meeting', task: 'Task', deadline: 'Deadline', email: 'Email', lunch: 'Lunch' };
@@ -19,17 +18,14 @@ export const PriorityBadge = ({ p }: { p: Priority | null | undefined }) => {
   return x ? <span className={x.cls}><Icon name={x.icon} size={12} />{x.label.toUpperCase()}</span> : null;
 };
 
-// Dates and times. Activities keep a calendar date (YYYY-MM-DD), an optional HH:MM start and a length in minutes.
 export const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const parseDay = (s: string) => { const [y, m, d] = s.split('-').map(Number) as [number, number, number]; return new Date(y, m - 1, d); };
 export const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(d.getDate() + n); return x; };
-/** The Sunday that starts the week of d (weeks run Sunday to Saturday, as in Pipedrive). */
 export const weekStartOf = (d: Date) => addDays(d, -d.getDay());
 export const toMin = (t: string) => { const [h, m] = t.split(':').map(Number) as [number, number]; return h * 60 + m; };
 export const fromMin = (n: number) => `${String(Math.floor(n / 60) % 24).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
 export const clock = (t: string) => { const [h, m] = t.split(':').map(Number) as [number, number]; return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
 export const dayLabel = (s: string) => parseDay(s).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-/** Where an activity ends: its start plus its length, which can run past midnight. */
 export function endOf(a: Pick<Activity, 'dueDate' | 'dueTime' | 'durationMinutes'>): { date: string; time: string } | null {
   if (!a.dueTime || !a.durationMinutes) return null;
   const total = toMin(a.dueTime) + a.durationMinutes;
@@ -37,11 +33,9 @@ export function endOf(a: Pick<Activity, 'dueDate' | 'dueTime' | 'durationMinutes
 }
 export const durationLabel = (m: number | null | undefined) => (!m ? '' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
 
-/** Who may change an activity: the backend lets its owner, and anyone allowed to delete any activity (admins, managers). */
 export const canModify = (a: Pick<Activity, 'ownerId'>, meId: string, can: (p: Permission) => boolean) => a.ownerId === meId || can('activities:delete');
 export const canDelete = (a: Pick<Activity, 'ownerId'>, meId: string, can: (p: Permission) => boolean) => can('activities:delete') || (a.ownerId === meId && can('activities:delete_own'));
 
-// Names of linked records, fetched once per id and shared by every screen.
 export type LinkKind = 'deals' | 'leads' | 'contacts' | 'organizations';
 export interface Linked { name: string; email?: string; phone?: string }
 const linkCache = new Map<string, Promise<Linked>>();
@@ -53,7 +47,6 @@ export function linked(kind: LinkKind, id: string): Promise<Linked> {
   return linkCache.get(id)!;
 }
 export const forgetLinked = (id: string) => linkCache.delete(id);
-/** Names (and a contact's main email and phone) for every record the given activities link to. */
 export function useLinked(items: Activity[]) {
   const [names, setNames] = useState<Record<string, Linked>>({});
   useEffect(() => {
@@ -70,7 +63,6 @@ export function useLinked(items: Activity[]) {
   return names;
 }
 
-/** A dropdown that stays open while you work in it, and closes on an outside click, Escape, or when its content calls close(). */
 export function Drop({ trigger, children, align = 'left', width }: { trigger: (toggle: () => void, open: boolean) => ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right'; width?: number }) {
   const [open, setOpen] = useState(false); const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -84,7 +76,6 @@ export function Drop({ trigger, children, align = 'left', width }: { trigger: (t
     {open && <div className="menu drop" style={{ ...(align === 'left' ? { left: 0, right: 'auto' } : {}), ...(width ? { width } : {}) }}>{children(() => setOpen(false))}</div>}</div>;
 }
 
-// Search for a deal, lead, person or organization to link. Uses the app-wide search (needs contacts:read).
 export interface Ref { kind: LinkKind; id: string; name: string }
 const KIND_ICON: Record<LinkKind, IconName> = { deals: 'dollar', leads: 'leads', contacts: 'contact', organizations: 'org' };
 export function LinkPicker({ kinds, value, onChange, placeholder, icon, multi, autoFocus }: { kinds: LinkKind[]; value: Ref[]; onChange: (v: Ref[]) => void; placeholder: string; icon: IconName; multi?: boolean; autoFocus?: boolean }) {
@@ -117,7 +108,6 @@ export function LinkPicker({ kinds, value, onChange, placeholder, icon, multi, a
   );
 }
 
-/** Two months side by side: pick a start day, then an end day, then Apply. */
 export function RangePicker({ from, to, onApply, onCancel }: { from: string; to: string; onApply: (from: string, to: string) => void; onCancel: () => void }) {
   const [a, setA] = useState(from); const [b, setB] = useState(to);
   const [first, setFirst] = useState(() => { const d = from ? parseDay(from) : new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
@@ -141,7 +131,6 @@ export function RangePicker({ from, to, onApply, onCancel }: { from: string; to:
 
 export const CALENDAR_TYPES: ActType[] = ['meeting', 'call', 'lunch'];
 
-/** Side-by-side placement for activities that overlap in a day column: each gets a lane and the lane count of its group. */
 export function lanes<T>(items: { start: number; end: number; item: T }[]): { start: number; end: number; item: T; lane: number; of: number }[] {
   const sorted = [...items].sort((a, b) => a.start - b.start || b.end - a.end);
   const out: { start: number; end: number; item: T; lane: number; of: number }[] = [];

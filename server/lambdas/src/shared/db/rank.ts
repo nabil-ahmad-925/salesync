@@ -1,7 +1,3 @@
-   
-                                                                                          
-                                                                              
-   
 const DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz';
 const MID = DIGITS.length >> 1;
 

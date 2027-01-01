@@ -13,7 +13,6 @@ export interface TaskDefaults { projectId?: string }
 type TabId = 'notes' | 'subtasks' | 'deps';
 interface Props {
   task?: Task; defaults?: TaskDefaults; projects: Project[]; phases: Phase[];
-  /** The list the task was opened from, for the up and down arrows. */
   siblings?: Task[];
   onClose: () => void; onChanged: () => void; onOpenProject?: (p: Project) => void;
 }
@@ -27,14 +26,13 @@ const formOf = (task: Task | undefined, defaults: TaskDefaults | undefined, proj
   };
 };
 
-/** A task opened full height on the right: its details on one side, notes, subtasks and dependencies on the other. */
 export function TaskPanel({ task, defaults, projects, phases, siblings, onClose, onChanged, onOpenProject }: Props) {
   const { can } = useMe(); const { users } = useRef_(); const a = useAction();
   const [cur, setCur] = useState(task);
   const [f, setF] = useState(() => formOf(task, defaults, projects));
   const clean = useRef(JSON.stringify(f));
   const [tab, setTab] = useState<TabId>('notes');
-  const [family, setFamily] = useState<Task[]>([]); // every task of the same project
+  const [family, setFamily] = useState<Task[]>([]);
   const [groups, setGroups] = useState(() => projects.find((p) => p.id === f.projectId)?.taskGroups ?? []);
   const write = can('projects:update');
   const project = projects.find((p) => p.id === f.projectId);

@@ -28,7 +28,6 @@ export async function recompute(parents: Parent[]): Promise<void> {
   }
 }
 
-/** Deletes an activity and its calendar event, whether it was deleted in Salesync or in the calendar. */
 export async function removeActivity(a: Activity, actorId: string): Promise<void> {
   const parents = parentsOf(a);
   const own: Record<string, number> = a.done ? { totalActivities: -1, doneActivities: -1 } : { totalActivities: -1, undoneActivities: -1 };

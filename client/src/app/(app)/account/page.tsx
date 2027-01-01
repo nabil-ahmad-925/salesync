@@ -7,7 +7,6 @@ import { PasswordRules } from '@/components/AuthUI';
 import { useCrumbs, useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
 
-/* My account: what every signed-in person can change about themselves. Email, role and status are their admin's to change. */
 export default function Account() {
   useCrumbs('My account');
   return (
@@ -34,7 +33,7 @@ function Profile() {
   const { me, refreshMe } = useMe();
   const [name, setName] = useState(me.user.name);
   const [picked, setTimezone] = useState<string | null>(null);
-  const timezone = picked ?? me.user.timezone ?? ''; // follows the saved one until another is picked
+  const timezone = picked ?? me.user.timezone ?? '';
   const [saved, setSaved] = useState(false);
   const a = useAction();
   const zones = useMemo(() => { try { return Intl.supportedValuesOf('timeZone'); } catch { return []; } }, []);
@@ -79,7 +78,6 @@ function Password() {
       setCurrent(''); setNext(''); setConfirm(''); setDone(true);
     } catch (err) {
       const x = err as { name?: string; message?: string };
-      // Cognito says "Incorrect username or password" when the current password is wrong.
       setError(x.name === 'NotAuthorizedException' && /incorrect/i.test(x.message ?? '') ? 'Your current password is not correct.' : authErrorMessage(err));
     } finally { setBusy(false); }
   };

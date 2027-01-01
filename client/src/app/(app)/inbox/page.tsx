@@ -12,7 +12,6 @@ export default function Inbox() {
   useCrumbs('Sales Inbox');
   if (!accts) return acctErr ? <ErrorBox error={acctErr} /> : <Loading />;
   const accounts = accts.emailAccounts;
-  // Until a mailbox of yours has been told what to sync, this is still the welcome screen.
   if (accounts.every((a) => a.setupPending)) return <InboxWelcome error={acctErr} pending={accounts[0]} onChanged={reloadAccts} />;
   return <Mailbox accounts={accounts} reload={reloadAccts} />;
 }
@@ -23,11 +22,9 @@ const FAQ: [IconName, string, string][] = [
   ['mail', 'Which email providers can I connect?', 'Google (Gmail and Google Workspace) and Microsoft (Outlook and Microsoft 365). Other IMAP mailboxes are not supported yet.'],
 ];
 
-                                                                               
 function InboxWelcome({ error, pending, onChanged }: { error: unknown; pending?: { id: string; address: string; provider: string }; onChanged: () => Promise<void> }) {
   const { me, can } = useMe(); const [email, setEmail] = useState(me.user.email); const [shared, setShared] = useState(false);
   const [step, setStep] = useState<'permissions' | 'sync' | null>(null);
-  // Coming back from Google or Microsoft lands on /inbox/?setup=<mailbox>, which opens the second step.
   useEffect(() => { if (pending && new URLSearchParams(window.location.search).get('setup')) { setStep('sync'); window.history.replaceState(null, '', '/inbox/'); } }, [pending?.id]);
   const address = pending?.address ?? email;
   const guess: MailProviderKey | null = pending ? (pending.provider === 'microsoft' ? 'microsoft' : 'google') : providerFor(email);

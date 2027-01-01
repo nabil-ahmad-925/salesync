@@ -1,8 +1,3 @@
-   
-                                                                                                    
-                                                                                                    
-                                                                                               
-   
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -24,11 +19,6 @@ export interface SalesyncConfig {
   readonly domain: string | null;
   readonly hostedZone: { readonly id: string; readonly name: string } | null;
   readonly alarmEmail: string | null;
-  /**
-   * Salesync's own admin. Every deploy makes sure they have a login (Cognito emails a temporary password the first time),
-   * that their company is set up, and that it is the platform company, whose admins can create customer companies.
-   * Null: nothing is set up and nobody can create companies.
-   */
   readonly platformAdmin: { readonly email: string; readonly name: string | null; readonly companyName: string | null } | null;
   readonly localOrigin: string;
 }

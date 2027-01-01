@@ -30,13 +30,12 @@ export default function Leads() {
     } catch (e) { setError(e); } finally { setLoading(false); }
   }, [archived, mine, dq, labelId, saved, adhoc]);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { setSel(new Set()); }, [archived, mine, dq, labelId, saved, adhoc]); // a new list starts with nothing selected
+  useEffect(() => { setSel(new Set()); }, [archived, mine, dq, labelId, saved, adhoc]);
 
-  // Bulk actions: the API has no bulk route, so each lead is sent on its own and failures are counted, not fatal.
   const [bulkBusy, setBulkBusy] = useState(false); const [bulkMsg, setBulkMsg] = useState<string>();
   const chosen = items.filter((l) => sel.has(l.id));
   const canDeleteLead = (l: Lead) => can('leads:delete') || (can('leads:delete_own') && l.ownerId === me.user.id);
-  const archivable = chosen.filter((l) => !(archived && l.convertedDealId)); // converted leads cannot be unarchived
+  const archivable = chosen.filter((l) => !(archived && l.convertedDealId));
   const deletable = chosen.filter(canDeleteLead);
   async function bulk(verb: string, targets: Lead[], call: (l: Lead) => Promise<unknown>) {
     setBulkBusy(true); setBulkMsg(undefined);

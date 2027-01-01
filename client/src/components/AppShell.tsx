@@ -11,14 +11,11 @@ import { Icon, type IconName } from './icons';
 import { GuideToasts, SampleDataButton, showTipsAgain, type SampleInfo } from './GettingStarted';
 
 export interface Me { user: User; role: { id: string; name: string } | null; permissions: Permission[] }
-// isPlatformAdmin: Salesync's own admins, who can create customer companies. The server decides; this only shows or hides the menu.
 const MeContext = createContext<{ me: Me; can: (p: Permission) => boolean; isPlatformAdmin: boolean; refreshMe: () => Promise<void> } | null>(null);
 export const useMe = () => { const c = useContext(MeContext); if (!c) throw new Error('useMe outside AppShell'); return c; };
 
 const CrumbCtx = createContext<(c: string[]) => void>(() => undefined);
-                                                                                                   
 const SubCtx = createContext<{ open: boolean; setHas: (h: boolean) => void }>({ open: true, setHas: () => undefined });
-                                                                                       
 export function useCrumbs(...crumbs: string[]) {
   const set = useContext(CrumbCtx); const key = crumbs.join('\u0001');
   useEffect(() => { set(crumbs); return () => set([]); }, [key]);                                                   
@@ -73,8 +70,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     (async () => {
       if (!(await getAccessToken())) { await login(); return; }
       try {
-        // All three before showing anything: the platform admin gets a different, smaller app, and a new company's first open
-        // waits while its sample records are made (a few seconds, once), so the first screen already shows them.
         const [m, access, samples] = await Promise.all([
           get<Me>('/me'), get<{ isPlatformAdmin: boolean }>('/platform/access').catch(() => ({ isPlatformAdmin: false })),
           get<SampleInfo>('/sample-data').catch(() => null),
@@ -86,17 +81,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       catch (e) { setError(e); }
     })();
   }, []);
-  // A typed or bookmarked address this person can't use (the platform admin on a CRM page, anyone else on Companies): one hop home.
   const away = !!me && platform !== null && !DEV_BYPASS && !allowedFor(path, platform, me.permissions);
   useEffect(() => { if (away && me && platform !== null) window.location.replace(homeFor(me, platform)); }, [away]);
-  // The sign-in worked but Salesync refused the account: it was deactivated, or has no Salesync record.
   if (error instanceof ApiError && error.status === 403) return <NoAccess />;
-  if (error instanceof ApiError && error.status === 401) return <Loading />; // on its way to the sign-in page
+  if (error instanceof ApiError && error.status === 401) return <Loading />;
   if (error) return <div className="main"><div className="err">Could not load your account: {(error as Error).message}. <button className="btn" onClick={() => location.reload()}>Try again</button> <button className="btn" onClick={() => logout()}>Sign out</button></div></div>;
   if (!me || platform === null || away) return <Loading />;
   const can = (p: Permission) => DEV_BYPASS || me.permissions.includes(p);
   const active = (href: string) => path.startsWith(href.slice(0, -1));
-  // Company admins manage their team in Settings → Team. The platform admin has no team and no CRM.
   const showTeam = can('users:read') && !platform;
   const allowed = (href: string) => DEV_BYPASS || allowedFor(href, false, me.permissions);
   const nav = platform ? [COMPANIES] : NAV.filter((n) => allowed(n.href));
@@ -168,7 +160,6 @@ export function SubItem({ icon, on, onClick, children, href }: { icon?: IconName
   return href ? <a href={href} className={on ? 'on' : ''}>{body}</a> : <button className={`item ${on ? 'on' : ''}`} onClick={onClick}>{body}</button>;
 }
 
-                                                                                   
 export function ContactsNav({ on }: { on: 'contacts' | 'organizations' }) {
   const { can } = useMe();
   return <>{can('contacts:read') && <SubItem icon="contact" on={on === 'contacts'} href="/contacts/">People</SubItem>}

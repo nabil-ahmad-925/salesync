@@ -1,6 +1,5 @@
 import { HttpError } from '../http/errors';
 
-                                                                                           
 export async function api<T>(token: string, url: string, init: { method?: string; body?: unknown; allow?: number[] } = {}): Promise<T | null> {
   const res = await fetch(url, {
     method: init.method ?? 'GET',

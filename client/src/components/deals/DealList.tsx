@@ -17,7 +17,6 @@ const SORTERS: Record<string, (a: Row, b: Row) => number> = {
 };
 type Row = Deal & { orgName: string; personName: string; ownerName: string };
 
-/** The Deals table: every deal matching the filters, across one pipeline or all of them. */
 export function DealList({ pipelineId, query, showClosed, tick, onCount, onSchedule }: {
   pipelineId: string; query: Query; showClosed: boolean; tick: number; onCount: (n: number, more: boolean) => void; onSchedule: (d: Deal) => void;
 }) {

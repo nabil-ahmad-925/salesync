@@ -30,7 +30,6 @@ function Card({ p, fields, deals, onOpen }: CardProps & { onOpen: () => void }) 
   );
 }
 
-/** What a card shows, shared by the card in its column and the copy that follows the pointer. */
 function CardFace({ p, fields, deals }: CardProps) {
   const { users } = useRef_();
   return (
@@ -68,7 +67,6 @@ export function Board({ phases, projects, fields, deals, onOpen, onNew, onEdit, 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const [shown, setShown] = useState<Record<string, number>>({});
   const [active, setActive] = useState<Project | null>(null);
-  // Where a dropped card was put, shown until the reload brings a newer version of it.
   const [moved, setMoved] = useState<{ id: string; columnId: string; beforeId: string | null; version: number } | null>(null);
   const inPhase = (id: string) => {
     const list = projects.filter((p) => p.columnId === id).sort(byRank);
@@ -114,7 +112,6 @@ export function Board({ phases, projects, fields, deals, onOpen, onNew, onEdit, 
 }
 
 interface Draft { id?: string; key: string; name: string; color: string }
-/** Rename, recolour, add and remove phases, then save everything at once. The backend cannot reorder existing phases. */
 export function EditBoard({ phases, projects, onDone }: { phases: Phase[]; projects: Project[]; onDone: () => void }) {
   const { can } = useMe(); const a = useAction();
   const [rows, setRows] = useState<Draft[]>(() => phases.map((c) => ({ id: c.id, key: c.id, name: c.name, color: c.color })));

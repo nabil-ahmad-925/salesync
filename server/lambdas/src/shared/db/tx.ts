@@ -7,10 +7,6 @@ import type { CrmEvent } from '../types/event';
 
 export type TxItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number];
 
-   
-                                                                                         
-                                                                            
-   
 export async function transact(items: TxItem[], onCancel?: (failedIndex: number) => HttpError | undefined): Promise<void> {
   if (items.length === 0) return;
   if (items.length > 100) throw new Error(`transaction too large: ${items.length} items`);
@@ -25,7 +21,6 @@ export async function transact(items: TxItem[], onCancel?: (failedIndex: number)
   }
 }
 
-                                                                                                       
 export function bump(pk: string, deltas: Record<string, number>, sk = 'META'): TxItem {
   const names: Record<string, string> = {};
   const values: Record<string, number> = {};
@@ -49,7 +44,6 @@ export type EventInput = Omit<CrmEvent, 'id' | 'at' | 'channelId' | 'ownerId' | 
 export function makeEvent(e: EventInput): CrmEvent {
   return { id: newId(), at: nowIso(), channelId: null, ownerId: null, pipelineId: null, changes: [], meta: {}, ...e };
 }
-                                                                                                        
 export function eventItem(e: EventInput): TxItem {
   const ev = makeEvent(e);
   return {
@@ -60,7 +54,6 @@ export function eventItem(e: EventInput): TxItem {
   };
 }
 
-                                              
 export function diffChanges<T extends object>(before: T, after: T, fields: readonly (keyof T & string)[]): CrmEvent['changes'] {
   return fields
     .filter((f) => JSON.stringify(before[f]) !== JSON.stringify(after[f]))

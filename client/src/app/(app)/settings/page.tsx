@@ -13,7 +13,6 @@ import type { FieldOption } from '@shared/types/config';
 type Tab = 'team' | 'roles' | 'integrations' | 'pipelines' | 'channels' | 'labels' | 'options';
 interface Col { key: string; label: string; type?: 'text' | 'color' | 'number' | 'checkbox' | 'select'; options?: string[]; required?: boolean }
 
-                                                                                                        
 function ConfigList<T extends { id: string }>({ path, cols, filter, defaults, transformOut, transformIn }: { path: string; cols: Col[]; filter?: (r: T) => boolean; defaults: Record<string, unknown>; transformOut?: (r: Record<string, unknown>) => Record<string, unknown>; transformIn?: (r: T) => T }) {
   const { reload } = useRef_(); const { can } = useMe();
   const canAdd = can('settings:create'), canEdit = can('settings:update'), canRemove = can('settings:delete');
@@ -40,16 +39,13 @@ function ConfigList<T extends { id: string }>({ path, cols, filter, defaults, tr
 
 export default function Settings() {
   const { can, isPlatformAdmin } = useMe(); const { pipelines, reload } = useRef_();
-  // Team is for a company's admins (inviting and managing their people); the platform admin manages companies instead.
   const showTeam = can('users:read') && !isPlatformAdmin;
   const showRoles = can('roles:read') && !isPlatformAdmin;
   const showAccounts = can('calendar:own') || can('inbox:own');
   const accountKinds = [...(can('inbox:own') ? ['mail' as const] : []), ...(can('calendar:own') ? ['calendar' as const] : [])];
   const [tab, setTab] = useState<Tab>('integrations'); const [editPipelines, setEditPipelines] = useState(false);
-  // ?tab=team (from the account menu) opens that tab directly.
   useEffect(() => { const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'team' && showTeam) setTab('team'); }, [showTeam]);
   const tabs: { id: Tab; label: string }[] = [...(showTeam ? [{ id: 'team' as Tab, label: 'Team' }] : []), ...(showRoles ? [{ id: 'roles' as Tab, label: 'Roles' }] : []), ...(showAccounts ? [{ id: 'integrations' as Tab, label: 'Integrations' }] : []), ...(can('settings:read') ? [{ id: 'pipelines' as Tab, label: 'Pipelines' }, { id: 'channels' as Tab, label: 'Channels' }, { id: 'labels' as Tab, label: 'Labels' }, { id: 'options' as Tab, label: 'Status & Industry' }] : [])];
-  // The chosen tab, or the first one this role has.
   const current = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id;
   return (
     <>

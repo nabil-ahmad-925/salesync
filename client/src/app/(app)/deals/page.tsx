@@ -28,13 +28,11 @@ const sorters: Record<Sort, (a: Card, b: Card) => number> = {
   next: (a, b) => (a.nextActivityAt ?? '9').localeCompare(b.nextActivityAt ?? '9'),
 };
 const SORT_LABEL: Record<Sort, string> = { recent: 'Recently moved', next: 'Next activity', value: 'Deal value', title: 'Deal title' };
-                                                                                                      
 const CARD_FIELDS = [['organization', 'Organization'], ['contact', 'Contact person'], ['owner', 'Owner'], ['value', 'Value'], ['expectedCloseDate', 'Expected close date'], ['labels', 'Labels'], ['nextActivity', 'Next activity date']] as const;
 type CardField = (typeof CARD_FIELDS)[number][0];
 const DEFAULT_FIELDS: CardField[] = ['organization', 'contact', 'owner', 'value'];
 const FILTER_FIELDS: FieldDef[] = [{ key: 'title', label: 'Title', type: 'text' }, { key: 'value.amount', label: 'Value', type: 'number' }, { key: 'value.currency', label: 'Currency', type: 'text' }, { key: 'probability', label: 'Probability', type: 'number' }];
 
-                                                                                                        
 let lastDragAt = 0;
 
 function DealCard({ deal, overlay, fields, person, onSchedule }: { deal: Card; overlay?: boolean; fields: CardField[]; person?: string; onSchedule?: (d: Card) => void }) {

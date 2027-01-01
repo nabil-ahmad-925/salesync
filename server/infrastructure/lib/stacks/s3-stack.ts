@@ -6,9 +6,7 @@ import type { SalesyncConfig } from '../config/environment';
 export interface S3StackProps extends cdk.StackProps { readonly config: SalesyncConfig }
 
 export class S3Stack extends cdk.Stack {
-                                                                                                
   readonly filesBucket: s3.Bucket;
-                                                                                                                
   readonly siteBucket: s3.Bucket;
 
   constructor(scope: Construct, id: string, props: S3StackProps) {
@@ -25,7 +23,6 @@ export class S3Stack extends cdk.Stack {
       }],
       lifecycleRules: [{ prefix: 'imports/', expiration: cdk.Duration.days(30) }, { noncurrentVersionExpiration: cdk.Duration.days(90) }],
     });
-                                                                                                                                          
     this.siteBucket = new s3.Bucket(this, 'Site', { ...secure, enforceSSL: false, versioned: true, lifecycleRules: [{ noncurrentVersionExpiration: cdk.Duration.days(60) }] });
     new cdk.CfnOutput(this, 'FilesBucketName', { value: this.filesBucket.bucketName });
     new cdk.CfnOutput(this, 'SiteBucketName', { value: this.siteBucket.bucketName });

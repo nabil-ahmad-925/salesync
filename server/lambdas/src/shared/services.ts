@@ -11,7 +11,6 @@ const secrets = new SecretsManagerClient({});
 const sqs = new SQSClient({});
 const env = (k: string): string => { const v = process.env[k]; if (!v) throw new Error(`Missing environment variable ${k}`); return v; };
 
-                                                                                              
 export async function encryptSecret(plain: string): Promise<string> {
   const res = await kms.send(new EncryptCommand({ KeyId: env('CREDENTIALS_KEY_ID'), Plaintext: Buffer.from(plain, 'utf8') }));
   return Buffer.from(res.CiphertextBlob as Uint8Array).toString('base64');

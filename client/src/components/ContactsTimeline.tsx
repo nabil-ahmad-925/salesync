@@ -21,7 +21,6 @@ const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
 interface Mark { key: string; who: string; day: string; type: string; title: string; href?: string; activity?: Activity; state?: 'done' | 'over' }
 type Row = (Contact | Organization) & { organizationId?: string | null };
 
-/** People or organizations against a month-by-month line of everything that happened with them. */
 export function ContactsTimeline({ onAdd }: { onAdd?: (who: Who) => void }) {
   const { can, me } = useMe(); const { users } = useRef_();
   const [who, setWho] = useState<Who>(can('contacts:read') ? 'person' : 'organization'); const [back, setBack] = useState(3); const [owner, setOwner] = useState(''); const [on, setOn] = useState<string[]>([]);
@@ -45,12 +44,10 @@ export function ContactsTimeline({ onAdd }: { onAdd?: (who: Who) => void }) {
         can('deals:read') ? get<Page<Deal>>('/deals', { limit: 200 }) : Promise.resolve(none as Page<Deal>),
         can('inbox:own') ? get<Page<EmailThread>>('/inbox/threads', { limit: 100 }).catch(() => none as Page<EmailThread>) : Promise.resolve(none as Page<EmailThread>),
       ]);
-      // An organization's row names the person linked to it.
       const persons = who === 'organization' && can('contacts:read') ? (await getAll<Contact>('/contacts', {}, 5).catch(() => ({ items: [] as Contact[] }))).items : [];
       const byOrg: Record<string, string[]> = {};
       for (const p of persons) if (p.organizationId) (byOrg[p.organizationId] ??= []).push(p.name);
       setLinked(Object.fromEntries(Object.entries(byOrg).map(([id, n]) => [id, n.length > 1 ? `${n[0]} +${n.length - 1}` : n[0]!])));
-      // Notes can only be listed record by record.
       const notes = !can('notes:read') ? [] : await Promise.all(list.items.slice(0, 50).map((r) => get<Page<Note>>('/notes', who === 'person' ? { contactId: r.id } : { organizationId: r.id }).then((n) => n.items.map((note) => ({ note, id: r.id }))).catch(() => [])));
       const link = (x: { contactId?: string | null; organizationId?: string | null }) => (who === 'person' ? x.contactId : x.organizationId);
       const all: Mark[] = [];

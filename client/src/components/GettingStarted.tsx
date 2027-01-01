@@ -5,14 +5,6 @@ import { errorMessage } from '@/lib/hooks';
 import { Button, Modal } from './ui';
 import { Icon, type IconName } from './icons';
 
-/*
- * Help for a company that has just started:
- *  - SampleDataButton: a floating "Clear sample data" button on every screen while the company still has its example records.
- *    Only a company admin sees it (removing samples removes them for everyone). One click, one confirmation, and it is gone for good.
- *  - GuideToasts: short tips in the bottom-right corner, one at a time, for the screen you are on. Each is shown until you close it;
- *    "Hide tips" turns them all off, and the account menu's "Show tips again" brings them back. Kept per person in this browser.
- */
-
 export interface SampleInfo { status: 'none' | 'pending' | 'seeding' | 'ready' | 'clearing' | 'cleared'; count: number; canClear: boolean }
 
 export function SampleDataButton({ info }: { info: SampleInfo }) {
@@ -71,7 +63,6 @@ const KEY = (userId: string) => `salesync.tips.${userId}`;
 const load = (userId: string): GuideState => { try { return { off: false, seen: [], ...JSON.parse(localStorage.getItem(KEY(userId)) ?? '{}') }; } catch { return { off: false, seen: [] }; } };
 const save = (userId: string, s: GuideState) => localStorage.setItem(KEY(userId), JSON.stringify(s));
 
-/** For the account menu: brings back every tip. */
 export function showTipsAgain(userId: string) { save(userId, { off: false, seen: [] }); window.dispatchEvent(new Event('salesync-tips')); }
 
 export function GuideToasts({ userId, path, platform, admin, sample }: { userId: string; path: string; platform: boolean; admin: boolean; sample: SampleInfo | null }) {

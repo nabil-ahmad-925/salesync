@@ -13,7 +13,6 @@ export function Timeline({ projects, onOpen, onTask }: { projects: Project[]; on
   const [open, setOpen] = useState<Record<string, Task[] | 'loading'>>({});
   const scroll = useRef<HTMLDivElement>(null);
   const px = ZOOM[zoom]; const now = today();
-  // From the first of the month before the earliest date to a few months after the latest one.
   const days = projects.flatMap((p) => [p.startDate, p.endDate]).filter((d): d is string => !!d);
   const lo = parseDay([...days, now].sort()[0]!); const hi = parseDay([...days, now].sort().at(-1)!);
   const from = iso(new Date(lo.getFullYear(), lo.getMonth() - 2, 1)); const to = iso(new Date(hi.getFullYear(), hi.getMonth() + 5, 0));
@@ -30,7 +29,7 @@ export function Timeline({ projects, onOpen, onTask }: { projects: Project[]; on
   };
   const rows = [...projects].sort((a, b) => {
     const va = a[sort] ?? ''; const vb = b[sort] ?? '';
-    if (!va || !vb) return va ? -1 : vb ? 1 : 0; // no date: always last
+    if (!va || !vb) return va ? -1 : vb ? 1 : 0;
     return (asc ? 1 : -1) * va.localeCompare(vb);
   });
   const bar = (start: string | null, end: string | null) => {
