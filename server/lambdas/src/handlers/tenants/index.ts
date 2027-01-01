@@ -16,6 +16,8 @@ import type { User } from '../../shared/types/user';
 const cognito = new CognitoIdentityProviderClient({});
 const poolId = () => process.env.USER_POOL_ID as string;
 const cognitoStatus = (email: string) => lookUp(cognito, email);
+import { pageOrAll } from '../../shared/http/list';
+
 const router = createRouter();
 
 async function requirePlatformAdmin(req: Req): Promise<void> {
@@ -27,8 +29,9 @@ router.get('/platform/access', withAuth(null, NoBody, async (req) => ({ isPlatfo
 router.get('/tenants', withAuth('users:manage', NoBody, async (req) => {
   await requirePlatformAdmin(req);
   const [companies, platformId] = await Promise.all([listTenants(), getPlatformTenantId()]);
-  const states = await inviteStatuses(cognito, companies.map((t) => t.adminEmail));
-  return { items: companies.map((t, i) => ({ ...t, adminStatus: states[i]!, isPlatform: t.id === platformId })) };
+  const page = pageOrAll(companies, req.query);
+  const states = await inviteStatuses(cognito, page.items.map((t) => t.adminEmail));
+  return { ...page, items: page.items.map((t, i) => ({ ...t, adminStatus: states[i]!, isPlatform: t.id === platformId })) };
 }));
 
 router.post('/tenants', withAuth('users:manage', CreateTenantInput, async (req, body) => {
@@ -82,7 +85,7 @@ const roleId = (req: Req): string => {
   if (id.length > 64) throw notFound('role');
   return id;
 };
-router.get('/tenants/{id}/roles', withAuth('users:manage', NoBody, (req) => inCompany(req, listRoles)));
+router.get('/tenants/{id}/roles', withAuth('users:manage', NoBody, (req) => inCompany(req, () => listRoles(req))));
 router.post('/tenants/{id}/roles', withAuth('users:manage', CreateRoleInput, (req, body) => inCompany(req, () => createRole(req, body)), { status: 201 }));
 router.patch('/tenants/{id}/roles/{roleId}', withAuth('users:manage', UpdateRoleInput, (req, body) => inCompany(req, () => updateRole(req, roleId(req), body))));
 router.delete('/tenants/{id}/roles/{roleId}', withAuth('users:manage', NoBody, (req) => inCompany(req, () => deleteRole(req, roleId(req)))));

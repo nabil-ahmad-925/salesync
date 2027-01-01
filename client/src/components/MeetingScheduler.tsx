@@ -1,9 +1,11 @@
 'use client';
 import { ask } from '@/lib/feedback';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { del, get, patch, post, type Page } from '@/lib/api/client';
 import { IconAction, RowActions, Button, ErrorBox, Field, Loading, Modal, Saving, useAction } from './ui';
 import { Icon } from './icons';
+import { Pager } from './Pager';
+import { usePages } from '@/lib/paging';
 import { clock, durationLabel, fromMin, iso, toMin } from './ActivityKit';
 import type { SchedulingLink } from '@shared/types/scheduling';
 
@@ -18,19 +20,17 @@ const blank = () => ({ title: '', slug: '', durationOptions: [30], timezone: bro
 type Draft = ReturnType<typeof blank>;
 
 export function MeetingScheduler({ onClose }: { onClose: () => void }) {
-  const [links, setLinks] = useState<SchedulingLink[] | null>(null); const [error, setError] = useState<unknown>();
+  const list = usePages<SchedulingLink>((cursor, limit) => get<Page<SchedulingLink>>('/scheduling-links', { cursor, limit }), []); const { items: links, loading, error, reload: load } = list;
   const [editing, setEditing] = useState<{ id: string | null; draft: Draft } | null>(null); const [preview, setPreview] = useState<SchedulingLink | null>(null);
-  const load = useCallback(async () => { try { setLinks((await get<Page<SchedulingLink>>('/scheduling-links')).items); setError(undefined); } catch (e) { setError(e); } }, []);
-  useEffect(() => { void load(); }, [load]);
   const a = useAction();
-  if (editing) return <LinkEditor initial={editing.draft} id={editing.id} taken={(links ?? []).filter((l) => l.id !== editing.id).map((l) => l.slug)} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await load(); }} />;
+  if (editing) return <LinkEditor initial={editing.draft} id={editing.id} taken={links.filter((l) => l.id !== editing.id).map((l) => l.slug)} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await load(); }} />;
   if (preview) return <SlotPreview link={preview} onClose={() => setPreview(null)} />;
   return (
     <Modal title="Manage availability" onClose={onClose} wide>
       <p className="muted" style={{ marginTop: -6 }}>Set the hours you take meetings, the meeting lengths you offer, and how much notice you need. Busy times in Salesync and in your connected calendar are left out.</p>
       <ErrorBox error={error ?? a.error} />
       <Saving on={a.busy} />
-      {links === null ? (error ? null : <Loading />) : links.length === 0 ? <div className="empty" style={{ padding: 24 }}>No availability set up yet.</div> :
+      {!links.length && (loading || error) ? (error ? null : <Loading />) : links.length === 0 ? <div className="empty" style={{ padding: 24 }}>No availability set up yet.</div> :
         <div className="tablewrap"><table className="table cards"><thead><tr><th>Name</th><th>Lengths</th><th>Hours</th><th>Status</th><th /></tr></thead>
           <tbody>{links.map((l) => <tr key={l.id}>
             <td data-label="Name"><b>{l.title}</b><div className="muted" style={{ fontSize: 12 }}>/{l.slug} · {l.timezone}</div></td>
@@ -43,6 +43,7 @@ export function MeetingScheduler({ onClose }: { onClose: () => void }) {
               <IconAction icon="pencil" label={`Edit ${l.title}`} onClick={() => setEditing({ id: l.id, draft: { title: l.title, slug: l.slug, durationOptions: l.durationOptions, timezone: l.timezone, weeklyHours: l.weeklyHours as Hours, bufferMinutes: l.bufferMinutes, minNoticeHours: l.minNoticeHours, maxDaysAhead: l.maxDaysAhead, isActive: l.isActive } })} />
               <IconAction danger icon="trash" disabled={a.busy} label={`Delete ${l.title}`} onClick={async () => { if (await ask(`Delete “${l.title}”?`)) void a.run(async () => { await del(`/scheduling-links/${l.id}`); await load(); }); }} /></RowActions>
             </td></tr>)}</tbody></table></div>}
+      <Pager {...list.pager} />
       <p className="muted" style={{ fontSize: 12.5 }}><Icon name="info" size={14} style={{ verticalAlign: -2 }} /> Guests can&apos;t book from a link yet: Salesync has no public booking page. Use the eye to check the times you would offer.</p>
       <div className="actions"><Button onClick={onClose}>Close</Button><Button variant="primary" onClick={() => setEditing({ id: null, draft: blank() })}><Icon name="plus" size={15} /> New availability</Button></div>
     </Modal>

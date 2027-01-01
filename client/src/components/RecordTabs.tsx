@@ -3,6 +3,8 @@ import { ask } from '@/lib/feedback';
 import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { get, post, patch, del, uploadFile, type Page } from '@/lib/api/client';
 import { useFetch } from '@/lib/hooks';
+import { useMore } from '@/lib/paging';
+import { getAll } from './deals/names';
 import { IconAction, dateOnly, money, Button, ErrorBox, Loading, Spinner, dateTime, useAction } from './ui';
 import { Pop, useMe } from './AppShell';
 import { dayText, localDay, timeText } from '@/lib/dates';
@@ -63,25 +65,31 @@ const PARAM_AREA = { contact: 'contacts', organization: 'organizations', lead: '
 export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId, onChanged, compact, notesFirst, quickSchedule, linked, related }: { kind: RecordKind; id: string; contactId?: string | null; organizationId?: string | null; dealId?: string | null; leadId?: string | null; onChanged?: () => void; compact?: boolean; notesFirst?: boolean; quickSchedule?: boolean; linked?: LinkedRecord[]; related?: { contact?: string; organization?: string } }) {
   const { can, me } = useMe(); const ref = useRef_(); const { users } = ref;
   const q = { [PARAM[kind]]: id };
-  const notes = useFetch(() => (can('notes:read') ? get<Page<Note>>('/notes', q) : Promise.resolve({ items: [] as Note[] })), [kind, id]);
-  const acts = useFetch(() => (can('activities:read') ? get<Page<Activity>>('/activities', q) : Promise.resolve({ items: [] as Activity[] })), [kind, id]);
-  const files = useFetch(() => (can('files:read') ? get<Page<FileRecord>>('/files', q) : Promise.resolve({ items: [] as FileRecord[] })), [kind, id]);
-  const mails = useFetch(() => (can('inbox:own') ? get<Page<EmailThread>>('/inbox/threads', q) : Promise.resolve({ items: [] as EmailThread[] })), [kind, id]);
-  const events = useFetch(() => (can(`${PARAM_AREA[kind]}:read`) ? get<{ items: CrmEvent[] }>('/history', { entityType: kind, entityId: id }) : Promise.resolve({ items: [] as CrmEvent[] })), [kind, id]);
+  const none = { items: [] as never[] };
+  const notes = useMore<Note>(async (cursor, limit) => (can('notes:read') ? get<Page<Note>>('/notes', { ...q, cursor, limit }) : none), [kind, id]);
+  const acts = useMore<Activity>(async (cursor, limit) => (can('activities:read') ? get<Page<Activity>>('/activities', { ...q, cursor, limit }) : none), [kind, id]);
+  const files = useMore<FileRecord>(async (cursor, limit) => (can('files:read') ? get<Page<FileRecord>>('/files', { ...q, cursor, limit }) : none), [kind, id]);
+  const mails = useMore<EmailThread>(async (cursor, limit) => (can('inbox:own') ? get<Page<EmailThread>>('/inbox/threads', { ...q, cursor, limit }) : none), [kind, id]);
+  const events = useMore<CrmEvent>(async (cursor, limit) => (can(`${PARAM_AREA[kind]}:read`) ? get<Page<CrmEvent>>('/history', { entityType: kind, entityId: id, cursor, limit }) : none), [kind, id]);
+  // Everything still open or pinned belongs in Focus, however old, so it does not wait for the history to reach it.
+  const focus = useFetch(async () => {
+    const [open, pins] = await Promise.all([can('activities:read') ? getAll<Activity>('/activities', { ...q, done: false }) : none, can('notes:read') ? getAll<Note>('/notes', { ...q, pinned: true }) : none]);
+    return { open: open.items.filter((x) => !x.done), pins: pins.items.filter((n) => n.pinned) };
+  }, [kind, id]);
   const [chosen, setComposer] = useState<Composer>(notesFirst ? 'notes' : 'activity'); const [expand, setExpand] = useState(false); const [filter, setFilter] = useState<Filter>('all'); const [openComposer, setOpenComposer] = useState(false);
   const a = useAction(); const [editAct, setEditAct] = useState<Activity | null>(null);
   const [text, setText] = useState(''); const [f, setF] = useState({ type: 'call' as (typeof TYPES)[number], subject: '', dueDate: localDay(), dueTime: '' });
   const who = (uid: string) => users.find((u) => u.id === uid)?.name ?? 'Someone';
-  const refresh = async () => { await Promise.all([notes.reload(), acts.reload(), files.reload(), events.reload()]); onChanged?.(); };
+  const refresh = async () => { await Promise.all([focus.reload(), notes.reload(), acts.reload(), files.reload(), events.reload()]); onChanged?.(); };
   const [going, setGoing] = useState<string | null>(null);
   const onItem = (itemId: string, work: () => Promise<unknown>) => { setGoing(itemId); return a.run(work).finally(() => setGoing(null)); };
   const toggleDone = (x: Activity) => onItem(x.id, async () => { await post(`/activities/${x.id}/done`, { done: !x.done }); await refresh(); });
   const download = (x: FileRecord) => onItem(x.id, async () => { const { url } = await get<{ url: string }>(`/files/${x.id}/download-url`); window.open(url, '_blank', 'noopener'); });
   const [focusOpen, setFocusOpen] = useState(true); const [historyOpen, setHistoryOpen] = useState(true);
-  const loading = (acts.loading && !acts.data) || (notes.loading && !notes.data);
+  const loading = focus.loading && !focus.data;
 
-  const openActs = (acts.data?.items ?? []).filter((x) => !x.done).sort((p, q2) => `${p.dueDate} ${p.dueTime ?? ''}`.localeCompare(`${q2.dueDate} ${q2.dueTime ?? ''}`));
-  const pinned = (notes.data?.items ?? []).filter((n) => n.pinned);
+  const openActs = [...(focus.data?.open ?? [])].sort((p, q2) => `${p.dueDate} ${p.dueTime ?? ''}`.localeCompare(`${q2.dueDate} ${q2.dueTime ?? ''}`));
+  const pinned = focus.data?.pins ?? [];
   const today = localDay();
 
   const noteCard = (n: Note) => <NoteItem n={n} expand={expand} who={who} onChanged={refresh} />;
@@ -94,23 +102,30 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
 
   const entries: Entry[] = useMemo(() => {
     const e: Entry[] = [];
-    for (const x of acts.data?.items ?? []) e.push({ key: `a${x.id}`, at: x.doneAt ?? x.createdAt, kind: 'activities', icon: TYPE_ICON[x.type] ?? 'clock', node: actCard(x) });
-    for (const n of notes.data?.items ?? []) e.push({ key: `n${n.id}`, at: n.createdAt, kind: 'notes', icon: 'note', note: true, node: noteCard(n) });
-    for (const t of mails.data?.items ?? []) e.push({ key: `m${t.id}`, at: t.lastMessageAt, kind: 'emails', icon: 'mail', node: <div className="item"><b>{t.subject}</b><div className="muted">{t.snippet}</div><div className="meta">{t.messageCount} message{t.messageCount === 1 ? '' : 's'} · {dateTime(t.lastMessageAt)}</div></div> });
-    for (const x of files.data?.items ?? []) e.push({ key: `f${x.id}`, at: x.createdAt, kind: 'files', icon: 'file', node: <div className="item"><a href="#" onClick={(ev) => { ev.preventDefault(); void download(x); }}>{x.name}</a> <span className="muted">{(x.sizeBytes / 1024).toFixed(0)} KB</span> {going === x.id && <Spinner size={13} />}
+    for (const x of acts.items) e.push({ key: `a${x.id}`, at: x.doneAt ?? x.createdAt, kind: 'activities', icon: TYPE_ICON[x.type] ?? 'clock', node: actCard(x) });
+    for (const n of notes.items) e.push({ key: `n${n.id}`, at: n.createdAt, kind: 'notes', icon: 'note', note: true, node: noteCard(n) });
+    for (const t of mails.items) e.push({ key: `m${t.id}`, at: t.lastMessageAt, kind: 'emails', icon: 'mail', node: <div className="item"><b>{t.subject}</b><div className="muted">{t.snippet}</div><div className="meta">{t.messageCount} message{t.messageCount === 1 ? '' : 's'} · {dateTime(t.lastMessageAt)}</div></div> });
+    for (const x of files.items) e.push({ key: `f${x.id}`, at: x.createdAt, kind: 'files', icon: 'file', node: <div className="item"><a href="#" onClick={(ev) => { ev.preventDefault(); void download(x); }}>{x.name}</a> <span className="muted">{(x.sizeBytes / 1024).toFixed(0)} KB</span> {going === x.id && <Spinner size={13} />}
       {can('files:delete') && <> <IconAction danger icon="trash" label={`Delete ${x.name}`} disabled={!!going} onClick={async () => { if (await ask(`Delete ${x.name}?`)) await onItem(x.id, async () => { await del(`/files/${x.id}`); await refresh(); }); }} /></>}<div className="meta">{dateTime(x.createdAt)}</div></div> });
-    for (const v of events.data?.items ?? []) e.push({ key: `e${v.id}`, at: v.at, kind: 'changelog', icon: 'clock', node: <div className="item"><span style={{ whiteSpace: 'pre-line' }}>{describe(v, ref)}</span><div className="meta">{who(v.actorId)} · {dateTime(v.at)}</div></div> });
+    for (const v of events.items) e.push({ key: `e${v.id}`, at: v.at, kind: 'changelog', icon: 'clock', node: <div className="item"><span style={{ whiteSpace: 'pre-line' }}>{describe(v, ref)}</span><div className="meta">{who(v.actorId)} · {dateTime(v.at)}</div></div> });
     for (const x of linked ?? []) e.push({ key: `l${x.id}`, at: x.at, kind: x.kind, icon: x.kind === 'deals' ? 'deals' : 'leads', node: <div className="item"><a href={`/${x.kind}/${x.id}/`}><b>{x.title}</b></a><div className="meta">{x.kind === 'deals' ? 'Deal' : 'Lead'} created · {dateTime(x.at)}</div></div> });
     return e.sort((p, q2) => q2.at.localeCompare(p.at));
-  }, [acts.data, notes.data, mails.data, files.data, events.data, users, ref.pipelines, expand, linked, going]);                                                   
-  const count = (k: Filter) => (k === 'all' ? entries.length : entries.filter((x) => x.kind === k).length);
-  const shown = entries.filter((x) => filter === 'all' || x.kind === filter);
+  }, [acts.items, notes.items, mails.items, files.items, events.items, users, ref.pipelines, expand, linked, going]);                                                   
+  const sources = { activities: acts, notes, emails: mails, files, changelog: events };
+  const count = (k: Filter) => entries.filter((x) => x.kind === k).length;
+  // Each kind is loaded to its own depth. Under "All", entries older than the shallowest one wait, so none turns up later above what is already read.
+  const oldest = (xs: { createdAt?: string; at?: string }[]) => xs.reduce((min, x) => { const at = x.createdAt ?? x.at ?? ''; return !min || at < min ? at : min; }, '');
+  const unfinished = Object.values(sources).filter((s) => s.more); const since = unfinished.map((s) => oldest(s.items)).sort().at(-1) ?? '';
+  const shown = entries.filter((x) => (filter === 'all' ? x.at >= since : x.kind === filter));
+  const [cap, setCap] = useState(compact ? 20 : Infinity);
+  const deeper = filter === 'all' ? unfinished : unfinished.filter((s) => s === sources[filter as keyof typeof sources]);
+  const older = () => { setCap(Infinity); if (shown.length <= cap) for (const s of deeper) void s.loadMore(); };
   const tabIcon: Record<Composer, IconName> = { activity: 'activities', notes: 'note', call: 'phone', email: 'mail', files: 'file' };
   const allowed: Record<Composer, boolean> = { activity: can('activities:create'), notes: can('notes:create'), call: can('activities:create'), email: can('inbox:own'), files: can('files:create') };
   const tabs = ([...(notesFirst ? ['notes', 'activity'] : ['activity', 'notes']), 'call', 'email', 'files'] as Composer[]).filter((t) => allowed[t]);
   const composer = tabs.includes(chosen) ? chosen : tabs[0];
   const pick = (t: Composer) => { setComposer(t); setOpenComposer(t !== 'activity'); if (t === 'call') setF((x) => ({ ...x, type: 'call' })); };
-  const err = notes.error ?? acts.error ?? files.error ?? mails.error ?? events.error ?? a.error;
+  const err = focus.error ?? notes.error ?? acts.error ?? files.error ?? mails.error ?? events.error ?? a.error;
   return (
     <div>
       {composer && <div className="composer">
@@ -146,10 +161,11 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
       <button type="button" className="group-h" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}>History <Icon name={historyOpen ? 'chevronDown' : 'chevronRight'} size={18} /></button>
       {historyOpen && <><div className="filters" role="tablist" aria-label="History filter">
         {([['all', 'All'], ...(can('activities:read') ? [['activities', 'Activities']] : []), ...(can('notes:read') ? [['notes', 'Notes']] : []), ...(can('inbox:own') ? [['emails', 'Emails']] : []), ...(can('files:read') ? [['files', 'Files']] : []), ...(linked && can('leads:read') ? [['leads', 'Leads']] : []), ...(linked && can('deals:read') ? [['deals', 'Deals']] : []), ['changelog', 'Changelog']] as [Filter, string][]).map(([k, l]) =>
-          <button key={k} role="tab" className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{l}{k !== 'all' && k !== 'changelog' && count(k) > 0 ? ` (${count(k)})` : ''}</button>)}
+          <button key={k} role="tab" className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{l}{k !== 'all' && k !== 'changelog' && count(k) > 0 ? ` (${count(k)}${sources[k as keyof typeof sources]?.more ? '+' : ''})` : ''}</button>)}
       </div>
-      {[acts, notes, mails, files, events].some((x) => x.loading && !x.data) ? <Loading small label="Loading history…" /> : shown.length === 0 && <div className="muted" style={{ padding: 12 }}>Nothing here yet.</div>}
-      {shown.slice(0, compact ? 20 : 200).map((x) => <div key={x.key} className="tl"><span className="dot"><Icon name={x.icon} size={18} /></span>{x.node}</div>)}</>}
+      {[acts, notes, mails, files, events].some((x) => x.loading && !x.ready) ? <Loading small label="Loading history…" /> : shown.length === 0 && <div className="muted" style={{ padding: 12 }}>Nothing here yet.</div>}
+      {shown.slice(0, cap).map((x) => <div key={x.key} className="tl"><span className="dot"><Icon name={x.icon} size={18} /></span>{x.node}</div>)}
+      {(deeper.some((s) => s.ready) || shown.length > cap) && <div className="loadmore"><Button small busy={deeper.some((s) => s.loading)} onClick={older}>Load older</Button></div>}</>}
       {editAct && <ActivityModal activity={editAct} onClose={() => setEditAct(null)} onSaved={() => { setEditAct(null); void refresh(); }} />}
     </div>
   );
@@ -188,11 +204,10 @@ const textToHtml = (text: string) => `<p>${esc(text).replace(/\n/g, '<br>')}</p>
 function NoteItem({ n, expand, who, onChanged }: { n: Note; expand: boolean; who: (id: string) => string; onChanged: () => Promise<void> }) {
   const { can, me } = useMe(); const a = useAction();
   const [editing, setEditing] = useState(false); const [draft, setDraft] = useState('');
-  const [comments, setComments] = useState<NoteComment[] | null>(null); const [showComments, setShowComments] = useState(false); const [reply, setReply] = useState('');
+  const [showComments, setShowComments] = useState(false); 
   const text = htmlToText(n.contentHtml) || n.contentText;
   const canEdit = can('notes:update') && (n.authorId === me.user.id || can('notes:delete'));
   const canDelete = can('notes:delete') || (n.authorId === me.user.id && can('notes:delete_own'));
-  const loadComments = () => a.run(async () => { setComments((await get<Page<NoteComment>>(`/notes/${n.id}/comments`)).items); });
   const link = (label: string, onClick: () => void) => <> · <a href="#" onClick={(e) => { e.preventDefault(); onClick(); }}>{label}</a></>;
   return (
     <div className="item note">
@@ -203,17 +218,27 @@ function NoteItem({ n, expand, who, onChanged }: { n: Note; expand: boolean; who
       </> : <div className={expand ? '' : 'clamp'} style={{ whiteSpace: 'pre-wrap' }}>{text}</div>}
       <div className="meta">{who(n.authorId)}{n.createdVia === 'api' ? ' (API)' : ''} · {dateTime(n.createdAt)}{n.updatedAt !== n.createdAt && <span title={dateTime(n.updatedAt)}> · edited</span>}
         {can('notes:update') && link(n.pinned ? 'Unpin' : 'Pin to Focus', () => void a.run(async () => { await patch(`/notes/${n.id}`, { pinned: !n.pinned }); await onChanged(); }))}
-        {link(showComments ? 'Hide comments' : comments ? `Comments (${comments.length})` : 'Comments', () => { if (!showComments && !comments) void loadComments(); setShowComments(!showComments); })}
+        {link(showComments ? 'Hide comments' : 'Comments', () => setShowComments(!showComments))}
         {' '}{!editing && canEdit && <IconAction icon="pencil" label="Edit note" onClick={() => { setDraft(text); setEditing(true); }} />}
         {canDelete && <IconAction danger icon="trash" label="Delete note" disabled={a.busy} onClick={async () => { if (await ask('Delete this note?')) void a.run(async () => { await del(`/notes/${n.id}`); await onChanged(); }); }} />}</div>
       <ErrorBox error={a.error} />
-      {showComments && <div style={{ marginTop: 8, borderTop: '1px solid #f1e3a0', paddingTop: 8 }}>
-        {!comments ? <Loading small /> : comments.length === 0 && <div className="muted">No comments yet.</div>}
-        {comments?.map((c) => <div key={c.id} style={{ marginBottom: 6 }}><div style={{ whiteSpace: 'pre-wrap' }}>{c.content}</div><div className="meta">{who(c.authorId)} · {dateTime(c.createdAt)}</div></div>)}
-        {can('notes:create') && <div className="row" style={{ alignItems: 'flex-start' }}><textarea value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Add a comment" aria-label="Add a comment" maxLength={5000} style={{ flex: 1, minHeight: 38, resize: 'vertical' }} />
-          <Button small variant="primary" busy={a.busy} disabled={!reply.trim()} onClick={() => a.run(async () => { const c = await post<NoteComment>(`/notes/${n.id}/comments`, { content: reply.trim() }); setComments((x) => [...(x ?? []), c]); setReply(''); })}>Comment</Button></div>}
-      </div>}
+      {showComments && <NoteComments id={n.id} who={who} />}
     </div>
+  );
+}
+
+function NoteComments({ id, who }: { id: string; who: (id: string) => string }) {
+  const { can } = useMe(); const a = useAction(); const [reply, setReply] = useState('');
+  const list = useMore<NoteComment>((cursor, limit) => get<Page<NoteComment>>(`/notes/${id}/comments`, { sort: 'desc', cursor, limit }), [id], 20);
+  return (
+      <div style={{ marginTop: 8, borderTop: '1px solid #f1e3a0', paddingTop: 8 }}>
+        <ErrorBox error={list.error ?? a.error} />
+        {!list.ready ? !list.error && <Loading small /> : list.items.length === 0 && <div className="muted">No comments yet.</div>}
+        {list.more && <div className="loadmore"><Button small busy={list.loading} onClick={() => void list.loadMore()}>Load older comments</Button></div>}
+        {[...list.items].reverse().map((c) => <div key={c.id} style={{ marginBottom: 6 }}><div style={{ whiteSpace: 'pre-wrap' }}>{c.content}</div><div className="meta">{who(c.authorId)} · {dateTime(c.createdAt)}</div></div>)}
+        {can('notes:create') && <div className="row" style={{ alignItems: 'flex-start' }}><textarea value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Add a comment" aria-label="Add a comment" maxLength={5000} style={{ flex: 1, minHeight: 38, resize: 'vertical' }} />
+          <Button small variant="primary" busy={a.busy} disabled={!reply.trim()} onClick={() => a.run(async () => { await post(`/notes/${id}/comments`, { content: reply.trim() }); setReply(''); await list.reload(); })}>Comment</Button></div>}
+      </div>
   );
 }
 

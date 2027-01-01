@@ -1,8 +1,10 @@
 'use client';
 import { ask, notify } from '@/lib/feedback';
-import { useCallback, useEffect, useState } from 'react';
-import { del, get, patch, post } from '@/lib/api/client';
-import { IconAction, Button, Empty, ErrorBox, Loading, Tabs } from '@/components/ui';
+import { useEffect, useState } from 'react';
+import { del, get, patch, post, type Page } from '@/lib/api/client';
+import { usePages } from '@/lib/paging';
+import { Pager } from '@/components/Pager';
+import { IconAction, Button, Empty, ErrorBox, Loading, Tabs, Updating } from '@/components/ui';
 import { useMe } from '@/components/AppShell';
 import { useRef_ } from '@/components/Ref';
 import { ConnectedAccounts } from '@/components/Accounts';
@@ -16,29 +18,25 @@ interface Col { key: string; label: string; type?: 'text' | 'color' | 'number' |
 
 const OPTION_LABEL: Record<string, string> = { 'contact.status': 'Contact status', 'organization.industry': 'Organization industry' };
 
-function ConfigList<T extends { id: string }>({ path, cols, filter, defaults, transformOut, transformIn }: { path: string; cols: Col[]; filter?: (r: T) => boolean; defaults: Record<string, unknown>; transformOut?: (r: Record<string, unknown>) => Record<string, unknown>; transformIn?: (r: T) => T }) {
+function ConfigList<T extends { id: string }>({ path, cols, defaults }: { path: string; cols: Col[]; defaults: Record<string, unknown> }) {
   const { reload } = useRef_(); const { can } = useMe();
   const canAdd = can('settings:create'), canEdit = can('settings:update'), canRemove = can('settings:delete');
-  const [rows, setRows] = useState<T[] | null>(null); const [error, setError] = useState<unknown>(); const [draft, setDraft] = useState<Record<string, unknown>>(defaults);
-  const load = useCallback(async () => { try { const items = (await get<{ items: T[] }>(`/${path}`)).items; setRows(transformIn ? items.map(transformIn) : items); } catch (e) { setError(e); } }, [path]);
-  useEffect(() => { void load(); }, [load]);
+  const list = usePages<T>((cursor, limit) => get<Page<T>>(`/${path}`, { cursor, limit }), [path]); const rows = list.items; const [error, setError] = useState<unknown>(); const [draft, setDraft] = useState<Record<string, unknown>>(defaults);
   const [busy, setBusy] = useState<string | null>(null);
-  const run = async (key: string, done: string, fn: () => Promise<unknown>) => { setBusy(key); try { await fn(); setError(undefined); await load(); await reload(); notify(done); } catch (e) { setError(e); } finally { setBusy(null); } };
-  const out = (r: Record<string, unknown>) => (transformOut ? transformOut(r) : r);
+  const run = async (key: string, done: string, fn: () => Promise<unknown>) => { setBusy(key); try { await fn(); setError(undefined); await list.reload(); await reload(); notify(done); } catch (e) { setError(e); } finally { setBusy(null); } };
   const cell = (c: Col, v: unknown, set: (v: unknown) => void, disabled: boolean) => c.type === 'checkbox' ? <input type="checkbox" disabled={disabled} checked={!!v} aria-label={c.label} onChange={(e) => set(e.target.checked)} />
     : c.type === 'select' ? <select disabled={disabled} value={String(v ?? '')} aria-label={c.label} onChange={(e) => set(e.target.value)}>{c.options!.map((o) => <option key={o} value={o}>{OPTION_LABEL[o] ?? o}</option>)}</select>
     : <input disabled={disabled} type={c.type === 'color' ? 'color' : c.type === 'number' ? 'number' : 'text'} step={c.type === 'number' ? 'any' : undefined} aria-label={c.label} value={String(v ?? '')} onChange={(e) => set(c.type === 'number' ? Number(e.target.value) : e.target.value)} />;
-  if (!rows) return error ? <ErrorBox error={error} /> : <Loading />;
-  const shown = filter ? rows.filter(filter) : rows;
+  if (!rows.length && (list.loading || list.error)) return list.error ? <ErrorBox error={list.error} /> : <Loading />;
   return <>
-    <ErrorBox error={error} />
-    <div className="tablewrap"><table className="table config cards"><thead><tr>{cols.map((c) => <th key={c.key}>{c.label}</th>)}<th /></tr></thead><tbody>
-      {shown.map((r) => <tr key={r.id}>{cols.map((c) => <td key={c.key} data-label={c.label}>{cell(c, (r as Record<string, unknown>)[c.key], (v) => setRows(rows.map((x) => (x.id === r.id ? { ...x, [c.key]: v } : x))), !canEdit || c.key === 'key' || c.key === 'fieldKey')}</td>)}
-        <td><div className="rowacts">{canEdit && <Button small busy={busy === `save${r.id}`} disabled={!!busy} onClick={() => run(`save${r.id}`, 'Saved.', () => patch(`/${path}/${r.id}`, out(Object.fromEntries(cols.filter((c) => c.key !== 'key' && c.key !== 'fieldKey').map((c) => [c.key, (r as Record<string, unknown>)[c.key]])))))}>Save</Button>}
+    <ErrorBox error={error ?? list.error} />
+    <Updating on={list.loading}><div className="tablewrap"><table className="table config cards"><thead><tr>{cols.map((c) => <th key={c.key}>{c.label}</th>)}<th /></tr></thead><tbody>
+      {rows.map((r) => <tr key={r.id}>{cols.map((c) => <td key={c.key} data-label={c.label}>{cell(c, (r as Record<string, unknown>)[c.key], (v) => list.setItems((all) => all.map((x) => (x.id === r.id ? { ...x, [c.key]: v } : x))), !canEdit || c.key === 'key' || c.key === 'fieldKey')}</td>)}
+        <td><div className="rowacts">{canEdit && <Button small busy={busy === `save${r.id}`} disabled={!!busy} onClick={() => run(`save${r.id}`, 'Saved.', () => patch(`/${path}/${r.id}`, Object.fromEntries(cols.filter((c) => c.key !== 'key' && c.key !== 'fieldKey').map((c) => [c.key, (r as Record<string, unknown>)[c.key]]))))}>Save</Button>}
           {canRemove && <IconAction danger icon="trash" label="Delete" onClick={async () => { if (await ask('Delete this entry? Records that use it keep their stored value.')) void run(`del${r.id}`, 'Deleted.', () => del(`/${path}/${r.id}`)); }} busy={busy === `del${r.id}`} disabled={!!busy} />}</div></td></tr>)}
       {canAdd && <tr className="addrow">{cols.map((c) => <td key={c.key} data-label={c.label}>{cell(c, draft[c.key], (v) => setDraft({ ...draft, [c.key]: v }), false)}</td>)}
-        <td><Button small variant="primary" busy={busy === 'new'} disabled={!!busy || cols.some((c) => c.required && !String(draft[c.key] ?? '').trim())} onClick={() => run('new', 'Added.', async () => { await post(`/${path}`, out(draft)); setDraft(defaults); })}>Add</Button></td></tr>}
-    </tbody></table></div>{shown.length === 0 && <Empty>Nothing here yet.</Empty>}</>;
+        <td><Button small variant="primary" busy={busy === 'new'} disabled={!!busy || cols.some((c) => c.required && !String(draft[c.key] ?? '').trim())} onClick={() => run('new', 'Added.', async () => { await post(`/${path}`, draft); setDraft(defaults); })}>Add</Button></td></tr>}
+    </tbody></table></div></Updating><Pager {...list.pager} />{rows.length === 0 && <Empty>Nothing here yet.</Empty>}</>;
 }
 
 export default function Settings() {

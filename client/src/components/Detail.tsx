@@ -17,6 +17,11 @@ export function Section({ title, count, tools, defaultOpen = true, children }: {
     </section>
   );
 }
+/** The first few rows of a list that is already loaded, and a button for the rest. */
+export function Some<T>({ rows, step = 10, children }: { rows: T[]; step?: number; children: (row: T) => ReactNode }) {
+  const [n, setN] = useState(step); const left = rows.length - n;
+  return <>{rows.slice(0, n).map(children)}{left > 0 && <button type="button" className="linkish addline" onClick={() => setN(n + step)}>Show {Math.min(left, step)} more</button>}</>;
+}
 export const KV = ({ k, children }: { k: string; children: ReactNode }) => <div className="kv"><div className="k">{k}</div><div className="v">{children || children === 0 ? children : '–'}</div></div>;
 export const Line = ({ icon, children, action }: { icon: IconName; children: ReactNode; action?: ReactNode }) => <div className="rowline"><span className="ico"><Icon name={icon} size={18} /></span><span>{children}</span>{action && <span className="go">{action}</span>}</div>;
 export function Layout({ left, right }: { left: ReactNode; right: ReactNode }) { return <div className="detail"><div className="left">{left}</div><div className="right">{right}</div></div>; }

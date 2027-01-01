@@ -1,13 +1,12 @@
 'use client';
 import { useState } from 'react';
-import { ApiError, get, post } from '@/lib/api/client';
-import { useFetch } from '@/lib/hooks';
-import { Badge, Button, Empty, ErrorBox, Field, Loading, Modal, dateOnly, useAction } from '@/components/ui';
+import { ApiError, get, post, type Page } from '@/lib/api/client';
+import { Badge, Button, Empty, ErrorBox, Field, Loading, Modal, Updating, dateOnly, useAction } from '@/components/ui';
 import { useCrumbs } from '@/components/AppShell';
 import { RolesSettings } from '@/components/RolesSettings';
 import { Icon } from '@/components/icons';
 import { Pager } from '@/components/Pager';
-import { useSlices } from '@/lib/paging';
+import { usePages } from '@/lib/paging';
 import type { AdminInviteStatus, Tenant } from '@shared/types/tenant';
 
 type Company = Tenant & { adminStatus: AdminInviteStatus; isPlatform: boolean };
@@ -21,15 +20,13 @@ const STATUS: Record<AdminInviteStatus, [string, string, string]> = {
 
 export default function Companies() {
   useCrumbs('Companies');
-  const { data, error, reload } = useFetch(() => get<{ items: Company[] }>('/tenants'), []);
+  const list = usePages<Company>((cursor, limit) => get<Page<Company>>('/tenants', { cursor, limit }), []); const { items, loading, error, reload, pager } = list;
   const [creating, setCreating] = useState(false); const [rolesOf, setRolesOf] = useState<Company | null>(null);
   const [notice, setNotice] = useState<string>();
   const resend = useAction(); const [sending, setSending] = useState<string | null>(null);
 
   if (error instanceof ApiError && error.status === 403) return <Empty>Only the Salesync platform admin can see and create companies.</Empty>;
 
-  const items = data?.items ?? [];
-  const { rows: onPage, pager } = useSlices(items);
   return (
     <>
       <div className="bar">
@@ -40,12 +37,12 @@ export default function Companies() {
       {notice && <div className="notice" role="status"><Icon name="check" size={17} /><span>{notice}</span><button className="linkish" onClick={() => setNotice(undefined)}>Dismiss</button></div>}
       <ErrorBox error={error} />
       <ErrorBox error={resend.error} />
-      {!data && !error && <Loading />}
-      {data && items.length === 0 && <Empty>No companies yet. Create the first one to invite its admin.</Empty>}
+      {loading && items.length === 0 && <Loading />}
+      {!loading && !error && items.length === 0 && <Empty>No companies yet. Create the first one to invite its admin.</Empty>}
       {items.length > 0 && (
-        <div className="tablewrap"><table className="table cards">
+        <Updating on={loading}><div className="tablewrap"><table className="table cards">
           <thead><tr><th>Company</th><th>First admin</th><th>Admin status</th><th>Created</th><th aria-label="Actions" /></tr></thead>
-          <tbody>{onPage.map((c) => {
+          <tbody>{items.map((c) => {
             const [label, color, hint] = STATUS[c.adminStatus];
             return (
               <tr key={c.id}>
@@ -61,7 +58,7 @@ export default function Companies() {
               </tr>
             );
           })}</tbody>
-        </table></div>
+        </table></div></Updating>
       )}
       <Pager {...pager} />
       {rolesOf && <Modal title={`${rolesOf.name}: roles`} wide onClose={() => setRolesOf(null)}><RolesSettings company={rolesOf} /></Modal>}

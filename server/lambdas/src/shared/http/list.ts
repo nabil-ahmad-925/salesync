@@ -1,9 +1,21 @@
 import { z } from 'zod';
 import { FilterCondition } from '../types/config';
+import { decodeCursor, encodeCursor } from '../db/util';
+import { badRequest } from './errors';
 
 export type Condition = z.infer<typeof FilterCondition>;
 
 export const pageLimit = (q: Record<string, string>, def = 50): number => Math.min(Math.max(parseInt(q.limit ?? '', 10) || def, 1), 100);
+
+/** One page of a list that is already in memory and in its final order, with the number of rows in the whole list. */
+export function slicePage<T>(rows: T[], q: Record<string, string>): { items: T[]; nextCursor: string | null; total: number } {
+  const at = q.cursor ? decodeCursor(q.cursor)?.at : 0;
+  if (!Number.isInteger(at) || (at as number) < 0) throw badRequest('Invalid cursor');
+  const start = at as number; const end = start + pageLimit(q);
+  return { items: rows.slice(start, end), nextCursor: end < rows.length ? encodeCursor({ at: end })! : null, total: rows.length };
+}
+/** Lists that are also used whole, for pickers: a page when `limit` is given, everything when it is not. */
+export const pageOrAll = <T>(rows: T[], q: Record<string, string>) => (q.limit ? slicePage(rows, q) : { items: rows });
 
 const getPath = (obj: unknown, path: string): unknown =>
   path.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), obj);

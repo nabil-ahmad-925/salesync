@@ -9,7 +9,7 @@ import { isPlatformAdmin } from '../../shared/domain/tenants';
 import { CreateRoleInput, UpdateRoleInput } from '../../shared/types/role';
 import { InviteUserInput, SetUserRoleInput, UpdateMeInput, UpdateUserInput, type User } from '../../shared/types/user';
 import { assertWithinOwn, createRole, deleteRole, listRoles, updateRole } from '../../shared/domain/roles';
-import { pageLimit } from '../../shared/http/list';
+import { pageLimit, slicePage } from '../../shared/http/list';
 
 const cognito = new CognitoIdentityProviderClient({});
 const poolId = () => process.env.USER_POOL_ID as string;
@@ -51,8 +51,25 @@ router.get('/me', withAuth(null, NoBody, async (req) => {
 
 router.patch('/me', withAuth(null, UpdateMeInput, async (req, body) => userRepo.update(req.ctx.userId, body)));
 
+const teamStatus = (u: User & { inviteStatus: string }) => (!u.isActive ? 'deactivated' : u.inviteStatus === 'invited' || u.inviteStatus === 'active' ? u.inviteStatus : 'unknown');
+// `status` asks for the Team page: by name, searchable, with how many people have each status. Only Cognito knows who has signed in, so everyone is looked up.
+async function teamPage(q: Record<string, string>) {
+  if (!['all', 'active', 'invited', 'deactivated', 'unknown'].includes(q.status!)) throw badRequest('status must be all, active, invited, deactivated or unknown');
+  const people = (await userRepo.all('TYPE#USER', { index: 'GSI2' })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  const active = people.filter((u) => u.isActive);
+  const found = await inviteStatuses(cognito, active.map((u) => u.email));
+  const stateOf = new Map(active.map((u, i) => [u.id, found[i]!]));
+  const members = people.map((u) => ({ ...u, inviteStatus: stateOf.get(u.id) ?? ('disabled' as const) }));
+  const counts: Record<string, number> = { all: members.length };
+  for (const m of members) counts[teamStatus(m)] = (counts[teamStatus(m)] ?? 0) + 1;
+  const needle = (q.q ?? '').trim().toLowerCase();
+  const fit = members.filter((m) => (q.status === 'all' || teamStatus(m) === q.status) && (!needle || m.name.toLowerCase().includes(needle) || m.email.toLowerCase().includes(needle)));
+  return { ...slicePage(fit, q), counts };
+}
+
 router.get('/users', withAuth('users:read', NoBody, async (req) => {
   await requireCompanyAdmin(req);
+  if (req.query.status) return teamPage(req.query);
   const page = await userRepo.query({ index: 'GSI2', pk: 'TYPE#USER', limit: pageLimit(req.query), cursor: req.query.cursor });
   const states = await inviteStatuses(cognito, page.items.map((u) => u.email));
   return { ...page, items: page.items.map((u, i) => ({ ...u, inviteStatus: states[i]! })) };

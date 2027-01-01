@@ -5,6 +5,7 @@ import { newId, nowIso } from '../db/util';
 import { badRequest, conflict, duplicate, forbidden } from '../http/errors';
 import { clearPermissionCache } from '../http/permissions';
 import type { Req } from '../http/router';
+import { pageOrAll } from '../http/list';
 import { expandPermissions, isAdminOnly, type Permission } from '../types/permissions';
 import { Role, type CreateRoleInput, type UpdateRoleInput } from '../types/role';
 
@@ -20,7 +21,10 @@ async function assertRoleNameFree(name: string, exceptId?: string): Promise<void
   if (taken) throw duplicate('A role with that name already exists');
 }
 
-export const listRoles = async () => ({ items: await roleRepo.all('CONFIG#ROLE') });
+const BUILT_IN = ['admin', 'manager', 'rep', 'viewer'];
+const place = (r: Role) => (r.isSystem ? BUILT_IN.indexOf(r.name) : BUILT_IN.length);
+/** Built-in roles first, then the company's own by name. */
+export const listRoles = async (req: Req) => pageOrAll((await roleRepo.all('CONFIG#ROLE')).sort((a, b) => place(a) - place(b) || a.name.localeCompare(b.name)), req.query);
 
 export async function createRole(req: Req, body: CreateRoleInput): Promise<Role> {
   assertNoAdminOnly(body.permissions);

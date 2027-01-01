@@ -27,10 +27,12 @@ const FIELDS: FieldDef[] = [
   { key: 'created', label: 'Project created', type: 'date' }, { key: 'completed', label: 'Completed on', type: 'date' },
 ];
 
+const NONE: Project[] = [];
+
 export default function ProjectsPage() {
   const { can, me } = useMe(); const { users } = useRef_();
   const [section, setSection] = useState<Section>('projects'); const [view, setView] = useState<View>('board');
-  const [phases, setPhases] = useState<Phase[]>(); const [projects, setProjects] = useState<Project[]>([]); const [late, setLate] = useState<Record<string, number>>({});
+  const [phases, setPhases] = useState<Phase[]>(); const [loaded, setProjects] = useState<Project[]>(); const projects = loaded ?? NONE; const [listed, setListed] = useState(0); const [ready, setReady] = useState(false); const [late, setLate] = useState<Record<string, number>>({});
   const [error, setError] = useState<unknown>(); const [tick, setTick] = useState(0);
   const [owner, setOwner] = useState('everyone'); const [state, setState] = useState<State>('any'); const [adhoc, setAdhoc] = useState<AdHoc | null>(null); const [builder, setBuilder] = useState(false);
   const [open, setOpen] = useState<Project | null>(null); const [adding, setAdding] = useState<{ columnId?: string } | null>(null); const [task, setTask] = useState<Task | null>(null);
@@ -39,23 +41,26 @@ export default function ProjectsPage() {
   useCrumbs(section === 'tasks' ? 'Tasks' : section === 'archive' ? 'Projects archive' : 'Projects');
 
   const [loading, setLoading] = useState(true);
+  // The list reads its own pages. The board and the timeline draw every project, and tasks can be added to any.
+  const needAll = section === 'tasks' || (section === 'projects' && view !== 'list');
   const turn = useRef(0);
   const load = useCallback(async () => {
     const mine = ++turn.current; setLoading(true);
     try {
-      const [ph, pr, overdue] = await Promise.all([loadPhases(), all<Project>('/projects'), all<Task>('/project-tasks', { status: 'open', dueTo: shift(today(), -1) }).catch(() => [])]);
+      const [ph, pr, overdue] = await Promise.all([loadPhases(), needAll ? all<Project>('/projects') : undefined, all<Task>('/project-tasks', { status: 'open', dueTo: shift(today(), -1) }).catch(() => [])]);
       if (mine !== turn.current) return;
-      setPhases(ph); setProjects(pr);
+      setPhases(ph); if (pr) setProjects(pr);
       setLate(overdue.reduce<Record<string, number>>((n, t) => ({ ...n, [t.projectId]: (n[t.projectId] ?? 0) + 1 }), {}));
       setError(undefined);
     } catch (e) { if (mine === turn.current) { setError(e); setPhases((x) => x ?? []); } } finally { if (mine === turn.current) setLoading(false); }
-  }, []);
+  }, [needAll]);
   const changed = useCallback(() => { setTick((n) => n + 1); return load(); }, [load]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (ready) void load(); }, [load, ready]);
   useEffect(() => {
     const qs = new URLSearchParams(window.location.search); const s = qs.get('section'); const v = qs.get('view') ?? localStorage.getItem('projects.view');
     if (s === 'tasks' || s === 'archive') setSection(s);
     if (v === 'timeline' || v === 'list' || v === 'board') setView(v);
+    setReady(true);
   }, []);
   const go = (s: Section) => { setSection(s); setEditing(false); window.history.replaceState(null, '', s === 'projects' ? '/projects/' : `/projects/?section=${s}`); };
   const pickView = (v: View) => { setView(v); setEditing(false); localStorage.setItem('projects.view', v); };
@@ -84,7 +89,7 @@ export default function ProjectsPage() {
   return (
     <SubLayout nav={nav}>
       <ErrorBox error={error} />
-      {!phases ? (section === 'projects' && view === 'board' ? <SkeletonBoard /> : <Loading />)
+      {!phases || (needAll && !loaded && !error) ? (section === 'projects' && view === 'board' ? <SkeletonBoard /> : <Loading />)
         : section === 'tasks' ? <Tasks projects={projects} phases={phases} onChanged={changed} onOpenProject={setOpen} />
         : section === 'archive' ? <Archive phases={phases} onOpen={setOpen} onChanged={changed} tick={tick} />
         : editing ? <EditBoard phases={phases} projects={projects} onDone={() => { setEditing(false); void changed(); }} />
@@ -94,7 +99,7 @@ export default function ProjectsPage() {
               <button key={v} className={view === v ? 'on' : ''} aria-label={l} title={l} aria-pressed={view === v} onClick={() => pickView(v)}><Icon name={icon} /></button>)}</div>
             {canAdd && <Button variant="primary" onClick={() => setAdding({})}><Icon name="plus" size={16} /> Project</Button>}
             <div className="grow" />
-            <span className="count"><b>{shown.length} project{shown.length === 1 ? '' : 's'}</b></span>
+            <span className="count"><b>{view !== 'list' ? shown.length : listed} project{(view !== 'list' ? shown.length : listed) === 1 ? '' : 's'}</b></span>
             {view === 'board' && <span className="boardname" title="This is the only board">Board: {BOARD_NAME}</span>}
             {view === 'board' && can('projects:update') && <button className="btn icon" aria-label="Edit phases" title="Edit phases" onClick={() => setEditing(true)}><Icon name="pencil" size={16} /></button>}
             <Drop align="right" width={300} trigger={(t, o) => <button className={`btn ${filtered || o ? 'on' : ''}`} onClick={t}><Icon name="filter" size={16} /> <span className="flabel">{label}</span> <Icon name="chevronDown" size={14} /></button>}>
@@ -105,14 +110,14 @@ export default function ProjectsPage() {
             </Drop>}
           </div>
           {!!cards.error && <div className="err">Your card choice could not be saved.</div>}
-          <Updating on={loading}>{phases.length === 0 ? (error ? null : <div className="empty">The board has no phases yet.{can('projects:create') && <div><Button variant="primary" onClick={() => setEditing(true)}>Add phases</Button></div>}</div>)
+          <Updating on={loading && needAll}>{phases.length === 0 ? (error ? null : <div className="empty">The board has no phases yet.{can('projects:create') && <div><Button variant="primary" onClick={() => setEditing(true)}>Add phases</Button></div>}</div>)
             : view === 'board' ? <Board phases={phases} projects={shown} fields={cards.visible} deals={deals} onOpen={setOpen} onNew={(columnId) => setAdding({ columnId })} onEdit={() => setEditing(true)} onChanged={changed} onError={setError} />
             : view === 'timeline' ? <Timeline projects={shown} onOpen={setOpen} onTask={setTask} />
-            : <ProjectList projects={shown} phases={phases} deals={deals} late={late} onOpen={setOpen} onChanged={changed} onError={setError} />}</Updating>
+            : <ProjectList owner={owner === 'everyone' ? undefined : owner} state={state === 'any' ? undefined : state} adhoc={adhoc} tick={tick} phases={phases} late={late} onCount={setListed} onOpen={setOpen} onChanged={changed} onError={setError} />}</Updating>
         </>}
 
       {phases && adding && <NewProject phases={phases} columnId={adding.columnId} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); changed(); }} />}
-      {phases && open && <ProjectDetail key={open.id} project={open} phases={phases} projects={projects} onClose={() => setOpen(null)} onChanged={(saved) => { if (saved) setProjects((list) => list.map((x) => (x.id === saved.id ? saved : x))); void changed(); }} />}
+      {phases && open && <ProjectDetail key={open.id} project={open} phases={phases} projects={projects.some((p) => p.id === open.id) ? projects : [...projects, open]} onClose={() => setOpen(null)} onChanged={(saved) => { if (saved) setProjects((list) => list?.map((x) => (x.id === saved.id ? saved : x))); void changed(); }} />}
       {phases && task && <TaskPanel task={task} projects={projects} phases={phases} onClose={() => setTask(null)} onChanged={changed} onOpenProject={setOpen} />}
       {chooseCards && <ChooseFields title="Customize project cards" note="This applies only to your view." choices={CARD_FIELDS} visible={cards.visible} onSave={cards.save} onClose={() => setChooseCards(false)} />}
       {builder && <FilterBuilder fields={FIELDS} title="Project filter" initial={adhoc ?? { match: 'all', conditions: [{ field: 'title', operator: 'contains', value: '' }] }} onClose={() => setBuilder(false)} onApply={(f) => { setAdhoc(f); setState('any'); }} />}

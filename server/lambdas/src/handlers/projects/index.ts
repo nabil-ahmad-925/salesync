@@ -5,7 +5,7 @@ import { newId, nowIso, normalize, searchPrefix } from '../../shared/db/util';
 import { rankBetween } from '../../shared/db/rank';
 import { pagedQuery } from '../../shared/db/repository';
 import { tables } from '../../shared/db/client';
-import { pageLimit } from '../../shared/http/list';
+import { pageLimit, slicePage } from '../../shared/http/list';
 import { badRequest, conflict, forbidden, notFound } from '../../shared/http/errors';
 import {
   ArchiveProjectInput, UnarchiveProjectInput, BoardColumn, CreateColumnInput, CreateProjectCommentInput, CreateProjectInput, MoveProjectInput, PortfolioProject, ProjectComment, UpdateColumnInput,
@@ -15,6 +15,7 @@ import { decryptSecret, encryptSecret } from '../../shared/services';
 import { z } from 'zod';
 import { appendRank, assertDateRange, assertDealsExist, assertMembersExist, computeProgress, PROJECT_LIVE, rankBefore, requireColumn, requireLiveProject, transactRetrying as transact } from '../../shared/domain/projects';
 import { createTask, deleteProject, deleteTaskTree, getTask, listTasks, updateTask } from '../../shared/domain/project-tasks';
+import { arrangeProjects } from '../../shared/domain/project-list';
 import { addTaskNote, editTaskNote, listTaskNotes, removeTaskNote } from '../../shared/domain/task-notes';
 import { CreateProjectTaskInput, SetTaskDoneInput, TaskNoteInput, UpdateProjectTaskInput } from '../../shared/types/project-task';
 import { CalendarDate } from '../../shared/types/project-board';
@@ -107,7 +108,14 @@ async function listProjects(req: { query: Record<string, string> }, archived: bo
   else page = await projectRepo.query({ index: 'GSI2', pk: 'TYPE#PROJECT', forward: false, limit, cursor, filter: match });
   return { items: await presentAll(page.items), nextCursor: page.nextCursor ?? null };
 }
-router.get('/projects', withAuth('projects:read', NoBody, (req) => listProjects(req, false)));
+// `sort` asks for the list view: every column can be sorted and filtered there, so the order is made here before the page is cut.
+router.get('/projects', withAuth('projects:read', NoBody, async (req) => {
+  if (!req.query.sort) return listProjects(req, false);
+  const [all, columns] = await Promise.all([projectRepo.all('TYPE#PROJECT', { index: 'GSI2', filter: (p) => notDeleting(p) && !p.isArchived }), columnsSorted()]);
+  const cols = new Map(columns.map((c) => [c.id, c]));
+  const page = slicePage(await arrangeProjects(all, req.query, (id) => cols.get(id)?.name ?? '', BOARD.name), req.query);
+  return { ...page, items: page.items.map((p) => present(p, cols)) };
+}));
 
 router.get('/projects/archived', withAuth('projects:read', NoBody, (req) => listProjects(req, true)));
 
@@ -199,7 +207,7 @@ router.post('/projects/{id}/unarchive', withAuth('projects:update', UnarchivePro
 
 router.get('/projects/{id}/comments', withAuth('projects:read', NoBody, async (req) => {
   await requireLiveProject(idParam(req, 'project'));
-  return pagedQuery({ pk: `PROJECT#${req.params.id}`, skBegins: 'COMMENT#', limit: pageLimit(req.query), cursor: req.query.cursor }, (r) => ProjectComment.parse(r), tables.projects);
+  return pagedQuery({ pk: `PROJECT#${req.params.id}`, skBegins: 'COMMENT#', limit: pageLimit(req.query), cursor: req.query.cursor, forward: req.query.sort !== 'desc' }, (r) => ProjectComment.parse(r), tables.projects);
 }));
 router.post('/projects/{id}/comments', withAuth('projects:update', CreateProjectCommentInput, async (req, body) => {
   await requireLiveProject(idParam(req, 'project'));

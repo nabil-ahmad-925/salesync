@@ -1,9 +1,8 @@
-import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { createRouter, withAuth, NoBody } from '../../shared/http/router';
 import { canvasRepo, contactRepo, dealRepo, fileRepo, leadRepo, noteCommentRepo, noteRepo, orgRepo, projectRepo } from '../../shared/db/repos';
-import { doc, tables } from '../../shared/db/client';
+import { tables } from '../../shared/db/client';
 import { eventItem, transact, type TxItem } from '../../shared/db/tx';
-import { listChildIds, relPuts, syncRelations, type Parent } from '../../shared/db/relations';
+import { linkedPage, listChildIds, relPuts, syncRelations, type Parent } from '../../shared/db/relations';
 import { newId, nowIso } from '../../shared/db/util';
 import { pageLimit } from '../../shared/http/list';
 import { assertCanDelete, assertCanModify } from '../../shared/http/permissions';
@@ -47,9 +46,9 @@ router.get('/notes', withAuth('notes:read', NoBody, async (req) => {
   const parent = parentQuery(req.query);
   if (!parent) throw badRequest('Pass dealId, leadId, contactId or organizationId');
   if (!Id.safeParse(parent.id).success) throw badRequest('Invalid record id');
-  const ids = await listChildIds(parent, 'NOTE#', { limit: pageLimit(req.query), cursor: req.query.cursor, forward: false });
-  const notes = await noteRepo.getMany(ids.items);
-  return { items: notes.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt)), nextCursor: ids.nextCursor };
+  const page = await linkedPage(parent, 'NOTE#', { limit: pageLimit(req.query), cursor: req.query.cursor, filter: (n: Note) => req.query.pinned !== 'true' || n.pinned }, noteRepo.getMany);
+  page.items.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt));
+  return page;
 }));
 
 router.post('/notes', withAuth('notes:create', CreateNoteInput, async (req, body) => {
@@ -91,7 +90,7 @@ router.delete('/notes/{id}', withAuth('notes:read', NoBody, async (req) => {
 router.get('/notes/{id}/comments', withAuth('notes:read', NoBody, async (req) => {
   const id = idParam(req, 'note');
   await noteRepo.require(id, 'note');
-  return pagedQuery({ pk: `NOTE#${id}`, skBegins: 'COMMENT#', limit: pageLimit(req.query), cursor: req.query.cursor }, (r) => NoteComment.parse(r), tables.notes);
+  return pagedQuery({ pk: `NOTE#${id}`, skBegins: 'COMMENT#', limit: pageLimit(req.query), cursor: req.query.cursor, forward: req.query.sort !== 'desc' }, (r) => NoteComment.parse(r), tables.notes);
 }));
 router.post('/notes/{id}/comments', withAuth('notes:create', CreateCommentInput, async (req, body) => {
   const id = idParam(req, 'note');
@@ -130,8 +129,8 @@ router.get('/files', withAuth('files:read', NoBody, async (req) => {
   const parent = parentQuery(req.query);
   if (!parent) throw badRequest('Pass dealId, leadId, contactId or organizationId');
   if (!Id.safeParse(parent.id).success) throw badRequest('Invalid record id');
-  const ids = await listChildIds(parent, 'FILE#', { limit: pageLimit(req.query), cursor: req.query.cursor });
-  return { items: await fileRepo.getMany(ids.items), nextCursor: ids.nextCursor };
+  const ids = await listChildIds(parent, 'FILE#', { limit: pageLimit(req.query), cursor: req.query.cursor, forward: false });
+  return { items: (await fileRepo.getMany(ids.items)).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), nextCursor: ids.nextCursor };
 }));
 router.get('/files/{id}/download-url', withAuth('files:read', NoBody, async (req) => {
   const f = await fileRepo.require(idParam(req, 'file'), 'file');
@@ -155,11 +154,7 @@ router.get('/history', withAuth(['contacts:read', 'organizations:read', 'deals:r
   if (!/^[a-z_]{1,40}$/.test(entityType) || !Id.safeParse(entityId).success) throw badRequest('Invalid entityType or entityId');
   const area = HISTORY_AREA.get(entityType);
   if (!area || !req.can(area)) throw forbidden();
-  const res = await doc.send(new QueryCommand({
-    TableName: tables.events, KeyConditionExpression: 'PK = :p', ExpressionAttributeValues: { ':p': `ENT#${entityType}#${entityId}` },
-    ScanIndexForward: false, Limit: pageLimit(req.query, 100),
-  }));
-  return { items: (res.Items ?? []).map((i) => CrmEvent.parse(i)) };
+  return pagedQuery({ pk: `ENT#${entityType}#${entityId}`, limit: pageLimit(req.query, 100), cursor: req.query.cursor, forward: false }, (r) => CrmEvent.parse(r), tables.events);
 }));
 
 export const handler = router.handle;

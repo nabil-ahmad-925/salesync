@@ -8,6 +8,7 @@ import { Icon } from '@/components/icons';
 import { useMe } from '@/components/AppShell';
 import { useRef_ } from '@/components/Ref';
 import { errorMessage } from '@/lib/hooks';
+import { useMore } from '@/lib/paging';
 import { webAddress } from '@/lib/problems';
 import type { ProjectComment } from '@shared/types/project-board';
 import { People, PeoplePicker, all, shortDay, taskLate, today, useDealNames, type Phase, type Project, type Task } from './kit';
@@ -206,16 +207,16 @@ function Checklist({ p, write, save }: { p: Project; write: boolean; save: Save 
 
 function Comments({ p, write }: { p: Project; write: boolean }) {
   const { users } = useRef_(); const a = useAction();
-  const [comments, setComments] = useState<ProjectComment[]>(); const [text, setText] = useState('');
-  const load = useCallback(async () => setComments((await get<Page<ProjectComment>>(`/projects/${p.id}/comments`, { limit: 100 })).items), [p.id]);
-  useEffect(() => { void load().catch(a.setError); }, [load]);
+  const [text, setText] = useState('');
+  const list = useMore<ProjectComment>((cursor, limit) => get<Page<ProjectComment>>(`/projects/${p.id}/comments`, { sort: 'desc', cursor, limit }), [p.id], 20);
   return <>
-    <ErrorBox error={a.error} />
-    {!comments && !a.error && <Loading small label="Loading comments…" />}
-    {comments?.length === 0 && <p className="muted">No comments.</p>}
-    {comments?.map((c) => <div key={c.id} className="card" style={{ marginBottom: 6 }}><div className="muted" style={{ fontSize: 12 }}>{users.find((u) => u.id === c.authorId)?.name ?? 'Deactivated user'} · {dateTime(c.createdAt)}</div>{c.content}</div>)}
+    <ErrorBox error={list.error ?? a.error} />
+    {!list.ready && !list.error && <Loading small label="Loading comments…" />}
+    {list.ready && list.items.length === 0 && <p className="muted">No comments.</p>}
+    {list.more && <div className="loadmore"><Button small busy={list.loading} onClick={() => void list.loadMore()}>Load older comments</Button></div>}
+    {[...list.items].reverse().map((c) => <div key={c.id} className="card" style={{ marginBottom: 6 }}><div className="muted" style={{ fontSize: 12 }}>{users.find((u) => u.id === c.authorId)?.name ?? 'Deactivated user'} · {dateTime(c.createdAt)}</div>{c.content}</div>)}
     {write && <><textarea value={text} maxLength={5000} onChange={(e) => setText(e.target.value)} placeholder="Add a comment" aria-label="Comment" style={{ width: '100%' }} />
-      <div className="actions"><Button small variant="primary" busy={a.busy} disabled={!text.trim()} onClick={() => a.run(async () => { await post(`/projects/${p.id}/comments`, { content: text }); setText(''); await load(); })}>Comment</Button></div></>}
+      <div className="actions"><Button small variant="primary" busy={a.busy} disabled={!text.trim()} onClick={() => a.run(async () => { await post(`/projects/${p.id}/comments`, { content: text }); setText(''); await list.reload(); })}>Comment</Button></div></>}
   </>;
 }
 

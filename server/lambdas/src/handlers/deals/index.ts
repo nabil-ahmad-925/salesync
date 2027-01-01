@@ -98,7 +98,7 @@ router.get('/deals', withAuth('deals:read', NoBody, async (req) => {
   if (q && q.length >= 2) return dealRepo.query({ ...base, index: 'GSI5', pk: searchPk('DEAL', q), skBegins: searchPrefix(q), forward: true });
   const parent = req.query.contactId ? { type: 'CONTACT' as const, id: req.query.contactId } : req.query.organizationId ? { type: 'ORG' as const, id: req.query.organizationId } : null;
   if (parent) {
-    const ids = await listChildIds(parent, 'DEAL#', { limit: base.limit, cursor: base.cursor });
+    const ids = await listChildIds(parent, 'DEAL#', { limit: base.limit, cursor: base.cursor, forward: base.forward });
     const deals = await dealRepo.getMany(ids.items);
     const linked = req.query.contactId ? deals.flatMap((deal) => {
       const linkedBy: 'direct' | 'participant' | null = deal.contactId === req.query.contactId ? 'direct' : deal.participantIds.includes(req.query.contactId!) ? 'participant' : null;
