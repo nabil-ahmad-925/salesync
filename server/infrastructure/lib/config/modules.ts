@@ -212,7 +212,7 @@ export const MODULES = {
         relationships: ['Query', 'PutItem', 'DeleteItem'],
         settings: ['GetItem'],
       },
-      files: { 'mail/': ['get', 'put'] }, sendQueue: true,
+      files: { 'mail/': ['get'] }, sendQueue: true,
     },
   },
   tenants: {
@@ -252,7 +252,8 @@ export const MODULES = {
         tenants: ['GetItem'],
         users: ['GetItem', 'BatchGetItem', 'Query'],
       },
-      files: { 'files/': ['get', 'put', 'delete'], 'imports/': ['put'] }, kms: 'encrypt-decrypt', oauth: true,
+      // Removing a sample activity that someone moved to a connected calendar also removes it there.
+      kms: 'decrypt', oauth: true,
     },
   },
 } as const satisfies Record<string, ModuleSpec>;

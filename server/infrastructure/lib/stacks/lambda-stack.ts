@@ -78,17 +78,17 @@ export class LambdaStack extends cdk.Stack {
 
     const S3_ACTIONS = { get: 's3:GetObject', put: 's3:PutObject', delete: 's3:DeleteObject' } as const;
     const grant = (fn: nodejs.NodejsFunction, access: Access) => {
-      // Only the listed actions: grantReadData and grantReadWriteData would also add Scan, BatchWriteItem and DescribeTable.
+      // Only the listed actions. CDK's ready-made grants (grantReadWriteData, grantEncryptDecrypt, grantRead, grantSendMessages) add more than the code uses.
       for (const [t, actions] of Object.entries(access.tables ?? {}) as [TableKey, readonly TableAction[]][]) {
         tables[t].grant(fn, ...actions.map((a) => `dynamodb:${a}`));
       }
       for (const [prefix, ops] of Object.entries(access.files ?? {}) as [FilesPrefix, readonly ('get' | 'put' | 'delete')[]][]) {
         fn.addToRolePolicy(new iam.PolicyStatement({ actions: ops.map((o) => S3_ACTIONS[o]), resources: [filesBucket.arnForObjects(`${prefix}*`)] }));
       }
-      if (access.kms === 'decrypt') credentialsKey.grantDecrypt(fn);
-      if (access.kms === 'encrypt-decrypt') credentialsKey.grantEncryptDecrypt(fn);
-      if (access.oauth) { oauthSecrets.google.grantRead(fn); oauthSecrets.microsoft.grantRead(fn); }
-      if (access.sendQueue) this.sendQueue.grantSendMessages(fn);
+      if (access.kms === 'decrypt') credentialsKey.grant(fn, 'kms:Decrypt');
+      if (access.kms === 'encrypt-decrypt') credentialsKey.grant(fn, 'kms:Encrypt', 'kms:Decrypt');
+      if (access.oauth) fn.addToRolePolicy(new iam.PolicyStatement({ actions: ['secretsmanager:GetSecretValue'], resources: [oauthSecrets.google.secretArn, oauthSecrets.microsoft.secretArn] }));
+      if (access.sendQueue) this.sendQueue.grant(fn, 'sqs:SendMessage');
       if (access.cognito?.length) fn.addToRolePolicy(new iam.PolicyStatement({ actions: access.cognito.map((a) => `cognito-idp:${a}`), resources: [userPool.userPoolArn] }));
     };
 
