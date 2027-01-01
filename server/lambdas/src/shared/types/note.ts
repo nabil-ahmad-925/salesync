@@ -13,8 +13,6 @@ export const Note = z.object({
 export const NoteComment = z.object({
   id: Id, noteId: Id, authorId: Id, content: z.string().min(1).max(5000), createdAt: IsoTimestamp,
 });
-// Input-only rules (the stored Note schema stays lenient so older records keep loading): a note is never blank, and
-// it links to a bounded number of distinct records.
 const NoteHtml = Html.refine((s) => s.trim().length > 0, 'Note content cannot be blank');
 const MAX_LINKS = 50;
 const uniqIds = z.array(Id).max(MAX_LINKS).transform((a) => [...new Set(a)]);

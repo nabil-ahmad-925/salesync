@@ -6,6 +6,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { del, patch, post, put, ApiError } from '@/lib/api/client';
 import { Button, ErrorBox, Field, useAction } from './ui';
 import { Icon } from './icons';
+import { useMe } from './AppShell';
 import { useRef_, type PipelineFull } from './Ref';
 import { Pop } from './AppShell';
 
@@ -36,9 +37,8 @@ function StageColumn({ row, prob, onChange, onDelete, onInsertBefore }: { row: R
   );
 }
 
-                                                                                                                                                    
 export function PipelineEditor({ onClose, onChanged, initialId, createNew }: { onClose: () => void; onChanged: (id?: string) => void; initialId?: string; createNew?: boolean }) {
-  const { pipelines, channels, reload } = useRef_(); const a = useAction();
+  const { pipelines, channels, reload } = useRef_(); const a = useAction(); const { can } = useMe();
   const [selId, setSelId] = useState(createNew ? '' : (initialId ?? pipelines[0]?.id ?? ''));
   const sel = pipelines.find((p) => p.id === selId);
   const isNew = !sel;
@@ -71,15 +71,15 @@ export function PipelineEditor({ onClose, onChanged, initialId, createNew }: { o
             {pipelines.length > 0 && <div className="field" style={{ padding: '6px 10px', margin: 0 }}><label>Edit another pipeline</label><select value={selId} onChange={(e) => { const p = pipelines.find((x) => x.id === e.target.value); if (p) select(p); }}>{isNew && <option value="">(new pipeline)</option>}{pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}{p.isVisible ? '' : ' (hidden)'}</option>)}</select></div>}
             <div className="field" style={{ padding: '6px 10px', margin: 0 }}><label>Insights channel</label><select value={channelId} onChange={(e) => setChannelId(e.target.value)}><option value="">None</option>{channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
             <div className="fhead" style={{ padding: '8px 10px' }}><Switch on={visible} onChange={setVisible} label="Visible" /><span className="grow">Visible on the Deals page</span></div>
-            {sel && <><hr /><button onClick={() => reorder(-1)}><Icon name="arrowUp" size={16} /> Move pipeline earlier</button><button onClick={() => reorder(1)}><Icon name="arrowDown" size={16} /> Move pipeline later</button>
-              <button style={{ color: 'var(--bad)' }} onClick={() => a.run(async () => { if (confirm(`Delete pipeline “${sel.name}”?`)) { await del(`/pipelines/${sel.id}`); await reload(); onChanged(); onClose(); } })}><Icon name="trash" size={16} /> Delete pipeline</button></>}
+            {sel && can('pipelines:update') && <><hr /><button onClick={() => reorder(-1)}><Icon name="arrowUp" size={16} /> Move pipeline earlier</button><button onClick={() => reorder(1)}><Icon name="arrowDown" size={16} /> Move pipeline later</button></>}
+              {sel && can('pipelines:delete') && <button style={{ color: 'var(--bad)' }} onClick={() => a.run(async () => { if (confirm(`Delete pipeline “${sel.name}”?`)) { await del(`/pipelines/${sel.id}`); await reload(); onChanged(); onClose(); } })}><Icon name="trash" size={16} /> Delete pipeline</button>}
           </div>
         </Pop>
         <div style={{ flex: 1 }} />
         <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Switch on={probOn} onChange={setProbOn} label="Deal probability" /> Deal probability <span className="muted" title="Turn on to set a win probability for each stage, and override it per deal."><Icon name="info" size={17} /></span></label>
         <span style={{ width: 1, height: 28, background: 'var(--line)' }} />
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant="primary" busy={a.busy} disabled={!name.trim() || rows.length === 0 || rows.some((r) => !r.name.trim())} onClick={save}>Save changes</Button>
+        <Button variant="primary" busy={a.busy} disabled={!can(sel ? 'pipelines:update' : 'pipelines:create') || !name.trim() || rows.length === 0 || rows.some((r) => !r.name.trim())} onClick={save}>Save changes</Button>
       </div>
       <ErrorBox error={a.error} />
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>

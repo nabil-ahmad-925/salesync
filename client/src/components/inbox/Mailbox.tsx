@@ -15,10 +15,8 @@ import type { EmailDraft, EmailMessage, EmailThread } from '@shared/types/email'
 export type Folder = 'inbox' | 'drafts' | 'outbox' | 'sent' | 'archive';
 export const FOLDERS: [Folder, IconName, string][] = [['inbox', 'inboxTray', 'Inbox'], ['drafts', 'file', 'Drafts'], ['outbox', 'logout', 'Outbox'], ['sent', 'mail', 'Sent'], ['archive', 'archive', 'Archive']];
 type Show = 'all' | 'unread' | 'linked' | 'unlinked';
-/** A line in Inbox, Archive or Sent. Sent lines are single messages, so they have no links or unread state. */
 interface Row { key: string; threadId: string; people: string; subject: string; snippet: string; at: string; unread: boolean; count: number; links?: EmailThread['links'] }
 
-/** The synced Sales Inbox. */
 export function Mailbox({ accounts, reload }: { accounts: EmailAcct[]; reload: () => Promise<void> }) {
   const [accountId, setAccountId] = useState(accounts.find((x) => !x.setupPending)?.id ?? accounts[0]!.id);
   const account = accounts.find((x) => x.id === accountId) ?? accounts[0]!;
@@ -54,9 +52,7 @@ export function Mailbox({ accounts, reload }: { accounts: EmailAcct[]; reload: (
     } catch (e) { if (run === latest.current) { setError(e); setRows([]); } }
   }, [accountId, folder]);
   useEffect(() => { setRows(undefined); setCursor(undefined); setSel(new Set()); void load(); }, [load]);
-  // New mail is synced every couple of minutes, so look again each minute while the list is on screen.
   useEffect(() => { if (open || sel.size) return; const t = setInterval(() => { if (!document.hidden) { void load(); void reload(); } }, 60_000); return () => clearInterval(t); }, [load, open, sel.size]);
-  // /inbox/?thread=<id> opens one conversation.
   useEffect(() => { const t = new URLSearchParams(window.location.search).get('thread'); if (t) setOpen(t); }, []);
 
   const go = (f: Folder) => { setFolder(f); setOpen(null); setQ(''); setShow('all'); setNotice(undefined); };
@@ -68,7 +64,6 @@ export function Mailbox({ accounts, reload }: { accounts: EmailAcct[]; reload: (
     contacts: useNames('contacts', (rows ?? []).flatMap((r) => r.links?.contactIds ?? [])), organizations: useNames('organizations', (rows ?? []).flatMap((r) => r.links?.organizationIds ?? [])),
     deals: useNames('deals', (rows ?? []).flatMap((r) => r.links?.dealIds ?? [])), leads: useNames('leads', (rows ?? []).flatMap((r) => r.links?.leadIds ?? [])),
   };
-  // Deals and leads say most about what an email is for, so their chips come first.
   const chips = (r: Row) => [LINK_KINDS[2], LINK_KINDS[3], LINK_KINDS[0], LINK_KINDS[1]].flatMap((k) => (r.links?.[k.key] ?? []).map((id) => ({ id, icon: k.icon, label: names[k.kind][id] || k.label })));
   const archive = (ids: string[]) => a.run(async () => { try { for (const id of ids) await post(`/inbox/threads/${id}/archive`, { archive: folder === 'inbox' }); } finally { setSel(new Set()); await load(); } });
   const at = shown.findIndex((r) => r.threadId === open);

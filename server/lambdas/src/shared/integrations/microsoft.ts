@@ -18,7 +18,6 @@ function parseMessage(m: MMessage, direction: 'inbound' | 'outbound'): RemoteMes
   };
 }
 
-                                                 
 export class GraphMailProvider implements MailProvider {
   constructor(private readonly refreshToken: string) {}
   private token() { return accessTokenFor('microsoft', this.refreshToken); }

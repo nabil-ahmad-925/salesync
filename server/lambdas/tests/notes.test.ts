@@ -92,7 +92,7 @@ describe('files: keys and links', () => {
     const up = (await call(notes, rep, 'POST', '/files/upload-url', { name: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 10 })).body;
     const base = { name: 'a.pdf', mimeType: 'application/pdf', sizeBytes: 10, links: links({ contactIds: [contactId] }) };
     expect((await call(notes, rep, 'POST', '/files', { ...base, s3Key: up.s3Key })).status).toBe(201);
-    expect((await call(notes, rep, 'POST', '/files', { ...base, s3Key: up.s3Key })).status).toBe(409);   // same upload twice
+    expect((await call(notes, rep, 'POST', '/files', { ...base, s3Key: up.s3Key })).status).toBe(409);
     for (const k of ['files/other-tenant/01ARZ3NDEKTSV4RRFFQ69G5FAV/a.pdf', 'files/x/a.txt', 'notfiles/a', tenantKey('../../etc/passwd'), tenantKey('short/a.pdf'), tenantKey('01ARZ3NDEKTSV4RRFFQ69G5FAV/')]) {
       expect((await call(notes, rep, 'POST', '/files', { ...base, s3Key: k })).status, k).toBe(400);
     }

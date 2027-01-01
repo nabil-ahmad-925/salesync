@@ -19,8 +19,8 @@ export const CalendarAccount = z.object({
   id: Id, ownerId: Id, provider: CalendarProviderName, address: z.string(), isShared: z.boolean(),
   credentialsEnc: z.string(), status, statusMessage: z.string().nullable(), calendarId: z.string().nullable(),
   syncToken: z.string().nullable(), lastSyncAt: IsoTimestamp.nullable(),
+  ownerTimezone: z.string().nullable().default(null),
 }).merge(Audit);
-                                                   
 export const PublicEmailAccount = EmailAccount.omit({ credentialsEnc: true });
 export const PublicCalendarAccount = CalendarAccount.omit({ credentialsEnc: true });
 

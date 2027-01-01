@@ -18,19 +18,19 @@ import type { ImportJob } from '@shared/types/import';
 type Tab = 'contacts' | 'organizations' | 'timeline' | 'merge';
 
 export default function Contacts() {
-  const [tab, setTab] = useState<Tab>('contacts'); const [autoNew, setAutoNew] = useState<Tab | null>(null);
-  const [showImport, setShowImport] = useState(false);
   const { can } = useMe();
-  useEffect(() => { const n = new URLSearchParams(window.location.search).get('new'); if (n === 'org') { setTab('organizations'); setAutoNew('organizations'); } else if (n === 'contact') setAutoNew('contacts'); }, []);
-  useEffect(() => { const t = new URLSearchParams(window.location.search).get('tab'); if (t === 'organizations' || t === 'timeline' || t === 'merge') setTab(t); }, []);
+  const [tab, setTab] = useState<Tab>(can('contacts:read') ? 'contacts' : 'organizations'); const [autoNew, setAutoNew] = useState<Tab | null>(null);
+  const [showImport, setShowImport] = useState(false);
+  useEffect(() => { const n = new URLSearchParams(window.location.search).get('new'); if (n === 'org' && can('organizations:read')) { setTab('organizations'); setAutoNew('organizations'); } else if (n === 'contact' && can('contacts:read')) setAutoNew('contacts'); }, []);
+  useEffect(() => { const t = new URLSearchParams(window.location.search).get('tab'); if ((t === 'organizations' && can('organizations:read')) || t === 'timeline' || t === 'merge') setTab(t); }, []);
   const go = (t: Tab) => { setTab(t); window.history.replaceState(null, '', t === 'contacts' ? '/contacts/' : `/contacts/?tab=${t}`); };
   useCrumbs('Contacts', { contacts: 'People', organizations: 'Organizations', timeline: 'Contacts timeline', merge: 'Merge duplicates' }[tab]);
-  const onImport = can('contacts:write') ? () => setShowImport(true) : undefined;
+  const onImport = can('contacts:create') ? () => setShowImport(true) : undefined;
   const [adding, setAdding] = useState<'person' | 'organization' | null>(null); const [tick, setTick] = useState(0);
   return (
     <SubLayout nav={<>
-      <SubItem icon="contact" on={tab === 'contacts'} onClick={() => go('contacts')}>People</SubItem>
-      <SubItem icon="org" on={tab === 'organizations'} onClick={() => go('organizations')}>Organizations</SubItem>
+      {can('contacts:read') && <SubItem icon="contact" on={tab === 'contacts'} onClick={() => go('contacts')}>People</SubItem>}
+      {can('organizations:read') && <SubItem icon="org" on={tab === 'organizations'} onClick={() => go('organizations')}>Organizations</SubItem>}
       <SubItem icon="timeline" on={tab === 'timeline'} onClick={() => go('timeline')}>Contacts timeline</SubItem>
       <SubItem icon="merge" on={tab === 'merge'} onClick={() => go('merge')}>Merge duplicates</SubItem>
     </>}>
@@ -45,7 +45,6 @@ export default function Contacts() {
   );
 }
 
-                                                                                        
 function usePaged<T>(path: string, params: Record<string, string | undefined>, deps: unknown[]) {
   const [items, setItems] = useState<T[]>([]); const [cursor, setCursor] = useState<string>(); const [loading, setLoading] = useState(true); const [error, setError] = useState<unknown>();
   const seq = useRef(0);
@@ -53,7 +52,6 @@ function usePaged<T>(path: string, params: Record<string, string | undefined>, d
     const mine = ++seq.current; setLoading(true);
     try { const r = await get<Page<T>>(path, { ...params, cursor: more ? after : undefined, limit: 50 }); if (mine !== seq.current) return; setItems((p) => (more ? [...p, ...r.items] : r.items)); setCursor(r.nextCursor); setError(undefined); }
     catch (e) { if (mine === seq.current) setError(e); } finally { if (mine === seq.current) setLoading(false); }
-                                                           
   }, deps);
   useEffect(() => { void load(false); }, [load]);
   return { items, cursor, loading, error, more: () => load(true, cursor), reload: () => load(false) };
@@ -71,7 +69,7 @@ function ContactList({ autoNew, onImport }: { autoNew?: boolean; onImport?: () =
   const [orgNames, setOrgNames] = useState<Record<string, string>>({});
   useEffect(() => {
     const ids = [...new Set(list.items.map((p) => p.organizationId).filter((id): id is string => !!id && !orgNames[id]))];
-    if (!ids.length) return;
+    if (!ids.length || !can('organizations:read')) return;
     void Promise.all(ids.map(async (id) => {
       try { const org = await get<Organization>(`/organizations/${id}`); return [id, org.name] as const; }
       catch { return null; }
@@ -96,7 +94,7 @@ function ContactList({ autoNew, onImport }: { autoNew?: boolean; onImport?: () =
   return (
     <>
       <div className="bar">
-        {can('contacts:write') && <AddSplit label="Person" onAdd={() => setForm(true)} onImport={onImport} />}
+        {can('contacts:create') && <AddSplit label="Person" onAdd={() => setForm(true)} onImport={onImport} />}
         <div className="grow" />
         <Count n={list.items.length} more={!!list.cursor} one="person" many="people" onRefresh={() => void list.reload()} />
         <FilterMenu entityType="contact" fields={CONTACT_FIELDS} savedId={saved} setSavedId={setSaved} adhoc={adhoc} setAdhoc={setAdhoc} quickActive={!!(q || ownerId || statusId || labelId)} onClearQuick={() => { setQ(''); setOwner(''); setStatus(''); setLabel(''); }}>
@@ -111,7 +109,7 @@ function ContactList({ autoNew, onImport }: { autoNew?: boolean; onImport?: () =
       <Bulk ids={[...sel].filter((id) => list.items.some((p) => p.id === id && (can('contacts:delete') || (can('contacts:delete_own') && p.ownerId === me.user.id))))} noun="person" path="/contacts" onDone={() => { setSel(new Set()); void list.reload(); }} />
       <ErrorBox error={list.error} />
       <ListTable rows={list.items} cols={cols} defs={defs} visible={visible} save={save} selected={sel} setSelected={setSel}
-        rowMenu={(p) => <><a href={`/contacts/${p.id}/`}><Icon name="contact" size={16} /> Open</a>{can('contacts:write') && <button style={{ color: 'var(--bad)' }} onClick={async () => { if (confirm(`Delete ${p.name}?`)) { await del(`/contacts/${p.id}`); void list.reload(); } }}><Icon name="trash" size={16} /> Delete</button>}</>} />
+        rowMenu={(p) => <><a href={`/contacts/${p.id}/`}><Icon name="contact" size={16} /> Open</a>{(can('contacts:delete') || (can('contacts:delete_own') && p.ownerId === me.user.id)) && <button style={{ color: 'var(--bad)' }} onClick={async () => { if (confirm(`Delete ${p.name}?`)) { await del(`/contacts/${p.id}`); void list.reload(); } }}><Icon name="trash" size={16} /> Delete</button>}</>} />
       {!list.loading && list.items.length === 0 && <Empty>No people match.</Empty>}
       {list.cursor && <div className="actions"><Button onClick={list.more} busy={list.loading}>Load more</Button></div>}
       {form && <ContactForm onClose={() => setForm(false)} onSaved={() => { setForm(false); void list.reload(); }} />}
@@ -190,7 +188,7 @@ function Orgs({ autoNew, onImport }: { autoNew?: boolean; onImport?: () => void 
   return (
     <>
       <div className="bar">
-        {can('organizations:write') && <AddSplit label="Organization" onAdd={() => setForm(true)} onImport={onImport} />}
+        {can('organizations:create') && <AddSplit label="Organization" onAdd={() => setForm(true)} onImport={onImport} />}
         <div className="grow" />
         <Count n={list.items.length} more={!!list.cursor} one="organization" many="organizations" onRefresh={() => void list.reload()} />
         <FilterMenu entityType="organization" fields={ORG_FIELDS} savedId={saved} setSavedId={setSaved} adhoc={adhoc} setAdhoc={setAdhoc} quickActive={!!(q || ownerId || industryId)} onClearQuick={() => { setQ(''); setOwner(''); setIndustry(''); }}>
@@ -258,7 +256,6 @@ function ImportModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-                                                                        
 function AddSplit({ label, onAdd, onImport }: { label: string; onAdd: () => void; onImport?: () => void }) {
   return <div className="split green"><Button variant="primary" onClick={onAdd}><Icon name="plus" size={16} /> {label}</Button>
     <Pop trigger={(t) => <Button variant="primary" aria-label="More add options" onClick={t}><Icon name="chevronDown" size={14} /></Button>}>
@@ -272,7 +269,6 @@ function MoreMenu({ onImport }: { onImport?: () => void }) {
   </Pop>;
 }
 
-/** The "Add condition" line under a list's toolbar. */
 function Conditions({ fields, value, onChange }: { fields: typeof CONTACT_FIELDS | typeof ORG_FIELDS; value: AdHoc | null; onChange: (f: AdHoc | null) => void }) {
   const [open, setOpen] = useState(false);
   return <div className="condline">
@@ -282,7 +278,6 @@ function Conditions({ fields, value, onChange }: { fields: typeof CONTACT_FIELDS
   </div>;
 }
 
-/** What can be done with the ticked rows. */
 function Bulk({ ids, noun, path, onDone }: { ids: string[]; noun: string; path: string; onDone: () => void }) {
   const a = useAction();
   if (!ids.length) return <ErrorBox error={a.error} />;

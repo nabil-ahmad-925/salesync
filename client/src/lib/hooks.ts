@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from './api/client';
 
-                                                                                                
 export function useFetch<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | undefined>();
   const [error, setError] = useState<ApiError | Error | undefined>();
@@ -16,7 +15,6 @@ export function useFetch<T>(fn: () => Promise<T>, deps: unknown[]) {
     catch (e) { if (mine === seq.current) setError(e as Error); }
     finally { if (mine === seq.current) setLoading(false); }
   }, []);
-                                                         
   useEffect(() => { void run(); }, deps);
   return { data, error, loading, reload: run, setData };
 }
@@ -27,7 +25,6 @@ export function useDebounced<T>(value: T, ms = 300): T {
   return v;
 }
 
-                                                                                                                   
 export function useRouteId(): string | null {
   const [id, setId] = useState<string | null>(null);
   useEffect(() => { const parts = window.location.pathname.split('/').filter(Boolean); const fromQuery = new URLSearchParams(window.location.search).get('id'); setId(parts[1] && parts[1] !== '_' ? decodeURIComponent(parts[1]) : fromQuery); }, []);

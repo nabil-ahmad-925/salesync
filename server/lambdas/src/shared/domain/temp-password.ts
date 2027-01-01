@@ -13,7 +13,6 @@ const LOWER = 'abcdefghijkmnpqrstuvwxyz';
 const DIGITS = '23456789';
 const pick = (from: string) => from[randomInt(from.length)]!;
 
-/** Random, with at least one uppercase letter, one lowercase letter and one number, as the user pool requires. */
 export function tempPassword(): string {
   const chars = [pick(UPPER), pick(LOWER), pick(DIGITS)];
   while (chars.length < TEMP_PASSWORD_LENGTH) chars.push(pick(UPPER + LOWER + DIGITS));

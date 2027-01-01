@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import { get, type Page } from '@/lib/api/client';
 import { Field } from './ui';
 
-                                                                           
 export function RecordPicker({ label, kind, value, onChange }: { label: string; kind: 'contacts' | 'organizations'; value: { id: string; name: string } | null; onChange: (v: { id: string; name: string } | null) => void }) {
   const [q, setQ] = useState(''); const [opts, setOpts] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {

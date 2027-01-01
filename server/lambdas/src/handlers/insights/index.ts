@@ -42,12 +42,10 @@ const total = (s: Series) => {
 const rate = (replies: number, reached: number) => (reached ? Math.min(100, Math.round((replies / reached) * 1000) / 10) : 0);
 
 router.get('/insights/overview', withAuth('insights:read', NoBody, async (req) => {
-  // An empty value (?to=) means "not given", exactly like leaving it out.
   const to = req.query.to || today();
   if (!isValidCalendarDate(to)) throw badRequest('from and to must be real calendar dates in YYYY-MM-DD form');
   const from = req.query.from || addDays(to, -29);
   if (!isValidCalendarDate(from)) throw badRequest('from and to must be real calendar dates in YYYY-MM-DD form');
-  // Outside this window the date arithmetic leaves the 4-digit-year form (9999-12-31 + 1 day) and nothing real is recorded anyway.
   if (from < MIN_DATE || to > MAX_DATE) throw badRequest(`Dates must be between ${MIN_DATE} and ${MAX_DATE}`);
   if (from > to) throw badRequest('from and to must be YYYY-MM-DD with from <= to');
   if (Date.parse(to) - Date.parse(from) > 366 * 86_400_000) throw badRequest('The range is limited to one year');
@@ -99,12 +97,7 @@ router.get('/insights/overview', withAuth('insights:read', NoBody, async (req) =
 
 const OutreachInput = z.object({ contactId: Id, kind: z.enum(['sent', 'reply']), statusId: Id.nullable().optional(), at: z.string().datetime().optional() });
 const FUTURE_SKEW_MS = 5 * 60_000;   // clocks differ a little; outreach cannot happen in the future
-   
-                                                                                                                 
-                                                                                                        
-                                                              
-   
-router.post('/outreach-events', withAuth('contacts:write', OutreachInput, async (req, body) => {
+router.post('/outreach-events', withAuth('contacts:update', OutreachInput, async (req, body) => {
   const contact = await contactRepo.require(body.contactId, 'contact');
   if (body.at && Date.parse(body.at) > Date.now() + FUTURE_SKEW_MS) throw badRequest('at cannot be in the future');
   const at = body.at ?? nowIso();
@@ -113,7 +106,7 @@ router.post('/outreach-events', withAuth('contacts:write', OutreachInput, async 
   const ev = (type: 'outreach_sent' | 'reply_received') => eventItem({ entityType: 'contact', entityId: contact.id, actorId: req.ctx.userId, type, at, channelId: contact.sourceChannelId, ownerId: contact.ownerId, meta: { via: req.event.headers['x-salesync-via'] ?? 'ui' } });
   if (!contact.firstReachedAt) { patch.firstReachedAt = at; items.push(ev('outreach_sent')); }
   if (body.kind === 'reply' && !contact.repliedAt) { patch.repliedAt = at; items.push(ev('reply_received')); }
-  const recorded = items.length > 0;   // an outreach/reply event was written (a status change alone does not count)
+  const recorded = items.length > 0;
   if (body.statusId !== undefined && body.statusId !== contact.statusId) patch.statusId = body.statusId;
   if (Object.keys(patch).length === 0) return { recorded: false, contact };
   const { item, next } = contactRepo.buildUpdate(contact, patch);

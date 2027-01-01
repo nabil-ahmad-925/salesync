@@ -6,7 +6,6 @@ import type { SalesyncConfig } from '../config/environment';
 
 export interface CertificateStackProps extends cdk.StackProps { readonly config: SalesyncConfig }
 
-                                                                            
 export class CertificateStack extends cdk.Stack {
   readonly certificate: acm.ICertificate;
 

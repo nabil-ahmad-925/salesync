@@ -1,7 +1,6 @@
 import type { OutgoingMail } from './types';
 
 const encodeHeader = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`);
-                                                                               
 export function buildRfc822(m: OutgoingMail): string {
   const lines = [
     `From: ${m.from}`, `To: ${m.to.join(', ')}`, ...(m.cc.length ? [`Cc: ${m.cc.join(', ')}`] : []), ...(m.bcc.length ? [`Bcc: ${m.bcc.join(', ')}`] : []),
@@ -12,7 +11,6 @@ export function buildRfc822(m: OutgoingMail): string {
 }
 export const stripHtml = (html: string) => html.replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
 
-                                         
 export function parseAddressList(header: string | undefined): { name?: string; email: string }[] {
   if (!header) return [];
   return header.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map((p) => p.trim()).filter(Boolean).map((p) => {

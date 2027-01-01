@@ -30,13 +30,12 @@ export default function Leads() {
     } catch (e) { setError(e); } finally { setLoading(false); }
   }, [archived, mine, dq, labelId, saved, adhoc]);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { setSel(new Set()); }, [archived, mine, dq, labelId, saved, adhoc]); // a new list starts with nothing selected
+  useEffect(() => { setSel(new Set()); }, [archived, mine, dq, labelId, saved, adhoc]);
 
-  // Bulk actions: the API has no bulk route, so each lead is sent on its own and failures are counted, not fatal.
   const [bulkBusy, setBulkBusy] = useState(false); const [bulkMsg, setBulkMsg] = useState<string>();
   const chosen = items.filter((l) => sel.has(l.id));
   const canDeleteLead = (l: Lead) => can('leads:delete') || (can('leads:delete_own') && l.ownerId === me.user.id);
-  const archivable = chosen.filter((l) => !(archived && l.convertedDealId)); // converted leads cannot be unarchived
+  const archivable = chosen.filter((l) => !(archived && l.convertedDealId));
   const deletable = chosen.filter(canDeleteLead);
   async function bulk(verb: string, targets: Lead[], call: (l: Lead) => Promise<unknown>) {
     setBulkBusy(true); setBulkMsg(undefined);
@@ -60,7 +59,7 @@ export default function Leads() {
     <SubLayout nav={<SubItem icon="inboxTray" on onClick={() => setArchived(false)}>Leads Inbox</SubItem>}>
       <div className="bar">
         <div className="seg" role="group" aria-label="Inbox or archive"><button className={!archived ? 'on' : ''} title="Leads Inbox" aria-label="Leads Inbox" onClick={() => setArchived(false)}><Icon name="inboxTray" /></button><button className={archived ? 'on' : ''} title="Archive" aria-label="Archive" onClick={() => setArchived(true)}><Icon name="archive" /></button></div>
-        {can('leads:write') && <div className="split green"><Button variant="primary" onClick={() => setForm(true)}><Icon name="plus" size={16} /> Lead</Button>
+        {can('leads:create') && <div className="split green"><Button variant="primary" onClick={() => setForm(true)}><Icon name="plus" size={16} /> Lead</Button>
           <Pop trigger={(t) => <Button variant="primary" aria-label="More add options" onClick={t}><Icon name="chevronDown" size={14} /></Button>}><button onClick={() => setForm(true)}><Icon name="plus" size={16} /> Add lead</button><a href="/contacts/?tab=contacts"><Icon name="contact" size={16} /> Create a lead from a contact</a></Pop></div>}
         <div className="grow" /><span className="count"><b style={{ fontWeight: 600 }}>{items.length}{cursor ? '+' : ''} lead{items.length === 1 ? '' : 's'}</b></span>
         <Pop trigger={(t) => <button className={`btn ${labelId ? 'on' : ''}`} onClick={t}><Icon name="tag" size={16} /> {ref.labels.find((x) => x.id === labelId)?.name ?? 'All labels'} <Icon name="chevronDown" size={14} /></button>}>
@@ -79,7 +78,7 @@ export default function Leads() {
       {bulkMsg && <div className="muted" role="status" style={{ margin: '0 0 8px' }}>{bulkMsg} <button className="linkish" onClick={() => setBulkMsg(undefined)}>Dismiss</button></div>}
       {sel.size > 0 && <div className="bar bulk" role="toolbar" aria-label="Selected leads">
         <b style={{ fontWeight: 600 }}>{sel.size} selected</b>
-        {can('leads:write') && <Button small busy={bulkBusy} disabled={!archivable.length} onClick={() => void bulk(archived ? 'unarchived' : 'archived', archivable, (l) => post(`/leads/${l.id}/${archived ? 'unarchive' : 'archive'}`))}>
+        {can('leads:update') && <Button small busy={bulkBusy} disabled={!archivable.length} onClick={() => void bulk(archived ? 'unarchived' : 'archived', archivable, (l) => post(`/leads/${l.id}/${archived ? 'unarchive' : 'archive'}`))}>
           <Icon name={archived ? 'inboxTray' : 'archive'} size={15} /> {archived ? 'Unarchive' : 'Archive'}</Button>}
         {(can('leads:delete') || can('leads:delete_own')) && <Button small variant="danger" busy={bulkBusy} disabled={!deletable.length}
           title={deletable.length < chosen.length ? 'You can delete only your own leads' : undefined}

@@ -13,7 +13,6 @@ export interface TaskDefaults { projectId?: string }
 type TabId = 'notes' | 'subtasks' | 'deps';
 interface Props {
   task?: Task; defaults?: TaskDefaults; projects: Project[]; phases: Phase[];
-  /** The list the task was opened from, for the up and down arrows. */
   siblings?: Task[];
   onClose: () => void; onChanged: () => void; onOpenProject?: (p: Project) => void;
 }
@@ -27,16 +26,15 @@ const formOf = (task: Task | undefined, defaults: TaskDefaults | undefined, proj
   };
 };
 
-/** A task opened full height on the right: its details on one side, notes, subtasks and dependencies on the other. */
 export function TaskPanel({ task, defaults, projects, phases, siblings, onClose, onChanged, onOpenProject }: Props) {
   const { can } = useMe(); const { users } = useRef_(); const a = useAction();
   const [cur, setCur] = useState(task);
   const [f, setF] = useState(() => formOf(task, defaults, projects));
   const clean = useRef(JSON.stringify(f));
   const [tab, setTab] = useState<TabId>('notes');
-  const [family, setFamily] = useState<Task[]>([]); // every task of the same project
+  const [family, setFamily] = useState<Task[]>([]);
   const [groups, setGroups] = useState(() => projects.find((p) => p.id === f.projectId)?.taskGroups ?? []);
-  const write = can('projects:write');
+  const write = can('projects:update');
   const project = projects.find((p) => p.id === f.projectId);
   const dirty = () => JSON.stringify(f) !== clean.current;
   const leave = (then: () => void) => { if (!dirty() || confirm('Discard your unsaved changes?')) then(); };
@@ -148,11 +146,11 @@ function Notes({ task, onChanged }: { task: Task; onChanged: () => void }) {
   const url = `/project-tasks/${task.id}/notes`;
   return <>
     <ErrorBox error={a.error} />
-    {can('projects:write') && <><textarea className="notebox" value={text} maxLength={5000} placeholder="Take a note…" aria-label="New note" onChange={(e) => setText(e.target.value)} />
+    {can('projects:update') && <><textarea className="notebox" value={text} maxLength={5000} placeholder="Take a note…" aria-label="New note" onChange={(e) => setText(e.target.value)} />
       <div className="actions" style={{ marginTop: 6, marginBottom: 12 }}><Button small variant="primary" busy={a.busy} disabled={!text.trim()} onClick={() => a.run(async () => { await post(url, { content: text.trim() }); setText(''); await after(); })}>Add note</Button></div></>}
     {notes?.length === 0 && <p className="muted">No notes yet.</p>}
     {notes?.map((n) => {
-      const mine = can('projects:write') && (n.authorId === me.user.id || can('projects:delete'));
+      const mine = can('projects:update') && (n.authorId === me.user.id || can('projects:delete'));
       return <div key={n.id} className="note-item">
         <div className="meta"><span>{users.find((u) => u.id === n.authorId)?.name ?? (n.authorId === me.user.id ? me.user.name : 'Deactivated user')} · {dateTime(n.createdAt)}</span><div style={{ flex: 1 }} />
           {mine && <Drop align="right" width={130} trigger={(t) => <button className="tbtn" style={{ padding: 2 }} aria-label="Note options" onClick={t}><Icon name="more" size={15} /></button>}>
@@ -170,7 +168,7 @@ function Notes({ task, onChanged }: { task: Task; onChanged: () => void }) {
 
 function Subtasks({ task, subtasks, onOpen, onChanged }: { task: Task; subtasks: Task[]; onOpen: (t: Task) => void; onChanged: () => Promise<void> }) {
   const { can } = useMe(); const { users } = useRef_(); const a = useAction();
-  const [subject, setSubject] = useState(''); const write = can('projects:write');
+  const [subject, setSubject] = useState(''); const write = can('projects:update');
   const run = (fn: () => Promise<unknown>) => a.run(async () => { try { await fn(); } finally { await onChanged(); } });
   const add = () => subject.trim() && run(async () => { await post('/project-tasks', { projectId: task.projectId, parentId: task.id, phaseId: task.phaseId, groupId: task.groupId, subject: subject.trim() }); setSubject(''); });
   return <>
@@ -191,12 +189,12 @@ function Subtasks({ task, subtasks, onOpen, onChanged }: { task: Task; subtasks:
       {can('projects:delete') && <button className="tbtn" aria-label={`Delete ${t.subject}`} onClick={() => confirm(`Delete the subtask "${t.subject}"?`) && run(() => del(`/project-tasks/${t.id}`))}><Icon name="trash" size={16} /></button>}
     </div>)}
     {subtasks.length === 0 && <p className="muted">No subtasks yet.</p>}
-    {write && <div className="addline"><input placeholder="New subtask" aria-label="New subtask" value={subject} maxLength={300} onChange={(e) => setSubject(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} /><Button small busy={a.busy} disabled={!subject.trim()} onClick={add}><Icon name="plus" size={13} /> Subtask</Button></div>}
+    {can('projects:create') && <div className="addline"><input placeholder="New subtask" aria-label="New subtask" value={subject} maxLength={300} onChange={(e) => setSubject(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} /><Button small busy={a.busy} disabled={!subject.trim()} onClick={add}><Icon name="plus" size={13} /> Subtask</Button></div>}
   </>;
 }
 
 function Dependencies({ task, family, onOpen, onSaved }: { task: Task; family: Task[]; onOpen: (t: Task) => void; onSaved: (t: Task) => void }) {
-  const { can } = useMe(); const a = useAction(); const write = can('projects:write');
+  const { can } = useMe(); const a = useAction(); const write = can('projects:update');
   const on = task.dependsOn ?? [];
   const before = on.map((id) => family.find((t) => t.id === id)).filter((t): t is Task => !!t);
   const after = family.filter((t) => t.dependsOn?.includes(task.id));

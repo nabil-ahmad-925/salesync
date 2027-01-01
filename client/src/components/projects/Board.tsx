@@ -21,7 +21,7 @@ interface CardProps { p: Project; fields: Record<string, boolean>; deals: Record
 
 function Card({ p, fields, deals, onOpen }: CardProps & { onOpen: () => void }) {
   const { can } = useMe();
-  const drag = useDraggable({ id: p.id, disabled: !can('projects:write') }); const drop = useDroppable({ id: p.id });
+  const drag = useDraggable({ id: p.id, disabled: !can('projects:update') }); const drop = useDroppable({ id: p.id });
   return (
     <div ref={(n) => { drag.setNodeRef(n); drop.setNodeRef(n); }} {...drag.attributes} {...drag.listeners} className={`kcard pcard ${drop.isOver && !drag.isDragging ? 'before' : ''}`}
       style={{ opacity: drag.isDragging ? 0.4 : 1 }} onClick={() => { if (!drag.isDragging && Date.now() - lastDragAt > 400) onOpen(); }} onKeyDown={(e) => e.key === 'Enter' && onOpen()}>
@@ -30,7 +30,6 @@ function Card({ p, fields, deals, onOpen }: CardProps & { onOpen: () => void }) 
   );
 }
 
-/** What a card shows, shared by the card in its column and the copy that follows the pointer. */
 function CardFace({ p, fields, deals }: CardProps) {
   const { users } = useRef_();
   return (
@@ -68,7 +67,6 @@ export function Board({ phases, projects, fields, deals, onOpen, onNew, onEdit, 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const [shown, setShown] = useState<Record<string, number>>({});
   const [active, setActive] = useState<Project | null>(null);
-  // Where a dropped card was put, shown until the reload brings a newer version of it.
   const [moved, setMoved] = useState<{ id: string; columnId: string; beforeId: string | null; version: number } | null>(null);
   const inPhase = (id: string) => {
     const list = projects.filter((p) => p.columnId === id).sort(byRank);
@@ -97,10 +95,10 @@ export function Board({ phases, projects, fields, deals, onOpen, onNew, onEdit, 
       onDragEnd={onDragEnd} onDragCancel={() => { setActive(null); lastDragAt = Date.now(); }}>
       <div className="board pboard">{phases.map((c) => {
         const list = inPhase(c.id); const n = shown[c.id] ?? PAGE;
-        return <Column key={c.id} phase={c} count={list.length} onAdd={can('projects:write') ? () => onNew(c.id) : undefined}
-          menu={(can('projects:write') || can('projects:delete')) && <Drop align="right" trigger={(t) => <button className="tbtn" aria-label={`${c.name} options`} onClick={t}><Icon name="more" size={16} /></button>}>
+        return <Column key={c.id} phase={c} count={list.length} onAdd={can('projects:create') ? () => onNew(c.id) : undefined}
+          menu={(can('projects:update') || can('projects:delete')) && <Drop align="right" trigger={(t) => <button className="tbtn" aria-label={`${c.name} options`} onClick={t}><Icon name="more" size={16} /></button>}>
             {(close) => <>
-              {can('projects:write') && <button onClick={() => { close(); onEdit(); }}><Icon name="pencil" size={15} /> Edit phases</button>}
+              {can('projects:update') && <button onClick={() => { close(); onEdit(); }}><Icon name="pencil" size={15} /> Edit phases</button>}
               {can('projects:delete') && <button disabled={list.length > 0} title={list.length ? 'Move or delete its projects first' : undefined} onClick={() => { close(); if (confirm(`Delete the phase "${c.name}"?`)) run(() => del(`/project-columns/${c.id}`)); }}><Icon name="trash" size={15} /> Delete phase</button>}
             </>}
           </Drop>}>
@@ -114,7 +112,6 @@ export function Board({ phases, projects, fields, deals, onOpen, onNew, onEdit, 
 }
 
 interface Draft { id?: string; key: string; name: string; color: string }
-/** Rename, recolour, add and remove phases, then save everything at once. The backend cannot reorder existing phases. */
 export function EditBoard({ phases, projects, onDone }: { phases: Phase[]; projects: Project[]; onDone: () => void }) {
   const { can } = useMe(); const a = useAction();
   const [rows, setRows] = useState<Draft[]>(() => phases.map((c) => ({ id: c.id, key: c.id, name: c.name, color: c.color })));

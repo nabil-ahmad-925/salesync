@@ -52,7 +52,7 @@ export function Reader({ id, accountId, own, shared, onBack, onPrev, onNext, onC
       <div className="bar readbar">
         <button className="btn" onClick={onBack}><Icon name="chevronRight" size={15} style={{ transform: 'rotate(180deg)' }} /> Back</button>
         <Button onClick={() => a.run(async () => { await post(`/inbox/threads/${id}/archive`, { archive: thread.folder === 'inbox' }); onChanged(); onBack(); })}><Icon name="archive" size={15} /> {thread.folder === 'inbox' ? 'Archive' : 'Move to inbox'}</Button>
-        {can('activities:write') && <Button onClick={() => setSchedule(true)}><Icon name="activities" size={15} /> Schedule activity</Button>}
+        {can('activities:create') && <Button onClick={() => setSchedule(true)}><Icon name="activities" size={15} /> Schedule activity</Button>}
         <div className="grow" />
         <button className="btn icon" aria-label="Newer conversation" disabled={!onPrev} onClick={onPrev}><Icon name="arrowUp" size={15} /></button>
         <button className="btn icon" aria-label="Older conversation" disabled={!onNext} onClick={onNext}><Icon name="arrowDown" size={15} /></button>
@@ -96,10 +96,9 @@ function LinkPanel({ thread, messages, own, shared, busy, setLinks }: { thread: 
     return () => clearTimeout(t);
   }, [q, adding]);
 
-  // People who wrote in but are not a contact yet can be added from here.
   const senders = messages.map((m) => m.from).filter((x, i, all) => x.email.toLowerCase() !== own.toLowerCase() && all.findIndex((y) => y.email.toLowerCase() === x.email.toLowerCase()) === i);
   useEffect(() => {
-    if (!can('contacts:write')) return;
+    if (!can('contacts:create')) return;
     void Promise.all(links.contactIds.map((id) => get<{ emails: { value: string }[] }>(`/contacts/${id}`).then((c) => c.emails.map((e) => e.value.toLowerCase())).catch(() => []))).then((all) => setKnown(new Set(all.flat())));
   }, [links.contactIds.join()]);
   const unknown = known ? senders.filter((s) => !known.has(s.email.toLowerCase())) : [];

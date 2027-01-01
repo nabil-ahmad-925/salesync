@@ -49,7 +49,6 @@ export async function exchangeCode(provider: OAuthProvider, code: string, redire
 }
 
 const tokens = new Map<string, AccessToken>();
-                                                                                                             
 export async function accessTokenFor(provider: OAuthProvider, refreshToken: string): Promise<string> {
   const hit = tokens.get(refreshToken);
   if (hit && hit.expiresAt > Date.now() + 60_000) return hit.token;

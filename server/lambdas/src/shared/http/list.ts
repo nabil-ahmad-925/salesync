@@ -29,7 +29,6 @@ export function buildFilter<T>(match: 'all' | 'any', conditions: Condition[]): (
   if (conditions.length === 0) return undefined;
   return (item) => (match === 'all' ? conditions.every((c) => matchCondition(item, c)) : conditions.some((c) => matchCondition(item, c)));
 }
-                                                                                      
 export function paramConditions(q: Record<string, string>, allowed: Record<string, string>): Condition[] {
   return Object.entries(allowed).flatMap(([param, field]) => (q[param] ? [{ field, operator: 'eq' as const, value: q[param] }] : []));
 }

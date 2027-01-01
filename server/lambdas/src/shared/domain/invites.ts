@@ -2,10 +2,6 @@ import { AdminCreateUserCommand, AdminGetUserCommand, type CognitoIdentityProvid
 import type { AdminInviteStatus } from '../types/tenant';
 import { tempPassword } from './temp-password';
 
-/*
- * A person's sign-in state as Cognito reports it, for the Companies list (first admins) and the Team screen (everyone else).
- * invited: has the temporary-password email, hasn't signed in yet. active: has chosen their own password.
- */
 export async function cognitoStatus(cognito: CognitoIdentityProviderClient, email: string): Promise<{ exists: boolean; status?: UserStatusType; enabled?: boolean }> {
   try {
     const u = await cognito.send(new AdminGetUserCommand({ UserPoolId: process.env.USER_POOL_ID as string, Username: email }));
@@ -28,7 +24,6 @@ export async function inviteStatuses(cognito: CognitoIdentityProviderClient, ema
   return out;
 }
 
-/** Cognito's temporary password expires after 7 days, and "Forgot password" doesn't work before a first sign-in. This sends a fresh one. */
 export async function resendInvite(cognito: CognitoIdentityProviderClient, email: string): Promise<void> {
   await cognito.send(new AdminCreateUserCommand({ UserPoolId: process.env.USER_POOL_ID as string, Username: email, MessageAction: 'RESEND', DesiredDeliveryMediums: ['EMAIL'], TemporaryPassword: tempPassword() }));
 }

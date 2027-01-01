@@ -7,7 +7,6 @@ export type Condition = SavedFilter['conditions'][number];
 export interface FieldDef { key: string; label: string; type: 'text' | 'number' }
 const OPS: [Condition['operator'], string][] = [['eq', 'is'], ['neq', 'is not'], ['gt', '>'], ['gte', '≥'], ['lt', '<'], ['lte', '≤'], ['contains', 'contains'], ['is_empty', 'is empty'], ['is_not_empty', 'is not empty']];
 
-                                                                        
 export function FilterBuilder({ fields, initial, onApply, onSave, onClose, initialName = '', initialShared = false, title = 'Filter' }: {
   fields: FieldDef[]; initial: { match: 'all' | 'any'; conditions: Condition[] }; initialName?: string; initialShared?: boolean; title?: string;
   onApply: (f: { match: 'all' | 'any'; conditions: Condition[] }) => void; onSave?: (name: string, shared: boolean, f: { match: 'all' | 'any'; conditions: Condition[] }) => Promise<void>; onClose: () => void;

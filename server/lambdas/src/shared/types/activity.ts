@@ -27,19 +27,20 @@ export const Activity = z.object({
   externalEventId: z.string().nullable(),
   calendarSyncPending: z.boolean().default(false),
   calendarSyncError: z.string().nullable().default(null),
-  calendarSyncAction: z.enum(['delete_old', 'create_new', 'repair_lookup']).nullable().default(null),
+  calendarSyncAction: z.enum(['delete_old', 'create_new', 'repair_lookup', 'update_event']).nullable().default(null),
   pendingOldCalendarAccountId: Id.nullable().default(null),
   pendingOldExternalEventId: z.string().nullable().default(null),
   calendarEventRemoved: z.boolean().default(false),
   pendingLookupExternalEventId: z.string().nullable().default(null),
+  // The time zone the calendar event was last sent in. Null on events sent before this was recorded.
+  calendarTimezone: z.string().nullable().default(null),
 }).merge(Audit);
 
 const serverOwned = {
   id: true, done: true, doneAt: true, createdAt: true, updatedAt: true, createdBy: true, deletedAt: true, externalEventId: true,
   calendarSyncPending: true, calendarSyncError: true, calendarSyncAction: true, pendingOldCalendarAccountId: true, pendingOldExternalEventId: true,
-  calendarEventRemoved: true, pendingLookupExternalEventId: true,
+  calendarEventRemoved: true, pendingLookupExternalEventId: true, calendarTimezone: true,
 } as const;
-// Stricter rules apply to what a client SENDS. The stored-record schema above stays lenient so old rows still read back.
 const isHttpUrl = (s: string): boolean => { try { const u = new URL(s); return u.protocol === 'http:' || u.protocol === 'https:'; } catch { return false; } };
 const inputRules = {
   dueDate: InputIsoDate,

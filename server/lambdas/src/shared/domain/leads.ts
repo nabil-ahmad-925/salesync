@@ -5,7 +5,6 @@ import { newId, nowIso } from '../db/util';
 import { badRequest, notFound } from '../http/errors';
 import type { CreateLeadInput, Lead } from '../types/lead';
 
-/** Rejects an owner that is not an active user of this tenant and labels that do not exist. Called by the lead HTTP handlers only. */
 export async function assertActiveOwner(ownerId: string | null | undefined, tenantId: string): Promise<void> {
   if (!ownerId) return;
   const owner = await userRepo.get(ownerId);

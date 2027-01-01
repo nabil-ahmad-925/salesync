@@ -31,7 +31,6 @@ export const del = <T>(path: string) => api<T>('DELETE', path);
 
 export interface Page<T> { items: T[]; nextCursor?: string }
 
-                                                                          
 export async function uploadFile(file: File, links?: { contactIds?: string[]; organizationIds?: string[]; leadIds?: string[]; dealIds?: string[] }, extra: { projectId?: string; canvasId?: string } = {}) {
   const { uploadUrl, s3Key, headers } = await post<{ uploadUrl: string; s3Key: string; headers: Record<string, string> }>('/files/upload-url', { name: file.name, mimeType: file.type || 'application/octet-stream', sizeBytes: file.size });
   const put_ = await fetch(uploadUrl, { method: 'PUT', headers, body: file });

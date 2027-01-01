@@ -17,7 +17,6 @@ export const SchedulingLink = z.object({
   maxDaysAhead: z.number().int().positive(),
   isActive: z.boolean(),
 }).merge(Audit);
-// Rules for what a client sends. The stored record above stays lenient so older rows keep loading.
 export const isTimeZone = (tz: string): boolean => { try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; } };
 const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM from 00:00 to 23:59');
 const TimeWindow = z.object({ start: ClockTime, end: ClockTime }).refine((w) => w.start < w.end, 'start must be before end');

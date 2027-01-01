@@ -50,7 +50,7 @@ export function ProjectDetail({ project, phases, projects, onClose, onChanged }:
   });
   const act = (path: string, body: Record<string, unknown>) => a.run(async () => { await queue.current; take(await post<Project>(`/projects/${p.id}/${path}`, { ...body, version: latest.current.version })); });
   const refresh = () => a.run(async () => take(await get<Project>(`/projects/${p.id}`)));
-  const write = can('projects:write') && !p.isArchived;
+  const write = can('projects:update') && !p.isArchived;
   const dealNames = useDealNames(p.linkedDealIds);
   const deals: Ref[] = p.linkedDealIds.map((id) => ({ kind: 'deals', id, name: dealNames[id] ?? '' }));
   return (
@@ -62,8 +62,8 @@ export function ProjectDetail({ project, phases, projects, onClose, onChanged }:
         {p.isArchived && <span className="chip">Archived</span>}
         <div className="grow" />
         {write && <Button small onClick={() => save({ completedOn: p.completedOn ? null : today() })}>{p.completedOn ? 'Reopen' : 'Mark as completed'}</Button>}
-        {can('projects:write') && !p.isArchived && <Button small onClick={() => act('archive', {})}>Archive</Button>}
-        {can('projects:write') && p.isArchived && <Button small onClick={() => act('unarchive', {})}>Unarchive</Button>}
+        {can('projects:update') && !p.isArchived && <Button small onClick={() => act('archive', {})}>Archive</Button>}
+        {can('projects:update') && p.isArchived && <Button small onClick={() => act('unarchive', {})}>Unarchive</Button>}
         {can('projects:delete') && <Button small variant="danger" onClick={() => a.run(async () => { if (confirm(`Delete "${p.title}" and its tasks?`)) { await del(`/projects/${p.id}`); onChanged(); onClose(); } })}>Delete</Button>}
       </div>
       <div className="pdetail">
@@ -108,11 +108,11 @@ function ProjectTasks({ project, phases, projects, onChanged }: { project: Proje
     {!tasks && <p className="muted">Loading…</p>}
     {tasks?.length === 0 && <p className="muted">No tasks yet.</p>}
     {tasks?.map((t) => <div key={t.id} className="taskline">
-      <input type="checkbox" className="round" aria-label={`Done: ${t.subject}`} checked={t.done} disabled={!can('projects:write')} onChange={() => a.run(async () => { await post(`/project-tasks/${t.id}/${t.done ? 'undone' : 'done'}`, { version: t.version }); await after(); })} />
+      <input type="checkbox" className="round" aria-label={`Done: ${t.subject}`} checked={t.done} disabled={!can('projects:update')} onChange={() => a.run(async () => { await post(`/project-tasks/${t.id}/${t.done ? 'undone' : 'done'}`, { version: t.version }); await after(); })} />
       <button className={`linkish plain ${t.done ? 'struck' : ''}`} onClick={() => setEdit(t)}>{t.subject}</button><div style={{ flex: 1 }} />
       {t.dueDate && <span className={taskLate(t) ? 'late' : 'muted'}>{shortDay(t.dueDate)}</span>}<People ids={t.assigneeIds} users={users} />
     </div>)}
-    {can('projects:write') && <div className="addline"><input placeholder="New task" aria-label="New task" value={subject} maxLength={300} onChange={(e) => setSubject(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} /><Button small busy={a.busy} disabled={!subject.trim()} onClick={add}>Add task</Button></div>}
+    {can('projects:create') && <div className="addline"><input placeholder="New task" aria-label="New task" value={subject} maxLength={300} onChange={(e) => setSubject(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} /><Button small busy={a.busy} disabled={!subject.trim()} onClick={add}>Add task</Button></div>}
     {edit && <TaskPanel task={edit} siblings={tasks} projects={projects} phases={phases} onClose={() => setEdit(null)} onChanged={() => void after()} />}
   </>;
 }
@@ -187,7 +187,7 @@ function Files({ p, write, save }: { p: Project; write: boolean; save: Save }) {
     {p.attachmentFileIds.length === 0 && <p className="muted">No files attached.</p>}
     {p.attachmentFileIds.map((id) => <div key={id} className="taskline">{files[id]?.url ? <a href={files[id]!.url} target="_blank" rel="noopener noreferrer">{files[id]!.name}</a> : <span>{files[id]?.name ?? 'Loading…'}</span>}<div style={{ flex: 1 }} />
       {write && <button className="tbtn" aria-label="Detach file" title="Detach" onClick={() => save((n) => ({ attachmentFileIds: n.attachmentFileIds.filter((x) => x !== id) }))}><Icon name="x" size={14} /></button>}</div>)}
-    {write && can('files:write') && <><input ref={input} type="file" hidden onChange={(e) => { const file = e.target.files?.[0]; if (file) void a.run(async () => { const rec = await uploadFile(file, undefined, { projectId: p.id }); save((n) => ({ attachmentFileIds: [...n.attachmentFileIds, rec.id] })); }); e.target.value = ''; }} />
+    {write && can('files:create') && <><input ref={input} type="file" hidden onChange={(e) => { const file = e.target.files?.[0]; if (file) void a.run(async () => { const rec = await uploadFile(file, undefined, { projectId: p.id }); save((n) => ({ attachmentFileIds: [...n.attachmentFileIds, rec.id] })); }); e.target.value = ''; }} />
       <Button small busy={a.busy} onClick={() => input.current?.click()}>Attach file</Button></>}
   </>;
 }

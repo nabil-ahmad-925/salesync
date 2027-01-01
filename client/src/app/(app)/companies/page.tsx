@@ -4,6 +4,7 @@ import { ApiError, get, post } from '@/lib/api/client';
 import { useFetch } from '@/lib/hooks';
 import { Badge, Button, Empty, ErrorBox, Field, Loading, Modal, dateOnly, useAction } from '@/components/ui';
 import { useCrumbs } from '@/components/AppShell';
+import { RolesSettings } from '@/components/RolesSettings';
 import { Icon } from '@/components/icons';
 import type { AdminInviteStatus, Tenant } from '@shared/types/tenant';
 
@@ -19,7 +20,7 @@ const STATUS: Record<AdminInviteStatus, [string, string, string]> = {
 export default function Companies() {
   useCrumbs('Companies');
   const { data, error, reload } = useFetch(() => get<{ items: Company[] }>('/tenants'), []);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(false); const [rolesOf, setRolesOf] = useState<Company | null>(null);
   const [notice, setNotice] = useState<string>();
   const resend = useAction();
 
@@ -51,7 +52,7 @@ export default function Companies() {
                 <td>{c.adminName}<div className="muted" style={{ fontSize: 12.5 }}>{c.adminEmail}</div></td>
                 <td title={hint}><Badge color={color}>{label}</Badge></td>
                 <td style={{ whiteSpace: 'nowrap' }}>{dateOnly(c.createdAt)}</td>
-                <td style={{ whiteSpace: 'nowrap' }}>{c.adminStatus === 'invited' && !c.isPlatform && (
+                <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>{c.status === 'active' && !c.isPlatform && <Button small onClick={() => setRolesOf(c)}><Icon name="lock" size={14} /> Roles</Button>}{' '}{c.adminStatus === 'invited' && !c.isPlatform && (
                   <Button small busy={resend.busy} title="Send a new temporary password (the old one expires after 7 days)"
                     onClick={() => void resend.run(async () => { await post(`/tenants/${c.id}/resend-invite`); setNotice(`A new invite email was sent to ${c.adminEmail}.`); })}>
                     <Icon name="mail" size={14} /> Resend invite</Button>)}</td>
@@ -60,6 +61,7 @@ export default function Companies() {
           })}</tbody>
         </table>
       )}
+      {rolesOf && <Modal title={`${rolesOf.name}: roles`} wide onClose={() => setRolesOf(null)}><RolesSettings company={rolesOf} /></Modal>}
       {creating && <CreateCompany onClose={() => setCreating(false)} onCreated={(c) => { setCreating(false); setNotice(`${c.name} is ready. We emailed ${c.adminEmail} a temporary password; they will choose their own when they first sign in.`); void reload(); }} />}
     </>
   );

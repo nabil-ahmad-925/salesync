@@ -214,7 +214,6 @@ describe('insights', () => {
     for (const e of events) await runWithTenant(admin.user.tenantId, () => applyEvent(e));
     for (const e of events) await runWithTenant(admin.user.tenantId, () => applyEvent(e));
     const all = (await call(insights, admin, 'GET', '/insights/overview')).body;
-                                                                                   
     expect(all.totals).toMatchObject({ reached: 3, replies: 1, responseRate: 33.3, meetingsBooked: 1, meetingsLast7Days: 1, meetingsLast30Days: 1 });
     expect(all.totals.leadsCreated).toBe(1);
     expect(all.totals.dealsCreated).toBeGreaterThanOrEqual(4);
@@ -245,7 +244,6 @@ describe('projects board', () => {
     const revealed = await call(projects, admin, 'POST', `/projects/${created.body.id}/credentials/${credId}/reveal`, {});
     expect(revealed.body.secret).toBe('s3cret!');
     expect((await scanAll(tables.events)).filter((e) => e.type === 'credential_revealed')).toHaveLength(1);
-                                                        
     const other = (await call(projects, admin, 'POST', '/projects', { title: 'Clinic', columnId: col2.id })).body;
     const moved = await call(projects, admin, 'POST', `/projects/${created.body.id}/move`, { columnId: col2.id, beforeId: other.id });
     expect(moved.body.columnId).toBe(col2.id);

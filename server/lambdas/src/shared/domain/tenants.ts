@@ -20,7 +20,6 @@ import { stagePut } from './deals';
 export const SYSTEM_ACTOR = '0'.repeat(26);
 const audit = (by: string) => { const now = nowIso(); return { id: newId(), createdAt: now, updatedAt: now, createdBy: by, deletedAt: null }; };
 
-/** The four built-in roles. Returns their ids by name. Brings the permissions of existing built-in roles up to date. */
 export async function ensureSystemRoles(by = SYSTEM_ACTOR): Promise<Record<string, string>> {
   const existing = await roleRepo.all('CONFIG#ROLE');
   const ids: Record<string, string> = {};
@@ -68,7 +67,6 @@ async function ensureFieldOptions(by: string): Promise<void> {
   }
 }
 
-/** Roles, channels, the LinkedIn and Upwork pipelines, and the dropdown lists. Returns the role ids by name. */
 export async function provisionTenantDefaults(by = SYSTEM_ACTOR): Promise<Record<string, string>> {
   const roles = await ensureSystemRoles(by);
   const ch = await ensureChannels(by);
@@ -115,11 +113,6 @@ export async function listTenants(): Promise<Tenant[]> {
   return out.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-/*
- * Which company is the platform (Salesync's own company). One small item in the tenants table: pk PLATFORM, sk PLATFORM.
- * The deploy-time setup (domain/platform.ts) writes it from SALESYNC_PLATFORM_ADMIN_EMAIL, so nobody looks up or pastes a tenant id.
- * Kept in memory for a minute per Lambda container, since every platform check would otherwise read it.
- */
 const PLATFORM_KEY = { pk: 'PLATFORM', sk: 'PLATFORM' };
 let platformCache: { id: string | null; at: number } | null = null;
 
@@ -130,7 +123,6 @@ export async function getPlatformTenantId(): Promise<string | null> {
   platformCache = { id, at: Date.now() };
   return id;
 }
-/** Pass null to clear it, after which nobody is a platform admin. */
 export async function setPlatformTenantId(id: string | null): Promise<void> {
   if (id) await registry.send(new PutCommand({ TableName: tables.tenants, Item: { ...PLATFORM_KEY, tenantId: id, updatedAt: nowIso() } }));
   else await registry.send(new DeleteCommand({ TableName: tables.tenants, Key: PLATFORM_KEY }));

@@ -22,14 +22,12 @@ export const ProjectTask = z.object({
   assigneeIds: z.array(Id).max(MAX_TASK_ASSIGNEES),
   priority: z.enum(TASK_PRIORITIES).nullable(),
   notesCount: count,
-  // Added later, so each has a default and older tasks still read back.
   description: z.string().max(5000).default(''),
   milestone: z.boolean().default(false),
   parentId: Id.nullable().default(null),
   dependsOn: z.array(Id).max(MAX_TASK_DEPENDENCIES).default([]),
   version: z.number().int().nonnegative().default(0),
 }).merge(Audit);
-
 
 const editable = z.object({
   projectId: Id,
@@ -53,7 +51,6 @@ export const CreateProjectTaskInput = editable.extend({
   assigneeIds: editable.shape.assigneeIds.default([]), priority: editable.shape.priority.default(null),
   done: z.boolean().optional(),
   description: editable.shape.description.default(''), milestone: editable.shape.milestone.default(false), dependsOn: editable.shape.dependsOn.default([]),
-  // A subtask names its parent when it is made, and stays under it.
   parentId: Id.nullable().default(null),
 }).refine(dateOrder, dateMsg);
 

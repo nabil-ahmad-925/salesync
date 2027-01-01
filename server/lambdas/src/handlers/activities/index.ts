@@ -1,42 +1,48 @@
 import { z } from 'zod';
-import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { createRouter, withAuth, NoBody } from '../../shared/http/router';
-import { activityRepo, dealRepo, leadRepo, orgRepo, contactRepo } from '../../shared/db/repos';
-import { doc, tables, tableForEntityKey } from '../../shared/db/client';
+import { createRouter, withAuth, NoBody, type Req } from '../../shared/http/router';
+import { activityRepo, calendarAccountRepo, userRepo, dealRepo, leadRepo, orgRepo, contactRepo } from '../../shared/db/repos';
 import { bump, diffChanges, eventItem, transact, type TxItem } from '../../shared/db/tx';
 import { listChildIds, relPuts, syncRelations, type Parent } from '../../shared/db/relations';
 import { newId, nowIso } from '../../shared/db/util';
 import { pageLimit } from '../../shared/http/list';
 import { resolveFilter } from '../../shared/http/with-saved-filter';
-import { assertCanDelete, assertCanModify } from '../../shared/http/permissions';
-import { badRequest, notFound } from '../../shared/http/errors';
+import { assertCanDelete, assertCanModify, getRolePermissions } from '../../shared/http/permissions';
+import { badRequest, forbidden, notFound } from '../../shared/http/errors';
 import { CreateActivityInput, UpdateActivityInput, type Activity } from '../../shared/types/activity';
 import { Id, isRealCalendarDate } from '../../shared/types/primitives';
 import { assertActiveOwner } from '../../shared/domain/leads';
-import { deleteFromCalendar, isCalendarActivity, pushToCalendar, runAccountSwitch, updateInCalendar } from '../../shared/domain/calendar-sync';
+import { parentsOf, pkOf, recompute, removeActivity } from '../../shared/domain/activities';
+import { defaultCalendarAccountId, isCalendarActivity, pushToCalendar, pushUpdate, runAccountSwitch } from '../../shared/domain/calendar-sync';
 
 const router = createRouter();
 const FILTERS = { ownerId: 'ownerId', type: 'type', priority: 'priority' };
 
-const parentsOf = (a: Pick<Activity, 'contactId' | 'participantIds' | 'organizationId' | 'leadId' | 'dealId'>): Parent[] => [
-  ...(a.contactId ? [{ type: 'CONTACT' as const, id: a.contactId }] : []), ...(a.organizationId ? [{ type: 'ORG' as const, id: a.organizationId }] : []),
-  ...(a.leadId ? [{ type: 'LEAD' as const, id: a.leadId }] : []), ...(a.dealId ? [{ type: 'DEAL' as const, id: a.dealId }] : []),
-  ...a.participantIds.map((id) => ({ type: 'CONTACT' as const, id })),
-].filter((parent, index, parents) => parents.findIndex((candidate) => pkOf(candidate) === pkOf(parent)) === index);
-const pkOf = (p: Parent) => `${p.type}#${p.id}`;
-// Record ids are 26 characters (or a 36-character user id). Anything else cannot exist, so answer 404 without touching the database
-// (a huge id would otherwise overflow a DynamoDB key and become a 500).
 const idParam = (req: { params: Record<string, string | undefined> }): string => {
   const id = req.params.id!;
   if (!Id.safeParse(id).success) throw notFound('activity');
   return id;
 };
 const uniq = <T,>(items: T[] | undefined): T[] | undefined => (items ? [...new Set(items)] : items);
-const nextAt = (a: Activity) => `${a.dueDate}T${a.dueTime ?? '23:59'}:00.000Z`;
 
 function primaryEmailOf(contact: { emails: { value: string; primary: boolean }[] } | null): string | null {
   if (!contact) return null;
   return contact.emails.find((e) => e.primary)?.value ?? contact.emails[0]?.value ?? null;
+}
+
+async function linkedEmails(a: Pick<Activity, 'contactId' | 'participantIds'>): Promise<string[]> {
+  const people = await contactRepo.getMany([...(a.contactId ? [a.contactId] : []), ...a.participantIds]);
+  return people.map(primaryEmailOf).filter((e): e is string => !!e);
+}
+
+async function assertCalendarUsable(req: Req, accountId: string, ownerId: string): Promise<void> {
+  if (!req.can('calendar:own')) throw forbidden('Your role has no calendar');
+  const account = await calendarAccountRepo.get(accountId);
+  if (!account || !(account.isShared || account.ownerId === req.ctx.userId || account.ownerId === ownerId)) throw notFound('calendar account');
+}
+async function calendarOf(req: Req, ownerId: string): Promise<string | null> {
+  const owner = ownerId === req.ctx.userId ? null : await userRepo.get(ownerId);
+  const has = owner ? (await getRolePermissions(owner.roleId)).has('calendar:own') : req.can('calendar:own');
+  return has ? defaultCalendarAccountId(ownerId) : null;
 }
 
 async function validateReferences(input: Partial<Pick<Activity, 'contactId' | 'organizationId' | 'leadId' | 'dealId' | 'participantIds'>>): Promise<void> {
@@ -52,21 +58,6 @@ async function validateReferences(input: Partial<Pick<Activity, 'contactId' | 'o
   if (input.leadId && !lead) throw notFound('lead');
   if (input.dealId && !deal) throw notFound('deal');
   if (input.participantIds && participants.length !== new Set(input.participantIds).size) throw notFound('participant contact');
-}
-
-                                                                                                   
-async function recompute(parents: Parent[]): Promise<void> {
-  for (const p of parents) {
-    const ids = await listChildIds(p, 'ACT#', { limit: 500 });
-    const acts = await activityRepo.getMany(ids.items);
-    const next = acts.filter((a) => !a.done).sort((a, b) => nextAt(a).localeCompare(nextAt(b)))[0];
-    const last = acts.filter((a) => a.doneAt).map((a) => a.doneAt as string).sort().pop() ?? null;
-    const names: Record<string, string> = { '#n': 'nextActivityAt', '#l': 'lastActivityAt' };
-    const values: Record<string, unknown> = { ':n': next ? nextAt(next) : null, ':l': last };
-    let expr = 'SET #n = :n, #l = :l';
-    if (p.type === 'LEAD') { names['#i'] = 'nextActivityId'; values[':i'] = next?.id ?? null; expr += ', #i = :i'; }
-    await doc.send(new UpdateCommand({ TableName: tableForEntityKey(pkOf(p)), Key: { PK: pkOf(p), SK: 'META' }, UpdateExpression: expr, ConditionExpression: 'attribute_exists(pk)', ExpressionAttributeNames: names, ExpressionAttributeValues: values })).catch(() => undefined);
-  }
 }
 
 router.get('/activities', withAuth('activities:read', NoBody, async (req) => {
@@ -102,7 +93,6 @@ async function allActivityStatuses(limit: number, cursor: string | undefined, fi
     try { parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')); } catch { throw badRequest('Invalid cursor'); }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw badRequest('Invalid cursor');
     const keys = Object.keys(parsed);
-    // Our own cursors always carry a "todo" and/or "done" position and nothing else.
     if (keys.length === 0 || keys.some((k) => k !== 'todo' && k !== 'done')) throw badRequest('Invalid cursor');
     return parsed as Record<string, unknown>;
   })() : {};
@@ -129,7 +119,7 @@ async function allActivityStatuses(limit: number, cursor: string | undefined, fi
   return { items: selected.map((item) => item.activity), nextCursor };
 }
 
-router.post('/activities', withAuth('activities:write', CreateActivityInput, async (req, body) => {
+router.post('/activities', withAuth('activities:create', CreateActivityInput, async (req, body) => {
   if (body.participantIds) body.participantIds = uniq(body.participantIds)!;
   await assertActiveOwner(body.ownerId, req.ctx.tenantId);
   await validateReferences(body);
@@ -141,20 +131,22 @@ router.post('/activities', withAuth('activities:write', CreateActivityInput, asy
   if (body.organizationId && !org) throw notFound('organization');
   if (body.leadId && !lead) throw notFound('lead');
   if (body.dealId && !deal) throw notFound('deal');
+  // Left out means the owner's own calendar; null means Salesync only.
+  const ownerId = body.ownerId ?? req.ctx.userId;
+  if (body.calendarAccountId) await assertCalendarUsable(req, body.calendarAccountId, ownerId);
+  const calendarAccountId = body.calendarAccountId !== undefined ? body.calendarAccountId : await calendarOf(req, ownerId);
   const now = nowIso();
   const contactId = body.contactId ?? deal?.contactId ?? lead?.contactId ?? null;
-  const linkedContact = contactId === body.contactId ? contact : contactId ? await contactRepo.get(contactId) : null;
-  const contactEmail = primaryEmailOf(linkedContact);
-  const attendeeEmails = [...new Set([...(body.attendeeEmails ?? []), ...(contactEmail ? [contactEmail] : [])])];
+  const attendeeEmails = [...new Set([...(body.attendeeEmails ?? []), ...(await linkedEmails({ contactId, participantIds: body.participantIds ?? [] }))])];
   const a: Activity = {
     id: newId(), type: body.type, subject: body.subject, done: false, doneAt: null, dueDate: body.dueDate, dueTime: body.dueTime ?? null,
-    durationMinutes: body.durationMinutes ?? null, priority: body.priority ?? null, ownerId: body.ownerId ?? req.ctx.userId,
+    durationMinutes: body.durationMinutes ?? null, priority: body.priority ?? null, ownerId,
     dealId: body.dealId ?? null, leadId: body.leadId ?? null, contactId,
     organizationId: body.organizationId ?? deal?.organizationId ?? lead?.organizationId ?? null, participantIds: body.participantIds ?? [],
     attendeeEmails, location: body.location ?? null, videoLink: body.videoLink ?? null, note: body.note ?? null,
-    calendarAccountId: body.calendarAccountId ?? null, externalEventId: null, calendarSyncPending: false, calendarSyncError: null,
+    calendarAccountId, externalEventId: null, calendarSyncPending: false, calendarSyncError: null,
     calendarSyncAction: null, pendingOldCalendarAccountId: null, pendingOldExternalEventId: null, calendarEventRemoved: false,
-    pendingLookupExternalEventId: null,
+    pendingLookupExternalEventId: null, calendarTimezone: null,
     createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null,
   };
   const parents = parentsOf(a);
@@ -181,7 +173,7 @@ router.post('/activities', withAuth('activities:write', CreateActivityInput, asy
 
 router.get('/activities/{id}', withAuth('activities:read', NoBody, (req) => activityRepo.require(idParam(req), 'activity')));
 
-router.patch('/activities/{id}', withAuth('activities:write', UpdateActivityInput, async (req, body) => {
+router.patch('/activities/{id}', withAuth('activities:update', UpdateActivityInput, async (req, body) => {
   const id = idParam(req);
   if (body.participantIds) body.participantIds = uniq(body.participantIds)!;
   if (body.attendeeEmails) body.attendeeEmails = uniq(body.attendeeEmails)!;
@@ -189,13 +181,15 @@ router.patch('/activities/{id}', withAuth('activities:write', UpdateActivityInpu
   await validateReferences(body);
   const existing = await activityRepo.require(id, 'activity');
   assertCanModify(req, 'activities', existing.ownerId);
-  const contactChanged = body.contactId !== undefined && body.contactId !== existing.contactId;
+  if (body.calendarAccountId && body.calendarAccountId !== existing.calendarAccountId) await assertCalendarUsable(req, body.calendarAccountId, body.ownerId ?? existing.ownerId);
   const patch = { ...body };
-  if (contactChanged) {
-    const linkedContact = body.contactId ? await contactRepo.get(body.contactId) : null;
-    const contactEmail = primaryEmailOf(linkedContact);
-    if (contactEmail) patch.attendeeEmails = [...new Set([...(body.attendeeEmails ?? existing.attendeeEmails), contactEmail])];
-  }
+  // Only people newly linked by this edit are added, so a guest who was taken off stays off.
+  const viaDeal = body.dealId && body.dealId !== existing.dealId ? (await dealRepo.get(body.dealId))?.contactId : null;
+  const viaLead = body.leadId && body.leadId !== existing.leadId ? (await leadRepo.get(body.leadId))?.contactId : null;
+  const known = new Set([existing.contactId, ...existing.participantIds]);
+  const added = [body.contactId, viaDeal, viaLead, ...(body.participantIds ?? [])].filter((c): c is string => !!c && !known.has(c));
+  const addedEmails = added.length ? await linkedEmails({ contactId: null, participantIds: added }) : [];
+  if (addedEmails.length) patch.attendeeEmails = [...new Set([...(body.attendeeEmails ?? existing.attendeeEmails), ...addedEmails])];
   const { item, next } = activityRepo.buildUpdate(existing, patch);
   const items: TxItem[] = [item];
   const before = parentsOf(existing); const after = parentsOf(next);
@@ -216,14 +210,14 @@ router.patch('/activities/{id}', withAuth('activities:write', UpdateActivityInpu
     await runAccountSwitch(cleared, existing.calendarAccountId, existing.externalEventId);
     result = await activityRepo.require(next.id, 'activity');
   } else if (next.externalEventId) {
-    await updateInCalendar(next).catch((e) => console.error('calendar update failed', e));
+    result = await pushUpdate(next).catch((e) => { console.error('calendar update failed', e); return next; });
   }
   await recompute([...before, ...after]);
   return result;
 }));
 
 const DoneInput = z.object({ done: z.boolean().default(true) });
-router.post('/activities/{id}/done', withAuth('activities:write', DoneInput, async (req, body) => {
+router.post('/activities/{id}/done', withAuth('activities:update', DoneInput, async (req, body) => {
   const existing = await activityRepo.require(idParam(req), 'activity');
   assertCanModify(req, 'activities', existing.ownerId);
   if (existing.done === body.done) return existing;
@@ -239,12 +233,7 @@ router.post('/activities/{id}/done', withAuth('activities:write', DoneInput, asy
 router.delete('/activities/{id}', withAuth('activities:read', NoBody, async (req) => {
   const a = await activityRepo.require(idParam(req), 'activity');
   assertCanDelete(req, 'activities', a.ownerId);
-  const parents = parentsOf(a);
-  const own: Record<string, number> = a.done ? { totalActivities: -1, doneActivities: -1 } : { totalActivities: -1, undoneActivities: -1 };
-  await transact([activityRepo.buildSoftDelete(a), ...(await syncRelations(`ACT#${a.id}`, [])), ...parents.map((p) => bump(pkOf(p), own)),
-    eventItem({ entityType: 'activity', entityId: a.id, actorId: req.ctx.userId, type: 'deleted', ownerId: a.ownerId })]);
-  await deleteFromCalendar(a).catch((e) => console.error('calendar delete failed', e));
-  await recompute(parents);
+  await removeActivity(a, req.ctx.userId);
   return { ok: true };
 }));
 

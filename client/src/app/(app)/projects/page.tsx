@@ -66,7 +66,7 @@ export default function ProjectsPage() {
   const ownerName = (id: string) => (id === 'everyone' ? 'Everyone' : id === me.user.id ? me.user.name : users.find((u) => u.id === id)?.name ?? 'Deactivated user');
   const filtered = owner !== 'everyone' || state !== 'any' || !!adhoc;
   const label = adhoc ? `Filter (${adhoc.conditions.length})` : state !== 'any' ? STATES.find((s) => s[0] === state)![1] : ownerName(owner);
-  const canAdd = can('projects:write') && !!phases?.length;
+  const canAdd = can('projects:create') && !!phases?.length;
 
   const nav = <>
     <div className="grp">Projects</div>
@@ -92,7 +92,7 @@ export default function ProjectsPage() {
             <div className="grow" />
             <span className="count"><b>{shown.length} project{shown.length === 1 ? '' : 's'}</b></span>
             {view === 'board' && <span className="boardname" title="This is the only board">Board: {BOARD_NAME}</span>}
-            {view === 'board' && can('projects:write') && <button className="btn icon" aria-label="Edit phases" title="Edit phases" onClick={() => setEditing(true)}><Icon name="pencil" size={16} /></button>}
+            {view === 'board' && can('projects:update') && <button className="btn icon" aria-label="Edit phases" title="Edit phases" onClick={() => setEditing(true)}><Icon name="pencil" size={16} /></button>}
             <Drop align="right" width={300} trigger={(t, o) => <button className={`btn ${filtered || o ? 'on' : ''}`} onClick={t}><Icon name="filter" size={16} /> <span className="flabel">{label}</span> <Icon name="chevronDown" size={14} /></button>}>
               {(close) => <FilterMenu owner={owner} state={state} adhoc={adhoc} close={close} onOwner={setOwner} onState={(s) => { setState(s); setAdhoc(null); }} onNew={() => setBuilder(true)} onClear={() => { setOwner('everyone'); setState('any'); setAdhoc(null); }} />}
             </Drop>
@@ -101,7 +101,7 @@ export default function ProjectsPage() {
             </Drop>}
           </div>
           {!!cards.error && <div className="err">Your card choice could not be saved.</div>}
-          {phases.length === 0 ? <div className="empty">The board has no phases yet.{can('projects:write') && <div><Button variant="primary" onClick={() => setEditing(true)}>Add phases</Button></div>}</div>
+          {phases.length === 0 ? <div className="empty">The board has no phases yet.{can('projects:create') && <div><Button variant="primary" onClick={() => setEditing(true)}>Add phases</Button></div>}</div>
             : view === 'board' ? <Board phases={phases} projects={shown} fields={cards.visible} deals={deals} onOpen={setOpen} onNew={(columnId) => setAdding({ columnId })} onEdit={() => setEditing(true)} onChanged={changed} onError={setError} />
             : view === 'timeline' ? <Timeline projects={shown} onOpen={setOpen} onTask={setTask} />
             : <ProjectList projects={shown} phases={phases} deals={deals} late={late} onOpen={setOpen} onChanged={changed} onError={setError} />}

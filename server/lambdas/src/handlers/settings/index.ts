@@ -11,7 +11,6 @@ import { DuplicateEntityType, DuplicateRuleSet, PutDuplicateRulesInput } from '.
 const router = createRouter();
 const audit = (req: Req) => { const now = nowIso(); return { id: newId(), createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null }; };
 
-// An over-long id would exceed the database key limit (a 500); no record can have one.
 const idParam = (req: Req): string => {
   const id = req.params.id!;
   if (id.length > 64) throw notFound('record');
@@ -26,21 +25,20 @@ interface ConfigRepo<E> {
   update(id: string, patch: Record<string, unknown>): Promise<E>;
   buildSoftDelete(e: E): TxItem;
 }
-                                                                                         
 function crud<E extends { id: string }, C extends z.ZodObject<z.ZodRawShape>>(
   path: string, repo: ConfigRepo<E>, pk: string, createSchema: C,
   build: (req: Req, body: z.infer<C>) => E | Promise<E>, sort: (a: E, b: E) => number, index?: 'GSI2',
   checkUpdate?: (id: string, patch: Record<string, unknown>) => Promise<void>,
 ) {
-  router.get(`/${path}`, withAuth('settings:read', NoBody, async () => ({ items: (await repo.all(pk, index ? { index } : undefined)).sort(sort) })));
-  router.post(`/${path}`, withAuth('settings:manage', createSchema, async (req, body) => repo.create(await build(req, body as z.infer<C>)), { status: 201 }));
-  router.patch(`/${path}/{id}`, withAuth('settings:manage', createSchema.partial(), async (req, body) => {
+  router.get(`/${path}`, withAuth(null, NoBody, async () => ({ items: (await repo.all(pk, index ? { index } : undefined)).sort(sort) })));
+  router.post(`/${path}`, withAuth('settings:create', createSchema, async (req, body) => repo.create(await build(req, body as z.infer<C>)), { status: 201 }));
+  router.patch(`/${path}/{id}`, withAuth('settings:update', createSchema.partial(), async (req, body) => {
     const id = idParam(req);
     await repo.require(id);
     await checkUpdate?.(id, body as Record<string, unknown>);
     return repo.update(id, body as Record<string, unknown>);
   }));
-  router.delete(`/${path}/{id}`, withAuth('settings:manage', NoBody, async (req) => {
+  router.delete(`/${path}/{id}`, withAuth('settings:delete', NoBody, async (req) => {
     await transact([repo.buildSoftDelete(await repo.require(idParam(req)))]);
     return { ok: true };
   }));
@@ -80,7 +78,7 @@ router.get('/duplicate-rules', withAuth('settings:read', NoBody, async (req) => 
   const entityType = duplicateEntity(req.query.entityType);
   return await duplicateRuleRepo.get(entityType) ?? defaultDuplicateRules(entityType);
 }));
-router.put('/duplicate-rules', withAuth('settings:manage', PutDuplicateRulesInput, async (req, body) => {
+router.put('/duplicate-rules', withAuth('settings:update', PutDuplicateRulesInput, async (req, body) => {
   const entityType = duplicateEntity(req.query.entityType);
   validateDuplicateRules(entityType, body.rules);
   const existing = await duplicateRuleRepo.get(entityType);
@@ -92,10 +90,6 @@ router.put('/duplicate-rules', withAuth('settings:manage', PutDuplicateRulesInpu
   }));
 }));
 
-                                                                                        
-                                                                              
-
-                                                                                                 
 router.get('/saved-filters', withAuth(null, NoBody, async (req) => {
   const all = await savedFilterRepo.all('CONFIG#FILTER');
   return { items: all.filter((f) => (f.isShared || f.ownerId === req.ctx.userId) && (!req.query.entityType || f.entityType === req.query.entityType)) };
@@ -114,7 +108,6 @@ router.delete('/saved-filters/{id}', withAuth(null, NoBody, async (req) => {
   return { ok: true };
 }));
 
-                                               
 const viewDefaults = (userId: string, viewKey: string): ViewPreference => ({ userId, viewKey, columns: [], sortBy: null, sortDirection: null, dealCardFields: [], lastPipelineId: null, activeFilterId: null });
 router.get('/view-preferences/{key}', withAuth(null, NoBody, async (req) => {
   if (!VIEW_KEY.test(req.params.key!)) throw badRequest('Invalid view key');
@@ -128,7 +121,6 @@ router.put('/view-preferences/{key}', withAuth(null, PutViewPreferenceInput, asy
   if (!VIEW_KEY.test(key)) throw badRequest('Invalid view key');
   const id = `${req.ctx.userId}|${key}`;
   const next = ViewPreference.extend({ id: z.string() }).parse({ ...viewDefaults(req.ctx.userId, key), ...((await viewPrefRepo.get(id)) ?? {}), ...body, userId: req.ctx.userId, viewKey: key, id });
-                                                                           
   const item = viewPrefRepo.buildPut(next, 'attribute_exists(pk) OR attribute_not_exists(pk)');
   await transact([item]);
   const { id: _i, ...pref } = next; void _i;

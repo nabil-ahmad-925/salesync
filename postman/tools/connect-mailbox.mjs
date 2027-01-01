@@ -52,7 +52,6 @@ if (cmd === 'check') {
   if (!(r.json.emailAccounts ?? []).length) console.log('no mailbox connected yet');
   for (const a of r.json.calendarAccounts ?? []) console.log(`calendar: ${a.address} (${a.provider}) status=${a.status}`);
 } else if (cmd === 'disconnect-calendar' && redirectUri) {
-  // Only calendar connections that are not working are removed, so a healthy one cannot be dropped by a typo.
   const found = ((await api('GET', '/integrations/accounts')).json.calendarAccounts ?? []).filter((a) => a.address === redirectUri && a.status !== 'connected');
   if (!found.length) console.log(`no broken calendar connection for ${redirectUri}`);
   for (const a of found) console.log(`disconnect ${a.address} (status=${a.status}) -> HTTP ${(await api('DELETE', `/integrations/accounts/${a.id}`)).status}`);

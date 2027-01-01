@@ -12,7 +12,6 @@ import { assertDateRange, assertTxSize, PROJECT_LIVE, requireColumn, requireLive
 
 const TASK_EVENT_FIELDS = ['subject', 'phaseId', 'groupId', 'startDate', 'dueDate', 'assigneeIds', 'priority', 'done', 'description', 'milestone', 'dependsOn'] as const;
 
-
 const AssigneeLink = z.object({ taskId: Id, userId: Id, projectId: Id, phaseId: Id.nullable(), priority: z.string().nullable() });
 const linkPut = (t: ProjectTask, userId: string): TxItem => ({
   Put: {
@@ -24,14 +23,6 @@ const linkPut = (t: ProjectTask, userId: string): TxItem => ({
   },
 });
 const linkDelete = (taskId: string, userId: string): TxItem => ({ Delete: { TableName: tables.projectTasks, Key: { PK: `PTASK#${taskId}`, SK: `ASSIGNEE#${userId}` } } });
-
-
-
-
-
-
-
-
 
 function projectGuard(projectId: string, deltas: { total: number; done: number } | null, bypass = false): TxItem {
   const names: Record<string, string> = {};
@@ -64,7 +55,6 @@ export async function assertTaskReferences(input: { phaseId?: string | null; ass
   }
 }
 
-/** Dependencies stay inside one project and never loop back to the task itself. */
 async function assertDependencies(taskId: string | null, projectId: string, ids: string[]): Promise<void> {
   if (!ids.length) return;
   if (taskId && ids.includes(taskId)) throw badRequest('A task cannot depend on itself');
@@ -99,7 +89,6 @@ export async function deleteTaskTree(task: ProjectTask, actorId: string): Promis
       for (const c of children) await deleteTask(c, actorId);
     }
   }
-  // Deleting subtasks does not change the parent's own version.
   await deleteTask(task, actorId);
 }
 
@@ -128,11 +117,6 @@ export async function createTask(input: CreateProjectTaskInput, actorId: string)
   return task;
 }
 
-
-
-
-
-
 export function planAssigneeLinks(existing: ProjectTask, next: ProjectTask): { put: string[]; remove: string[] } {
   const before = new Set(existing.assigneeIds);
   const after = new Set(next.assigneeIds);
@@ -155,7 +139,6 @@ export async function updateTask(existing: ProjectTask, input: UpdateProjectTask
   if (patch.assigneeIds) fields.assigneeIds = [...new Set(patch.assigneeIds)];
   if (patch.done !== undefined) fields.doneAt = patch.done ? (existing.done ? existing.doneAt : nowIso()) : null;
 
-
   const { item, next } = projectTaskRepo.buildUpdate(existing, fields, { expectedVersion: version });
   const plan = planAssigneeLinks(existing, next);
   const links: TxItem[] = [...plan.put.map((u) => linkPut(next, u)), ...plan.remove.map((u) => linkDelete(existing.id, u))];
@@ -169,7 +152,6 @@ export async function updateTask(existing: ProjectTask, input: UpdateProjectTask
   await transactRetrying(items, (idx) => (idx === 1 + links.length ? conflict(GUARD_MSG) : undefined));
   return next;
 }
-
 
 function softDeleteTask(existing: ProjectTask): TxItem {
   const item = projectTaskRepo.buildSoftDelete(existing);
@@ -201,10 +183,6 @@ export async function getTask(id: string): Promise<ProjectTask> {
 
 export interface CascadeOpts { maxPages?: number; pageSize?: number }
 
-
-
-
-
 export async function deleteTasksOfProject(projectId: string, actorId: string, opts: CascadeOpts = {}): Promise<void> {
   const maxPages = opts.maxPages ?? 10_000;
   const pageSize = opts.pageSize ?? 25;
@@ -227,11 +205,6 @@ export async function deleteTasksOfProject(projectId: string, actorId: string, o
   }
 }
 
-
-
-
-
-
 export async function beginProjectDelete(p: PortfolioProject): Promise<PortfolioProject> {
   if (p.deleteStartedAt) return p;
   const { item, next } = projectRepo.buildUpdate(p, { deleteStartedAt: nowIso() }, { condition: { expr: PROJECT_LIVE.expr, values: PROJECT_LIVE.values } });
@@ -247,11 +220,6 @@ export async function beginProjectDelete(p: PortfolioProject): Promise<Portfolio
   return next;
 }
 
-
-
-
-
-
 function finalizeProjectDeleteItem(p: PortfolioProject): TxItem {
   const item = projectRepo.buildSoftDelete(p);
   const u = item.Update!;
@@ -260,11 +228,6 @@ function finalizeProjectDeleteItem(p: PortfolioProject): TxItem {
   u.ExpressionAttributeValues = { ...u.ExpressionAttributeValues, ':nul': null };
   return item;
 }
-
-
-
-
-
 
 export async function deleteProject(p: PortfolioProject, actorId: string, cascade: CascadeOpts = {}): Promise<void> {
   await beginProjectDelete(p);
@@ -277,7 +240,6 @@ export async function deleteProject(p: PortfolioProject, actorId: string, cascad
   );
 }
 
-
 const MAX_FILL_ROUNDS = 20;
 
 async function withLiveParents(tasks: ProjectTask[]): Promise<ProjectTask[]> {
@@ -289,13 +251,6 @@ async function withLiveParents(tasks: ProjectTask[]): Promise<ProjectTask[]> {
 export interface TaskFilters {
   status: 'open' | 'done' | 'all'; priority?: string; assigneeId?: string; projectId?: string; phaseId?: string; dueFrom?: string; dueTo?: string;
 }
-
-
-
-
-
-
-
 
 export async function listTasks(f: TaskFilters, limit: number, cursor: string | undefined): Promise<{ items: ProjectTask[]; nextCursor?: string }> {
   const streams = f.status === 'all' ? [false, true] : [f.status === 'done'];
@@ -320,7 +275,6 @@ export async function listTasks(f: TaskFilters, limit: number, cursor: string | 
           ? { index: 'GSI4', pk: taskIndexPk.project(f.projectId, done), skBetween: window, limit: want, cursor: inner, filter: match }
           : { index: 'GSI2', pk: taskIndexPk.all(done), skBetween: window, limit: want, cursor: inner, filter: match });
       }
-
 
       out.push(...(f.projectId ? page.items : await withLiveParents(page.items)));
       inner = page.nextCursor;

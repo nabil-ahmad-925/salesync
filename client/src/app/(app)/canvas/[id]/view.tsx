@@ -64,7 +64,6 @@ function CanvasNodeView({ data, selected }: NodeProps<FlowNode>) {
 }
 const nodeTypes = { canvasNode: CanvasNodeView };
 
-// Connections saved without sides run from the right of one card to the left of the next.
 const toFlowEdge = (e: CanvasEdge): Edge => ({ id: e.id, source: e.fromNodeId, target: e.toNodeId, sourceHandle: e.fromSide ?? 'right', targetHandle: e.toSide ?? 'left', label: e.label ?? undefined, markerEnd: { type: MarkerType.ArrowClosed } });
 
 function LinkDialog({ url, onClose, onSave }: { url?: string; onClose: () => void; onSave: (url: string) => void }) {
@@ -97,12 +96,11 @@ function CanvasPicker({ self, onClose, onPick }: { self: string; onClose: () => 
 type Dialog = { kind: 'link'; id?: string } | { kind: 'canvas' } | { kind: 'folder' } | { kind: 'details' } | null;
 
 function Editor({ id }: { id: string }) {
-  const { can } = useMe(); const readOnly = !can('canvas:write');
+  const { can } = useMe(); const readOnly = !can('canvas:update');
   const flow = useReactFlow();
   const [canvas, setCanvas] = useState<Canvas | null>(null); const [nodes, setNodes] = useState<FlowNode[]>([]); const [edges, setEdges] = useState<Edge[]>([]);
   const [folders, setFolders] = useState<CanvasFolder[]>([]); const [dialog, setDialog] = useState<Dialog>(null);
   const [error, setError] = useState<unknown>(); const [status, setStatus] = useState<'saved' | 'saving' | 'unsaved'>('saved');
-  // What has changed since the last save. Only these go to the server.
   const dirtyNodes = useRef(new Set<string>()); const dirtyEdges = useRef(new Set<string>()); const delNodes = useRef(new Set<string>()); const delEdges = useRef(new Set<string>());
   const versions = useRef(new Map<string, number>()); const timer = useRef<ReturnType<typeof setTimeout>>(undefined); const nodesRef = useRef<FlowNode[]>([]); const edgesRef = useRef<Edge[]>([]);
   const saving = useRef<Promise<void>>(Promise.resolve());
@@ -174,7 +172,6 @@ function Editor({ id }: { id: string }) {
   }, [readOnly, schedule]);
 
   const insert = (node: CanvasNode) => { setNodes((ns) => [...ns, toFlowNode(node)]); dirtyNodes.current.add(node.id); setDialog(null); schedule(); };
-  /** A new card goes in the middle of what is on screen, stepped aside from the ones added before it. */
   const fresh = () => {
     const r = box.current!.getBoundingClientRect(); const mid = flow.screenToFlowPosition({ x: r.x + r.width / 2, y: r.y + r.height / 2 }); const step = (nodesRef.current.length % 6) * 24;
     return { id: ulid(), canvasId: id, x: Math.round(mid.x - 130 + step), y: Math.round(mid.y - 70 + step), width: 260, height: 140, zIndex: 0, color: null, version: 0 };
@@ -218,7 +215,7 @@ function Editor({ id }: { id: string }) {
         {!readOnly && <>
           <Button small onClick={() => insert({ ...fresh(), type: 'text', markdown: '' })}><Icon name="note" size={14} /> Note</Button>
           <Button small onClick={() => setDialog({ kind: 'link' })}><Icon name="link" size={14} /> Link</Button>
-          {can('files:write') && <Button small onClick={() => picker.current?.click()}><Icon name="file" size={14} /> File</Button>}
+          {can('files:create') && <Button small onClick={() => picker.current?.click()}><Icon name="file" size={14} /> File</Button>}
           <Button small onClick={() => setDialog({ kind: 'canvas' })}><Icon name="canvas" size={14} /> Canvas</Button>
           <Button small onClick={() => setDialog({ kind: 'folder' })}><Icon name="file" size={14} /> Folder</Button>
           <Button small variant="primary" onClick={() => void flush()}>Save now</Button>

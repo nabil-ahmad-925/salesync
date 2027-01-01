@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { Id, IsoTimestamp, IsoDate, Money, InputIsoDate, InputMoney, Audit, SourceOrigin } from './primitives';
 
-// Lead values cannot be negative (same rule as deals).
 export const LeadValue = InputMoney.refine((m) => m.amount >= 0, 'Lead value cannot be negative');
 
 export const Lead = z.object({
@@ -34,7 +33,6 @@ const serverOwned = {
   isArchived: true, archivedAt: true, convertedDealId: true, convertedAt: true,
 } as const;
 
-// Stricter than the stored record above, so older rows keep loading.
 const inputRules = {
   title: z.string().trim().min(1).max(200),
   value: LeadValue.nullable(),

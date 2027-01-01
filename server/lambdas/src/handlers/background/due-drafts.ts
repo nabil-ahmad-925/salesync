@@ -3,7 +3,6 @@ import { enqueueSend } from '../../shared/services';
 import { nowIso } from '../../shared/db/util';
 import { runWithTenant } from '../../shared/db/tenant-context';
 
-                                                                                                      
 export async function DraftsDue(): Promise<number> {
   const due = await draftRepo.query({ index: 'GSI2', pk: 'DRAFT#SCHEDULED', skBetween: ['', `${nowIso()}~`], limit: 50 });
   for (const d of due.items) {

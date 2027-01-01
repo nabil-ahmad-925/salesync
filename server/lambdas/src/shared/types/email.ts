@@ -27,8 +27,6 @@ export const EmailTemplate = z.object({
   id: Id, name: z.string().min(1), subject: z.string(), bodyHtml: Html, ownerId: Id, isShared: z.boolean(),
 }).merge(Audit);
 
-// Input-only rules. Stored drafts keep the lenient shapes above.
-// Up to 100 addresses per field (so a draft always fits in one database item); the same address written twice, in any letter case, is kept once.
 const MAX_RECIPIENTS = 100;
 const Recipients = z.array(z.string().email()).max(MAX_RECIPIENTS).transform((list) => {
   const seen = new Set<string>();

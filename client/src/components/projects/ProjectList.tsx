@@ -54,10 +54,10 @@ export function ProjectList({ projects, phases, deals, late, onOpen, onChanged, 
   return (<>
     {!!error && <div className="err">Your column choice could not be saved.</div>}
     {sel.length > 0 && <div className="bar bulk"><b>{sel.length} selected</b><div className="grow" />
-      {can('projects:write') && <Drop align="right" width={200} trigger={(t) => <button className="btn sm" onClick={t}>Move to phase <Icon name="chevronDown" size={13} /></button>}>
+      {can('projects:update') && <Drop align="right" width={200} trigger={(t) => <button className="btn sm" onClick={t}>Move to phase <Icon name="chevronDown" size={13} /></button>}>
         {(close) => <>{phases.map((c) => <button key={c.id} onClick={() => { close(); void bulk(sel, (p) => post(`/projects/${p.id}/move`, { columnId: c.id, version: p.version })); }}>{c.name}</button>)}</>}
       </Drop>}
-      {can('projects:write') && <button className="btn sm" onClick={() => void bulk(sel, (p) => post(`/projects/${p.id}/archive`, { version: p.version }))}>Archive</button>}
+      {can('projects:update') && <button className="btn sm" onClick={() => void bulk(sel, (p) => post(`/projects/${p.id}/archive`, { version: p.version }))}>Archive</button>}
       {can('projects:delete') && <button className="btn sm" onClick={() => { if (confirm(`Delete ${sel.length} project(s) and their tasks?`)) void bulk(sel, (p) => del(`/projects/${p.id}`)); }}>Delete</button>}
       <button className="btn sm" onClick={() => setPicked([])}>Clear</button></div>}
     <div className="tablewrap"><table className="table acts">
@@ -69,7 +69,7 @@ export function ProjectList({ projects, phases, deals, late, onOpen, onChanged, 
         {cols.map((c) => <td key={c.key}><div className="cell-in">{cell(p, c.key)}</div></td>)}
         <td className="rowmenu"><Drop align="right" width={160} trigger={(t) => <button className="tbtn" style={{ padding: 2 }} aria-label={`${p.title} options`} onClick={t}><Icon name="more" size={15} /></button>}>
           {(close) => <><button onClick={() => { close(); onOpen(p); }}><Icon name="pencil" size={15} /> Open</button>
-            {can('projects:write') && <button onClick={() => { close(); void bulk([p.id], () => post(`/projects/${p.id}/archive`, { version: p.version })); }}><Icon name="archive" size={15} /> Archive</button>}
+            {can('projects:update') && <button onClick={() => { close(); void bulk([p.id], () => post(`/projects/${p.id}/archive`, { version: p.version })); }}><Icon name="archive" size={15} /> Archive</button>}
             {can('projects:delete') && <button onClick={() => { close(); if (confirm(`Delete "${p.title}" and its tasks?`)) void bulk([p.id], () => del(`/projects/${p.id}`)); }}><Icon name="trash" size={15} /> Delete</button>}</>}
         </Drop></td>
       </tr>)}</tbody>

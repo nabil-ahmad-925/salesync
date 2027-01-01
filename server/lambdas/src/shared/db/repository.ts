@@ -41,7 +41,6 @@ function exclusiveKey(index: IndexName | undefined, raw: Record<string, unknown>
   return key;
 }
 
-                                                                                                             
 export async function pagedQuery<T>(opts: QueryOpts<T>, parse: (raw: Record<string, unknown>) => T, table: string): Promise<Page<T>> {
   const limit = opts.limit ?? 50;
   const pkAttr = opts.index ? `${opts.index}PK` : 'PK';
@@ -132,10 +131,6 @@ export function createRepository<S extends z.ZodType<{ id: string }>>(cfg: RepoC
       return valid;
     },
 
-       
-                                                                                                             
-                                                                                                   
-       
     buildUpdate(existing: T, patch: Record<string, unknown>, opts: { expectedVersion?: number; condition?: { expr: string; values: Record<string, unknown> } } = {}): { item: TxItem; next: T } {
       const prev = existing as T & { version?: number };
       const versioned = typeof prev.version === 'number';
@@ -182,7 +177,6 @@ export function createRepository<S extends z.ZodType<{ id: string }>>(cfg: RepoC
       return next;
     },
 
-                                                                                            
     buildSoftDelete(existing: T): TxItem {
       const now = nowIso();
       const names: Record<string, string> = { '#d': 'deletedAt', '#u': 'updatedAt' };
@@ -196,13 +190,11 @@ export function createRepository<S extends z.ZodType<{ id: string }>>(cfg: RepoC
       };
     },
 
-                                                      
     query(opts: QueryOpts<T>): Promise<Page<T>> {
       const tenantId = currentTenantId();
       return pagedQuery({ ...opts, filter: (i) => !isDeleted(i) &&
         (!tenantId || (i as T & { tenantId?: string }).tenantId === tenantId) && (opts.filter ? opts.filter(i) : true) }, parse, table());
     },
-                                                                                         
     async all(pk: string, opts: Partial<QueryOpts<T>> = {}): Promise<T[]> {
       const out: T[] = [];
       let cursor: string | undefined;

@@ -6,16 +6,6 @@ import { newId, nowIso } from '../db/util';
 import type { User } from '../types/user';
 import { SYSTEM_ACTOR, getPlatformTenantId, getTenant, provisionTenantDefaults, putTenant, setPlatformTenantId } from './tenants';
 
-/*
- * Sets up Salesync's own company (the platform company) so nobody has to run a script or copy a tenant id.
- * Runs on every `cdk deploy` (handlers/platform-setup) from SALESYNC_PLATFORM_ADMIN_EMAIL.
- * Safe to rerun: each step skips what already exists.
- *
- * 1. Finds the platform admin in Cognito. If they don't exist, creates them and Cognito emails a temporary password.
- * 2. Finds their company from their Salesync user record. With no record yet, it reuses the platform company, or makes a new one.
- * 3. Fills in anything that company is missing (roles, pipelines, channels, dropdown lists) and makes sure the admin is an active admin.
- * 4. Adds the company to the company list and marks it as the platform company.
- */
 export interface PlatformSetupInput { adminEmail: string; adminName?: string; companyName?: string }
 export interface PlatformSetupResult { tenantId: string; adminUserId: string; invited: boolean; createdCompany: boolean }
 
@@ -28,7 +18,6 @@ export async function setUpPlatform(input: PlatformSetupInput, cognito = new Cog
   const poolId = process.env.USER_POOL_ID;
   if (!poolId) throw new Error('USER_POOL_ID is required');
 
-  // 1. The Cognito login.
   let sub: string | undefined;
   let invited = false;
   try {
@@ -44,11 +33,9 @@ export async function setUpPlatform(input: PlatformSetupInput, cognito = new Cog
   }
   if (!sub) throw new Error('Cognito did not return the platform admin\'s sub');
 
-  // 2. Their company. The users GSI1 lookup works across companies (the authorizer uses it too).
   const existing = (await userRepo.query({ index: 'GSI1', pk: `USER#${sub}`, limit: 1 })).items[0] ?? null;
   const tenantId = existing?.tenantId ?? (await getPlatformTenantId()) ?? newId();
 
-  // 3. Defaults and the admin's own record.
   const adminUserId = sub;
   await runWithTenant(tenantId, async () => {
     const roles = await provisionTenantDefaults();
@@ -63,7 +50,6 @@ export async function setUpPlatform(input: PlatformSetupInput, cognito = new Cog
     }
   });
 
-  // 4. The company list and the platform marker.
   let createdCompany = false;
   if (!(await getTenant(tenantId))) {
     try {

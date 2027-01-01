@@ -29,7 +29,6 @@ function Month({ id, label, weighted, won, total, currency, children }: { id: st
   );
 }
 
-/** Deals laid out by the month they are expected to close. Dragging a card to another month moves its expected close date. */
 export function Forecast({ pipelineId, query, showLost, offset, months, tick, renderCard }: {
   pipelineId: string; query: Query; showLost: boolean; offset: number; months: number; tick: number; renderCard: (d: ForecastCard, person: string | undefined, overlay?: boolean) => ReactNode;
 }) {
@@ -64,8 +63,7 @@ export function Forecast({ pipelineId, query, showLost, offset, months, tick, re
   const onDragEnd = async (e: DragEndEvent) => {
     setActive(null);
     const deal = deals?.find((d) => d.id === String(e.active.id)); const month = e.over ? String(e.over.id) : null;
-    if (!deal || !month || !deals || !can('deals:write') || deal.expectedCloseDate?.startsWith(month)) return;
-    // The same day of the month where it exists, else the month's last day.
+    if (!deal || !month || !deals || !can('deals:update') || deal.expectedCloseDate?.startsWith(month)) return;
     const [y, m] = month.split('-').map(Number) as [number, number];
     const day = Math.min(Number(deal.expectedCloseDate?.slice(8, 10) ?? 1), new Date(y, m, 0).getDate());
     const expectedCloseDate = `${month}-${String(day).padStart(2, '0')}`;
@@ -86,7 +84,7 @@ export function Forecast({ pipelineId, query, showLost, offset, months, tick, re
           {columns.map((c) => {
             const key = monthKey(c); const list = deals.filter((d) => d.expectedCloseDate?.startsWith(key));
             const weighted: Sums = {}; const won: Sums = {}; const total: Sums = {};
-            for (const d of list.filter((x) => x.status !== 'lost')) { // lost deals are listed but never counted
+            for (const d of list.filter((x) => x.status !== 'lost')) {
               const v = d.status === 'won' ? d.value.amount : (d.value.amount * chance(d)) / 100;
               add(d.status === 'won' ? won : weighted, d.value.currency, v); add(total, d.value.currency, v);
             }

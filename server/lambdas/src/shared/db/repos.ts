@@ -59,7 +59,6 @@ export const leadRepo = createRepository({
     ...searchKeys('LEAD', l.title, l.id),
   }),
 });
-                                                                                               
 export const dealStatePk = (d: { status: string; pipelineId: string; stageId: string }) =>
   d.status === 'open' ? `DEAL#STAGE#${d.pipelineId}#${d.stageId}` : `DEAL#CLOSED#${d.pipelineId}#${d.status}`;
 export const dealRepo = createRepository({
@@ -75,7 +74,6 @@ export const pipelineRepo = createRepository({
   entityType: 'Pipeline', schema: Pipeline, metaKey: meta('PIPELINE'), table: () => tables.pipelines,
   keys: (p) => ({ PK: `PIPELINE#${p.id}`, SK: 'META', GSI2PK: 'TYPE#PIPELINE', GSI2SK: `${pad(p.order)}#${p.id}` }),
 });
-                                                                                                                           
 export const stageSk = (s: { order: number; id: string }) => `STAGE#${pad(s.order)}#${s.id}`;
 export const StageItem = Stage;
 export const activityRepo = createRepository({

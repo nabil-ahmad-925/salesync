@@ -33,7 +33,6 @@ export const contactServerOwned = {
   totalActivities: true, doneActivities: true, undoneActivities: true, lastActivityAt: true, nextActivityAt: true,
 } as const;
 
-// Names a client sends cannot be blank. The stored record stays lenient so older rows keep loading.
 export const CreateContactInput = Contact.omit(contactServerOwned).extend({ firstName: z.string().trim().min(1).max(100) }).partial({
   lastName: true, role: true, ownerId: true, followerIds: true, labelIds: true, emails: true, phones: true,
   organizationId: true, statusId: true, sourceChannelId: true, linkedinUrl: true,

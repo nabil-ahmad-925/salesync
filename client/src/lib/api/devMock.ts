@@ -1,4 +1,3 @@
-                                                                                                             
 const ts = '2026-12-17T10:40:00.000Z';
 const stageNames: [string, number, number | null][] = [['Qualified', 20, 7], ['Demo Scheduled', 40, null], ['Demo Completed', 60, null], ['Proposal Made', 70, null], ['Negotiations', 85, null], ['Contract Signed', 95, null]];
 const stages = stageNames.map(([name, probability, rottenAfterDays], i) => ({ id: `s${i}`, pipelineId: 'p1', name, order: i, probability, rottenAfterDays }));
@@ -12,7 +11,6 @@ const contact = { id: 'pe1', firstName: '[Sample] Mark', lastName: 'Evans', name
 const org = (id: string, name: string) => ({ id, name, ownerId: 'u1', followerIds: [], labelIds: [], address: null, website: null, linkedinUrl: null, industryId: null, annualRevenue: null, numberOfEmployees: null, contactsCount: 1, openDealsCount: 1, closedDealsCount: 0, totalActivities: 0, doneActivities: 0, undoneActivities: 0, lastActivityAt: null, nextActivityAt: null, createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null });
 const lead = { id: 'le1', title: 'kjhg', ownerId: 'u1', labelIds: ['l1'], value: { amount: 455, currency: 'PKR' }, expectedCloseDate: '2026-12-09', contactId: 'pe1', organizationId: 'o1', sourceOrigin: 'manual', sourceChannelId: 'c1', sourceChannelRef: null, nextActivityId: null, nextActivityAt: null, totalActivities: 0, doneActivities: 0, undoneActivities: 0, lastActivityAt: null, isArchived: false, archivedAt: null, convertedDealId: null, convertedAt: null, sequenceIds: [], bccToken: 'x', createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null };
 
-/** Preview-only: unlike a fixed answer, this follows the from/to dates and the channel filter, so the page reacts like the real API does. */
 function mockInsights(q: Record<string, string | number | boolean | null | undefined>) {
   const day = (d: Date) => d.toISOString().slice(0, 10);
   const to = String(q.to || day(new Date())); const from = String(q.from || day(new Date(Date.parse(to) - 29 * 86_400_000)));
@@ -29,16 +27,18 @@ function mockInsights(q: Record<string, string | number | boolean | null | undef
     funnel: [{ stage: 'Reached', count: reached }, { stage: 'Replies', count: replies }, { stage: 'Leads', count: sum('leads') }, { stage: 'Meetings', count: sum('meetings') }, { stage: 'Deals won', count: sum('dealsWon') }], daily, perChannel };
 }
 
-// Preview companies for the platform admin's Companies screen. Creating one adds it here until the page reloads.
 const companies: Record<string, unknown>[] = [
   { id: 'platform', name: 'Salesync', adminName: 'Husnain Abbas', adminEmail: 'dev@example.com', adminUserId: 'u1', status: 'active', createdAt: '2026-11-02T09:00:00.000Z', createdBy: 'u1', adminStatus: 'active', isPlatform: true },
   { id: 't-acme', name: 'Acme Corp', adminName: 'Ayesha Khan', adminEmail: 'ayesha@acme.example', adminUserId: 'u9', status: 'active', createdAt: '2026-12-20T09:00:00.000Z', createdBy: 'u1', adminStatus: 'invited', isPlatform: false },
 ];
 
-// Preview team for the Team screen and My account. Changes stay until the page reloads.
 const meUser = { id: 'u1', tenantId: 'platform', email: 'dev@example.com', name: 'Husnain Abbas', roleId: 'r-admin', isActive: true, avatarUrl: null, timezone: null as string | null, lastLoginAt: ts, createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null };
-const sysRole = (name: string) => ({ id: `r-${name}`, name, permissions: [], isSystem: true, createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null });
-const roles = ['admin', 'manager', 'rep', 'viewer'].map(sysRole);
+const MOCK_AREAS = ['contacts', 'organizations', 'leads', 'deals', 'activities', 'notes', 'files'];
+const MOCK_READ = [...MOCK_AREAS, 'pipelines', 'settings', 'insights', 'projects', 'canvas'].map((a) => `${a}:read`);
+const MOCK_MANAGE = [...MOCK_READ, ...[...MOCK_AREAS, 'projects', 'canvas'].flatMap((a) => [`${a}:write`, `${a}:delete`]), 'pipelines:manage', 'settings:manage', 'projects:credentials', 'calendar:own', 'inbox:own'];
+const MOCK_PERMISSIONS: Record<string, string[]> = { admin: [...MOCK_MANAGE, 'users:manage', 'roles:manage'], manager: MOCK_MANAGE, rep: [...MOCK_READ, ...MOCK_AREAS.flatMap((a) => [`${a}:write`, `${a}:delete_own`]), 'calendar:own', 'inbox:own'], viewer: MOCK_READ };
+const sysRole = (name: string) => ({ id: `r-${name}`, name, permissions: MOCK_PERMISSIONS[name]!, isSystem: true, createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null });
+const roles: (Omit<ReturnType<typeof sysRole>, 'isSystem'> & { isSystem: boolean })[] = ['admin', 'manager', 'rep', 'viewer'].map(sysRole);
 const person = (id: string, name: string, email: string, role: string, inviteStatus: string, extra: Record<string, unknown> = {}) => ({ ...meUser, id, name, email, roleId: `r-${role}`, inviteStatus, lastLoginAt: inviteStatus === 'invited' ? null : ts, ...extra });
 const team: Record<string, unknown>[] = [
   { ...meUser, inviteStatus: 'active' },
@@ -48,11 +48,8 @@ const team: Record<string, unknown>[] = [
   person('u5', 'Omar Farooq', 'omar@example.com', 'viewer', 'disabled', { isActive: false }),
 ];
 
-// Preview: the sample-data button shows until clicked (this page load only).
 const sampleState = { status: 'ready', count: 38, canClear: true };
 
-
-// Preview activities, saved filters and availability. Changes stay until the page reloads.
 const dayOff = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const act = (id: string, type: string, subject: string, day: number, time: string | null, extra: Record<string, unknown> = {}) => ({ id, type, subject, done: false, doneAt: null, dueDate: dayOff(day), dueTime: time, durationMinutes: time ? 30 : null, priority: null, ownerId: 'u1', dealId: null, leadId: null, contactId: null, organizationId: null, participantIds: [], attendeeEmails: [], location: null, videoLink: null, note: null, calendarAccountId: null, externalEventId: null, calendarSyncPending: false, calendarSyncError: null, calendarSyncAction: null, pendingOldCalendarAccountId: null, pendingOldExternalEventId: null, calendarEventRemoved: false, pendingLookupExternalEventId: null, createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null, ...extra });
 const acts: Record<string, unknown>[] = [
@@ -90,7 +87,6 @@ function mockActivityWrite(method: string, path: string, body: unknown): unknown
   return undefined;
 }
 
-// Preview only: a small project board with tasks.
 const day = (n: number) => { const d = new Date(Date.now() + n * 86_400_000); return d.toISOString().slice(0, 10); };
 const phases = [['ph1', 'Kick-off', '#2563eb'], ['ph2', 'Setup', '#7c3aed'], ['ph3', 'Testing', '#e0a100'], ['ph4', 'Go-Live', '#16a34a']].map(([id, name, color], i) => ({ id: id!, name: name!, color: color!, rank: `r${i}` }));
 const project = (id: string, title: string, columnId: string, extra: Record<string, unknown> = {}) => ({ id, title, columnId, rank: id, summary: '', clientName: null as string | null, liveUrl: null, repoUrl: null, completedOn: null as string | null,
@@ -114,9 +110,7 @@ function listTasks(q: Record<string, unknown>) {
   return ptasks.filter((t) => (status === 'all' || t.done === (status === 'done')) && (!q.projectId || t.projectId === q.projectId) && (!q.phaseId || t.phaseId === q.phaseId) && (!q.priority || t.priority === q.priority)
     && (!who || t.assigneeIds.includes(String(who))) && (!q.dueFrom || t.dueDate >= String(q.dueFrom)) && (!q.dueTo || t.dueDate <= String(q.dueTo))).map((t) => ({ ...t }));
 }
-// Preview only: a mailbox can be "connected" without any real provider.
 const mailboxes: { id: string; ownerId: string; provider: string; address: string; isShared: boolean; status: string; statusMessage: null; lastSyncAt: string | null; setupPending: boolean }[] = [];
-// Preview only: a few conversations to look at once the mailbox above is syncing.
 const mailAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 function sampleThreads() {
   const links = (contactIds: string[] = [], dealIds: string[] = []) => ({ contactIds, organizationIds: [], leadIds: [], dealIds });
@@ -161,7 +155,6 @@ function mockProjectWrite(method: string, path: string, body: unknown): unknown 
   return undefined;
 }
 
-// Canvas preview: two folders and one board with a note and a link on it.
 const cvFolders: Record<string, unknown>[] = [{ id: 'cf1', parentId: null, name: 'Sales playbooks', rank: 'a', createdAt: ts, updatedAt: ts }, { id: 'cf2', parentId: 'cf1', name: 'Onboarding', rank: 'b', createdAt: ts, updatedAt: ts }];
 const cvBoards: Record<string, unknown>[] = [{ id: 'cv1', folderId: null, title: 'Account plan', tags: ['planning'], isArchived: false, viewport: { x: 0, y: 0, zoom: 1 }, createdAt: ts, updatedAt: ts }];
 const cvNode = (id: string, x: number, y: number, extra: Record<string, unknown>) => ({ id, canvasId: 'cv1', x, y, width: 260, height: 140, zIndex: 0, color: null, version: 0, ...extra });
@@ -198,7 +191,6 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
   if (/^\/canvas/.test(path)) return mockCanvas(method, path, body, query);
   if (method !== 'GET') {
     const w = mockActivityWrite(method, path, body) ?? mockProjectWrite(method, path, body) ?? mockMailWrite(method, path, body); if (w !== undefined) return w;
-                                                                                                     
     const mv = /^\/deals\/(\w+)\/(move|won|lost|reopen)$/.exec(path); const d = mv && deals.find((x) => x.id === mv[1]);
     if (d && mv) {
       if (mv[2] === 'move') { d.stageId = String((body as { stageId?: string })?.stageId ?? d.stageId); d.stageChangedAt = new Date().toISOString(); }
@@ -212,6 +204,13 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
       companies.unshift(c); return c;
     }
     if (/^\/tenants\/[^/]+\/resend-invite$/.test(path)) return { ok: true };
+    const rm = /^(?:\/tenants\/[^/]+)?\/roles(?:\/([^/]+))?$/.exec(path);
+    if (rm) {
+      const at = roles.findIndex((r) => r.id === rm[1]);
+      if (method === 'POST') { const r = { ...sysRole('viewer'), ...(body as object), id: `r-${Date.now()}`, isSystem: false }; roles.push(r); return r; }
+      if (method === 'DELETE') { roles.splice(at, 1); return { ok: true }; }
+      return Object.assign(roles[at]!, body);
+    }
     if (method === 'PATCH' && path === '/me') { Object.assign(meUser, body); Object.assign(team[0]!, body); return meUser; }
     if (method === 'POST' && path === '/users') {
       const b = body as { name: string; email: string; roleId: string };
@@ -227,13 +226,10 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
       return tu;
     }
     if (method === 'DELETE' && path === '/sample-data') { sampleState.status = 'cleared'; sampleState.canClear = false; return { ...sampleState }; }
-    // New leads (and the person or organization typed with them) show up in preview until the page is reloaded.
     if (method === 'POST' && (path === '/contacts' || path === '/organizations')) return { id: `new${Date.now()}`, ...(body as object) };
     if (method === 'POST' && path === '/leads') { const l = { ...lead, contact: null, organization: null, nextActivityAt: null, ...(body as object), id: `le${Date.now()}`, createdAt: new Date().toISOString() } as typeof lead; addedLeads.unshift(l); return l; }
-    // Lead edits and archive/unarchive change the sample lead, so the screens show the result in preview.
     const lm = /^\/leads\/(\w+)(\/(archive|unarchive))?$/.exec(path); const l = lm && [...addedLeads, lead].find((x) => x.id === lm[1]);
     if (l && lm) { Object.assign(l, lm[3] ? { isArchived: lm[3] === 'archive', archivedAt: lm[3] === 'archive' ? new Date().toISOString() : null } : body); return l; }
-    // Dragging a card in Forecast, and the edit form on a deal.
     const dm = /^\/deals\/(\w+)$/.exec(path); const dd = dm && deals.find((x) => x.id === dm[1]);
     if (dd && method === 'PATCH') { Object.assign(dd, body); return dd; }
     const ta = /^\/inbox\/threads\/(\w+)\/archive$/.exec(path);
@@ -241,10 +237,11 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
     return {};
   }
   const page = (items: unknown[]) => ({ items });
+  if (/^\/tenants\/[^/]+\/roles$/.test(path)) return page([...roles]);
   switch (path) {
     case '/me': return { user: { ...meUser }, role: { id: 'r-admin', name: 'admin' }, permissions: [] };
     case '/users': return page(team.map((u) => ({ ...u })));
-    case '/roles': return page(roles);
+    case '/roles': return page([...roles]);
     case '/pipelines': return page([pipeline, pipeline2]);
     case '/channels': return page([{ id: 'c1', key: 'linkedin', name: 'LinkedIn', color: '#0a66c2', order: 0, isActive: true }, { id: 'c2', key: 'upwork', name: 'Upwork', color: '#14a800', order: 1, isActive: true }]);
     case '/labels': return page([{ id: 'l1', name: 'HOT', color: '#d8452f', entityTypes: ['contact', 'organization', 'lead', 'deal'] }, { id: 'l2', name: 'WARM', color: '#e0a100', entityTypes: ['lead', 'deal'] }]);
@@ -267,7 +264,6 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
     case '/projects': return page(projects.filter((x) => !x.isArchived).map(shownProject));
     case '/projects/archived': return page(projects.filter((x) => x.isArchived).map(shownProject));
     case '/project-tasks': return page(listTasks(query ?? {}));
-    // Preview only: act as the platform admin on the Companies page and as a company admin elsewhere, so both menus can be seen.
     case '/sample-data': return { ...sampleState };
     case '/platform/access': return { isPlatformAdmin: typeof window !== 'undefined' && window.location.pathname.startsWith('/companies') };
     case '/tenants': return { items: companies };

@@ -106,7 +106,6 @@ export const handler = async (event: S3Event): Promise<void> => {
           else await importContactRow(r, cell, validatedJob, { statuses, channels });
           created++;
         } catch (err) {
-          // Every skipped row is reported with its row number and the reason, duplicates included.
           skipped++;
           if (errors.length < 100) errors.push({ row: i + 2, message: String((err as Error).message).slice(0, 200) });
         }

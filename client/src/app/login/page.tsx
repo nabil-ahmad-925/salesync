@@ -34,15 +34,12 @@ export default function LoginPage() {
     setNext(dest);
     if (q.get('reset') === '1') setInfo('Your password was changed. Sign in with the new one.');
     if (q.get('email')) setEmail(q.get('email')!);
-    // Already signed in (or preview mode): go straight to where this person belongs.
     (async () => { if (DEV_BYPASS || (await getAccessToken())) window.location.replace(await destinationAfterSignIn(dest)); else setReady(true); })();
   }, []);
 
-  // Straight to the right screen for this person (Companies, Team or Deals), or the page they had asked for.
   const finish = async () => window.location.replace(await destinationAfterSignIn(next));
   const resetUrl = () => `/forgot-password/?email=${encodeURIComponent(email.trim().toLowerCase())}&required=1`;
 
-  // One place that reads Cognito's "what next" answer, used after every sign-in call.
   async function handle(out: SignInOutput): Promise<void> {
     if (out.isSignedIn || out.nextStep.signInStep === 'DONE') return finish();
     const s = out.nextStep;
@@ -50,7 +47,7 @@ export default function LoginPage() {
     switch (s.signInStep) {
       case 'CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED': setStep({ kind: 'newPassword' }); return;
       case 'CONFIRM_SIGN_IN_WITH_TOTP_CODE': setStep({ kind: 'totp' }); return;
-      case 'CONTINUE_SIGN_IN_WITH_MFA_SELECTION': // the pool only offers authenticator apps, so pick it without asking
+      case 'CONTINUE_SIGN_IN_WITH_MFA_SELECTION':
       case 'CONTINUE_SIGN_IN_WITH_MFA_SETUP_SELECTION':
         return handle(await confirmSignIn({ challengeResponse: 'TOTP' }));
       case 'CONTINUE_SIGN_IN_WITH_TOTP_SETUP': {
@@ -69,7 +66,6 @@ export default function LoginPage() {
       const name = (e as { name?: string }).name;
       if (name === 'UserAlreadyAuthenticatedException') return finish();
       if (name === 'PasswordResetRequiredException') { window.location.replace(resetUrl()); return; }
-      // An expired challenge session can't be continued: send the person back to the first step.
       if (step.kind !== 'signin' && /session is expired|Invalid session/i.test((e as Error).message ?? '')) { setStep({ kind: 'signin' }); setPassword(''); }
       setError(authErrorMessage(e));
     } finally { setBusy(false); }

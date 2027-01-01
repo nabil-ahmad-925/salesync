@@ -11,7 +11,6 @@ import { DealForm } from '@/app/(app)/deals/page';
 import type { Activity } from '@shared/types/activity';
 import type { Deal } from '@shared/types/deal';
 
-/** The record's owner, changeable from the header. */
 export function OwnerPick({ ownerId, canEdit, onChange }: { ownerId: string; canEdit: boolean; onChange: (id: string) => void }) {
   const { users } = useRef_(); const owner = users.find((u) => u.id === ownerId);
   return <div className="owner"><Avatar name={owner?.name} /><div>
@@ -23,7 +22,6 @@ export function OwnerPick({ ownerId, canEdit, onChange }: { ownerId: string; can
 export type LinkedDeal = Deal & { linkedBy?: 'direct' | 'participant' };
 type LinkType = 'all' | 'direct' | 'participant';
 
-/** Open deals as cards showing how far along the pipeline each one is; "See all deals" adds the closed ones. */
 export function DealsSection({ deals, error, linkType, onLinkType, preset, onChanged }: {
   deals: LinkedDeal[] | undefined; error: unknown; linkType?: LinkType; onLinkType?: (t: LinkType) => void;
   preset: { contact?: { id: string; name: string }; org?: { id: string; name: string } }; onChanged: () => void;
@@ -31,7 +29,7 @@ export function DealsSection({ deals, error, linkType, onLinkType, preset, onCha
   const { can } = useMe(); const { pipelines } = useRef_(); const [all, setAll] = useState(false); const [adding, setAdding] = useState(false);
   const list = deals ?? []; const open = list.filter((d) => d.status === 'open'); const shown = all ? list : open;
   return <>
-    <Section title="Deals" count={list.length} tools={can('deals:write') && <button className="btn ghost sm" aria-label="Add deal" onClick={() => setAdding(true)}><Icon name="plus" size={16} /></button>}>
+    <Section title="Deals" count={list.length} tools={can('deals:create') && <button className="btn ghost sm" aria-label="Add deal" onClick={() => setAdding(true)}><Icon name="plus" size={16} /></button>}>
       <ErrorBox error={error} />
       {all && onLinkType && <div className="filters" role="tablist" aria-label="Linked deal type">
         {([['all', 'All'], ['direct', 'Linked directly'], ['participant', 'Linked through participants']] as const).map(([v, l]) =>
@@ -56,7 +54,6 @@ export function DealsSection({ deals, error, linkType, onLinkType, preset, onCha
 
 interface LinkProject { id: string; title: string; linkedDealIds: string[]; version: number; completedOn: string | null }
 
-/** Projects reach a person or organization through its deals: a project is linked to deals, not to the record itself. */
 export function ProjectsSection({ deals }: { deals: LinkedDeal[] }) {
   const { can } = useMe(); const a = useAction(); const [linking, setLinking] = useState(false); const [projectId, setProject] = useState(''); const [dealId, setDeal] = useState('');
   const projects = useFetch(() => (can('projects:read') ? get<Page<LinkProject>>('/projects', { limit: 100 }) : Promise.resolve({ items: [] as LinkProject[] })), [can('projects:read')]);
@@ -72,7 +69,7 @@ export function ProjectsSection({ deals }: { deals: LinkedDeal[] }) {
   return <Section title="Projects" count={linked.length}>
     <ErrorBox error={projects.error} />
     {linked.map((p) => <div key={p.id} className="rowline"><span className="ico"><Icon name="projects" size={18} /></span><a href="/projects/">{p.title}</a>{p.completedOn && <span className="go muted">Done</span>}</div>)}
-    {can('projects:write') && (deals.length ? <button className="linkish addline" onClick={() => setLinking(true)}><Icon name="link" size={15} /> Link project</button>
+    {(can('projects:create') || can('projects:update')) && (deals.length ? <button className="linkish addline" onClick={() => setLinking(true)}><Icon name="link" size={15} /> Link project</button>
       : <div className="muted">Add a deal first: projects are linked through deals.</div>)}
     {linking && <Modal title="Link project" onClose={() => setLinking(false)}>
       <ErrorBox error={a.error} />
@@ -93,7 +90,6 @@ function Share({ title, rows }: { title: string; rows: [string, number][] }) {
   </div>;
 }
 
-/** What has been happening with this record, worked out from its activities. */
 export function Overview({ activities, createdAt, lastActivityAt }: { activities: Activity[]; createdAt: string; lastActivityAt: string | null }) {
   const { users } = useRef_();
   const count = (key: (a: Activity) => string): [string, number][] => {

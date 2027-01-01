@@ -18,12 +18,10 @@ const ORIGIN: Record<string, string> = { manual: 'Manually created', import: 'Im
 type Named = { id?: string; name: string };
 type ContactPoint = Contact['phones'][number];
 const points = (list?: ContactPoint[]): ContactPoint[] => (list?.length ? list.map((p) => ({ ...p })) : [{ value: '', label: 'work', primary: true }]);
-/** Only filled-in entries are saved, with exactly one of them marked as the main one. */
 const kept = (list: ContactPoint[]) => { const full = list.filter((p) => p.value.trim()); const main = Math.max(0, full.findIndex((p) => p.primary)); return full.map((p, i) => ({ value: p.value.trim(), label: p.label, primary: i === main })); };
 const CURRENCIES = ['PKR', 'USD', 'EUR', 'GBP', 'AED', 'SAR', 'INR', 'CAD', 'AUD'];
 const currencyName = (code: string) => { try { return `${code} · ${new Intl.DisplayNames(undefined, { type: 'currency' }).of(code)}`; } catch { return code; } };
 
-/** Checks the same rules as the server's CreateLeadInput, so mistakes show before saving. Returns a message, or null when valid. */
 function leadFormProblem(f: { title: string; amount: string; currency: string; sourceChannelRef: string }): string | null {
   if (!f.title.trim()) return 'Enter a title.';
   if (f.title.trim().length > 200) return 'The title can be at most 200 characters.';
@@ -38,7 +36,6 @@ function leadFormProblem(f: { title: string; amount: string; currency: string; s
   return null;
 }
 
-/** New-lead and edit-lead form. With `lead`, it edits that lead and sends only the fields that changed. A person or organization that does not exist yet is created from the typed name. */
 export function LeadForm({ lead, onClose, onSaved }: { lead?: LeadFull; onClose: () => void; onSaved: () => void }) {
   const ref = useRef_(); const { me, can } = useMe(); const a = useAction();
   const [f, setF] = useState({
@@ -49,12 +46,11 @@ export function LeadForm({ lead, onClose, onSaved }: { lead?: LeadFull; onClose:
   const [contact, setContact] = useState<Named>(lead?.contact ? { id: lead.contact.id, name: lead.contact.name } : { name: '' });
   const [org, setOrg] = useState<Named>(lead?.organization ? { id: lead.organization.id, name: lead.organization.name } : { name: '' });
   const [phones, setPhones] = useState<ContactPoint[]>(points(lead?.contact?.phones)); const [emails, setEmails] = useState<ContactPoint[]>(points(lead?.contact?.emails));
-  // What the chosen person already has, so their record is written only when something here was changed.
   const [had, setHad] = useState(JSON.stringify([kept(points(lead?.contact?.phones)), kept(points(lead?.contact?.emails))]));
-  // The title follows the person or organization until someone types their own.
+  // An existing person's details are not sent to a role that cannot read contacts, so they must not look empty and editable.
+  const hidden = !!contact.id && !can('contacts:read');
   const [titled, setTitled] = useState(!!lead);
   const leadLabels = ref.labels.filter((l) => l.entityTypes.includes('lead') || f.labelIds.includes(l.id));
-  // The owner list comes from the users directory; keep the current owner selectable even if they are missing from it.
   const owners = ref.users.some((u) => u.id === f.ownerId) ? ref.users : [...ref.users, { id: f.ownerId, name: f.ownerId === me.user.id ? me.user.name : 'Current owner', email: '', avatarUrl: null }];
   const title = titled ? f.title : (contact.name || org.name).trim();
   const badEmail = emails.some((e) => e.value.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.value.trim()));
@@ -83,7 +79,7 @@ export function LeadForm({ lead, onClose, onSaved }: { lead?: LeadFull; onClose:
       const [firstName, ...rest] = contact.name.trim().split(/\s+/);
       contactId = (await post<{ id: string }>('/contacts', { firstName, lastName: rest.join(' '), organizationId, ...reach })).id;
       setContact({ id: contactId, name: contact.name.trim() }); setHad(JSON.stringify([reach.phones, reach.emails]));
-    } else if (contactId && can('contacts:write') && JSON.stringify([reach.phones, reach.emails]) !== had) {
+    } else if (contactId && can('contacts:update') && JSON.stringify([reach.phones, reach.emails]) !== had) {
       await patch(`/contacts/${contactId}`, reach); setHad(JSON.stringify([reach.phones, reach.emails]));
     }
     const body = {
@@ -107,8 +103,8 @@ export function LeadForm({ lead, onClose, onSaved }: { lead?: LeadFull; onClose:
       <ErrorBox error={a.error} />
       <div className="leadform">
         <div>
-          <NameField label="Contact person" icon="contact" kind="contacts" value={contact} onChange={pickContact} canCreate={can('contacts:write')} />
-          <NameField label="Organization" icon="org" kind="organizations" value={org} onChange={setOrg} canCreate={can('organizations:write')} />
+          <NameField label="Contact person" icon="contact" kind="contacts" value={contact} onChange={pickContact} canCreate={can('contacts:create')} />
+          <NameField label="Organization" icon="org" kind="organizations" value={org} onChange={setOrg} canCreate={can('organizations:create')} />
           <Field label="Title"><input aria-label="Title" value={title} maxLength={200} onChange={(e) => { setTitled(true); setF({ ...f, title: e.target.value }); }} /></Field>
           <div className="row"><Field label="Value"><input aria-label="Value" type="number" min={0} step="any" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
             <Field label="Currency"><select aria-label="Currency" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}>{[...new Set([f.currency, ...CURRENCIES])].map((c) => <option key={c} value={c}>{currencyName(c)}</option>)}</select></Field></div>
@@ -120,8 +116,9 @@ export function LeadForm({ lead, onClose, onSaved }: { lead?: LeadFull; onClose:
         </div>
         <div className="person">
           <div className="grouphead">Person</div>
-          <PointFields label="Phone" type="tel" values={phones} onChange={setPhones} disabled={!contact.name.trim()} />
-          <PointFields label="Email" type="email" values={emails} onChange={setEmails} disabled={!contact.name.trim()} />
+          {hidden ? <p className="muted">Your role cannot see this person&apos;s phone and email.</p> : <>
+            <PointFields label="Phone" type="tel" values={phones} onChange={setPhones} disabled={!contact.name.trim()} />
+            <PointFields label="Email" type="email" values={emails} onChange={setEmails} disabled={!contact.name.trim()} /></>}
           {!contact.name.trim() && <p className="muted">Enter a contact person to add their phone and email.</p>}
         </div>
       </div>
@@ -131,7 +128,6 @@ export function LeadForm({ lead, onClose, onSaved }: { lead?: LeadFull; onClose:
   );
 }
 
-/** A name box that suggests existing records; a name that matches none of them becomes a new one on save. */
 function NameField({ label, icon, kind, value, onChange, canCreate }: { label: string; icon: IconName; kind: 'contacts' | 'organizations'; value: Named; onChange: (v: Named) => void; canCreate: boolean }) {
   const [options, setOptions] = useState<{ id: string; name: string }[]>([]); const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -166,7 +162,6 @@ function PointFields({ label, type, values, onChange, disabled }: { label: strin
   );
 }
 
-                                                                                                        
 export function ConvertModal({ lead, onClose }: { lead: Lead; onClose: () => void }) {
   const { pipelines } = useRef_(); const a = useAction();
   const visible = pipelines.filter((p) => p.isVisible);
@@ -183,8 +178,6 @@ export function ConvertModal({ lead, onClose }: { lead: Lead; onClose: () => voi
   );
 }
 
-                                                                                                                            
-/** "Add …" text that opens the edit form when the user may edit, plain grey text otherwise. */
 const AddLink = ({ onEdit, children }: { onEdit?: () => void; children: ReactNode }) => (onEdit
   ? <button type="button" className="linkish" onClick={onEdit}>{children}</button>
   : <span className="muted">{children}</span>);
@@ -213,12 +206,10 @@ export function LeadSections({ l, onEdit }: { l: LeadFull; onEdit?: () => void }
   );
 }
 
-                                                                                         
 export function useLeadActions(l: LeadFull, reload: () => Promise<unknown> | void, afterDelete: () => void) {
   const { can, me } = useMe(); const a = useAction(); const [convert, setConvert] = useState(false); const [edit, setEdit] = useState(false);
-  const canConvert = !l.isArchived && !l.convertedDealId && can('leads:write') && can('deals:write');
-  // The server refuses edits to a lead that has become a deal, so the edit controls are hidden for those.
-  const canEdit = can('leads:write') && !l.convertedDealId;
+  const canConvert = !l.isArchived && !l.convertedDealId && can('leads:update') && can('deals:create');
+  const canEdit = can('leads:update') && !l.convertedDealId;
   const canDelete = can('leads:delete') || (can('leads:delete_own') && l.ownerId === me.user.id);
   const archive = () => a.run(async () => { await post(`/leads/${l.id}/${l.isArchived ? 'unarchive' : 'archive'}`); await reload(); });
   const remove = () => a.run(async () => { if (confirm('Delete this lead?')) { await del(`/leads/${l.id}`); afterDelete(); } });
@@ -226,17 +217,15 @@ export function useLeadActions(l: LeadFull, reload: () => Promise<unknown> | voi
     {convert && <ConvertModal lead={l} onClose={() => setConvert(false)} />}
     {edit && <LeadForm lead={l} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); void reload(); }} />}
   </>;
-  return { a, canConvert, canDelete, canEdit, canWrite: can('leads:write') && !(l.isArchived && l.convertedDealId), openConvert: () => setConvert(true), openEdit: canEdit ? () => setEdit(true) : undefined, archive, remove, modal };
+  return { a, canConvert, canDelete, canEdit, canWrite: can('leads:update') && !(l.isArchived && l.convertedDealId), openConvert: () => setConvert(true), openEdit: canEdit ? () => setEdit(true) : undefined, archive, remove, modal };
 }
 
-                                                                                                          
 const DRow = ({ icon, children, cap, empty, onEdit }: { icon: IconName; children?: ReactNode; cap?: string; empty?: string; onEdit?: () => void }) => (
   <div className="drow"><span className="ico"><Icon name={icon} size={18} /></span>{children ? <span>{children}{cap && <span className="cap"> · {cap}</span>}</span> : onEdit ? <button type="button" className="linkish" onClick={onEdit}>{empty}</button> : <span className="muted">{empty}</span>}</div>
 );
 
-                                                                                                            
 function DrawerSections({ l, onEdit }: { l: LeadFull; onEdit?: () => void }) {
-  const ref = useRef_(); const ch = ref.channels.find((c) => c.id === l.sourceChannelId);
+  const { can } = useMe(); const ref = useRef_(); const ch = ref.channels.find((c) => c.id === l.sourceChannelId);
   const labels = l.labelIds.map((x) => ref.labels.find((y) => y.id === x)).filter(Boolean);
   return (
     <>
@@ -252,15 +241,15 @@ function DrawerSections({ l, onEdit }: { l: LeadFull; onEdit?: () => void }) {
       <div className="dh">Contact</div>
       {l.contact ? <>
         <DRow icon="contact"><DetailLink kind="contacts" id={l.contact.id}><b>{l.contact.name}</b></DetailLink></DRow>
-        <DRow icon="phone" empty="Phone">{l.contact.phones[0]?.value}</DRow>
-        <DRow icon="mail" empty="Email">{l.contact.emails[0]?.value}</DRow>
+        {can('contacts:read') && <><DRow icon="phone" empty="Phone">{l.contact.phones[0]?.value}</DRow>
+        <DRow icon="mail" empty="Email">{l.contact.emails[0]?.value}</DRow></>}
       </> : <DRow icon="contact" empty={onEdit ? 'Link a contact' : 'No contact linked'} onEdit={onEdit} />}
       <div className="dh">Organization</div>
       {l.organization ? <>
         <DRow icon="org"><DetailLink kind="organizations" id={l.organization.id}><b>{l.organization.name}</b></DetailLink></DRow>
-        <DRow icon="flag" empty="Address">{l.organization.address?.formatted}</DRow>
+        {can('organizations:read') && <><DRow icon="flag" empty="Address">{l.organization.address?.formatted}</DRow>
         <DRow icon="link" empty="Website">{l.organization.website}</DRow>
-        <DRow icon="link" empty="LinkedIn profile">{l.organization.linkedinUrl}</DRow>
+        <DRow icon="link" empty="LinkedIn profile">{l.organization.linkedinUrl}</DRow></>}
       </> : <DRow icon="org" empty={onEdit ? 'Link an organization' : 'No organization linked'} onEdit={onEdit} />}
     </>
   );
@@ -287,7 +276,6 @@ function DrawerLeft({ l, refresh, onClose, onChanged }: { l: LeadFull; refresh: 
   );
 }
 
-                                                                                                                  
 export function LeadDrawer({ id, onClose, onChanged, onPrev, onNext }: { id: string; onClose: () => void; onChanged: () => void; onPrev?: () => void; onNext?: () => void }) {
   const { data: l, error, reload } = useFetch(() => get<LeadFull>(`/leads/${id}`), [id]);
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);

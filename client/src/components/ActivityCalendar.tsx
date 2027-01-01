@@ -31,11 +31,9 @@ export function shiftAnchor(mode: CalMode, anchor: string, n: number): string {
   return iso(addDays(a, mode === 'week' ? 7 * n : n));
 }
 
-/** Every activity in the range for the chosen person (or everyone), following the API's pages. */
 async function loadRange(from: string, to: string, owner: string, useCalendarRoute: boolean): Promise<Activity[]> {
   const out: Activity[] = []; let cursor: string | undefined; let pages = 0;
   do {
-    // Your own calendar comes from /calendar/events, which also hides events removed from a synced calendar.
     const r = owner === 'me' && useCalendarRoute
       ? await get<Page<Activity>>('/calendar/events', { from, to, cursor })
       : await get<Page<Activity>>('/activities', { from, to, done: 'all', limit: 100, cursor, ...(owner === 'me' ? { mine: true } : owner === 'everyone' ? {} : { ownerId: owner }) });
@@ -58,9 +56,8 @@ export function ActivityCalendar({ mode, anchor, owner, type, tick, onOpen, onNe
   useEffect(() => { void load(); }, [load, tick]);
   const shown = items.filter((a) => type === 'all' || a.type === type);
   const byDay = useMemo(() => { const m = new Map<string, Activity[]>(); for (const a of shown) m.set(a.dueDate, [...(m.get(a.dueDate) ?? []), a]); return m; }, [shown]);
-  const movable = (a: Activity) => can('activities:write') && canModify(a, me.user.id, can);
+  const movable = (a: Activity) => can('activities:update') && canModify(a, me.user.id, can);
 
-  // Moves and ticks show at once, then are saved; a refusal puts the activity back and says why.
   const change = async (a: Activity, p: Partial<Activity>, call: () => Promise<unknown>) => {
     const before = items; setItems(items.map((x) => (x.id === a.id ? { ...x, ...p } : x)));
     try { await call(); setError(undefined); void load(); } catch (e) { setItems(before); setError(e); }

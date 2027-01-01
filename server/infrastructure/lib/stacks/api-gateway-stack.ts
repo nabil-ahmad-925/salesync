@@ -21,8 +21,6 @@ export class ApiGatewayStack extends cdk.Stack {
 
   constructor(scope: Construct, id: string, props: ApiGatewayStackProps) {
     super(scope, id, props);
-                                                                                                                         
-                                                                                                                       
     const authorizer = new HttpLambdaAuthorizer('Authorizer', props.authorizerFunction, {
       responseTypes: [HttpLambdaResponseType.SIMPLE], identitySource: ['$request.header.Authorization'], resultsCacheTtl: cdk.Duration.seconds(60),
     });
@@ -114,7 +112,10 @@ export class ApiGatewayStack extends cdk.Stack {
         ['DELETE', '/inbox/drafts/{id}'], ['POST', '/inbox/drafts/{id}/send'], ['GET', '/email-templates'], ['POST', '/email-templates'],
         ['PATCH', '/email-templates/{id}'], ['DELETE', '/email-templates/{id}'],
       ],
-      tenants: [['GET', '/platform/access'], ['GET', '/tenants'], ['POST', '/tenants'], ['POST', '/tenants/{id}/resend-invite']],
+      tenants: [
+        ['GET', '/platform/access'], ['GET', '/tenants'], ['POST', '/tenants'], ['POST', '/tenants/{id}/resend-invite'],
+        ['GET', '/tenants/{id}/roles'], ['POST', '/tenants/{id}/roles'], ['PATCH', '/tenants/{id}/roles/{roleId}'], ['DELETE', '/tenants/{id}/roles/{roleId}'],
+      ],
       'sample-data': [['GET', '/sample-data'], ['DELETE', '/sample-data']],
     };
 

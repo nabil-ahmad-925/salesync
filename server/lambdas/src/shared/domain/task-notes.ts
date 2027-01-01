@@ -1,4 +1,3 @@
-// Notes written on a project task. They live beside the task, and the task keeps a count of them.
 import { tables } from '../db/client';
 import { pagedQuery } from '../db/repository';
 import { transact, type TxItem } from '../db/tx';

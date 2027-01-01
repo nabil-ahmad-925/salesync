@@ -11,11 +11,9 @@ import { userRepo } from '../src/shared/db/repos';
 import { getPlatformTenantId, getTenant, listTenants, setPlatformTenantId } from '../src/shared/domain/tenants';
 import { setUpPlatform } from '../src/shared/domain/platform';
 import { getSampleState } from '../src/shared/domain/sample-data';
-// 6 characters with an uppercase letter, a lowercase letter and a number.
 const SIX = /^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)[A-Za-z\d]{6}$/;
 
 const cognito = mockClient(CognitoIdentityProviderClient);
-// Fake Cognito users by email: status as Cognito reports it.
 const accounts = new Map<string, { sub: string; status: 'FORCE_CHANGE_PASSWORD' | 'CONFIRMED' }>();
 let platformAdmin: TestUser; let platformRep: TestUser;
 
@@ -63,13 +61,40 @@ describe('platform admin: companies', () => {
     expect((await call(users, platformAdmin, 'PATCH', `/users/${platformRep.user.id}`, { isActive: false })).status).toBe(403);
     expect((await call(users, platformAdmin, 'PUT', `/users/${platformRep.user.id}/role`, { roleId: platformAdmin.roleId })).status).toBe(403);
     expect((await call(users, platformAdmin, 'POST', `/users/${platformRep.user.id}/resend-invite`)).status).toBe(403);
-    expect((await call(users, platformAdmin, 'GET', '/me')).status).toBe(200); // My account still works
+    expect((await call(users, platformAdmin, 'GET', '/me')).status).toBe(200);
     expect(cognito.commandCalls(AdminCreateUserCommand)).toHaveLength(0);
   });
 
   it('only the platform admin can list or create companies', async () => {
     expect((await call(tenants, platformRep, 'GET', '/tenants')).status).toBe(403);
     expect((await call(tenants, platformRep, 'POST', '/tenants', { companyName: 'X', adminName: 'Y', adminEmail: 'y@x.dev' })).status).toBe(403);
+  });
+
+  it('manages the custom roles of a company, and only the platform admin can', async () => {
+    const make = async (n: string) => (await call(tenants, platformAdmin, 'POST', '/tenants', { companyName: n, adminName: 'A', adminEmail: `${n}@roles.dev` })).body;
+    const [one, two] = [await make('one'), await make('two')];
+    const roles = `/tenants/${one.id}/roles`;
+    const made = await call(tenants, platformAdmin, 'POST', roles, { name: 'Supervisor', permissions: ['deals:read'] });
+    expect(made.status).toBe(201);
+    const names = async (id: string) => (await call(tenants, platformAdmin, 'GET', `/tenants/${id}/roles`)).body.items.map((r: { name: string }) => r.name);
+    expect(await names(one.id)).toContain('Supervisor');
+    expect(await names(two.id)).not.toContain('Supervisor');
+    const items = (await call(tenants, platformAdmin, 'GET', roles)).body.items as { id: string; name: string; isSystem: boolean }[];
+    const admin = asUser({ id: one.adminUserId, tenantId: one.id, email: 'one@roles.dev' }, items.find((r) => r.isSystem && r.name === 'admin')!.id);
+    expect((await call(users, admin, 'GET', `/roles/${made.body.id}`)).body.permissions).toEqual(['deals:read']);
+    expect((await call(deals, { ...admin, roleId: made.body.id }, 'GET', '/deals')).status).toBe(200);
+    expect((await call(deals, { ...admin, roleId: made.body.id }, 'POST', '/deals', {})).status).toBe(403);
+
+    expect((await call(tenants, platformAdmin, 'PATCH', `${roles}/${made.body.id}`, { permissions: ['deals:read', 'leads:read'] })).body.permissions).toEqual(['deals:read', 'leads:read']);
+    expect((await call(tenants, platformAdmin, 'PATCH', `/tenants/${two.id}/roles/${made.body.id}`, { name: 'X' })).status).toBe(404);
+    expect((await call(tenants, platformAdmin, 'POST', roles, { name: 'Bad', permissions: ['roles:create'] })).status).toBe(400);
+    const rep = items.find((r) => r.name === 'rep')!;
+    expect((await call(tenants, platformAdmin, 'PATCH', `${roles}/${rep.id}`, { permissions: [] })).status).toBe(403);
+    expect((await call(tenants, platformAdmin, 'GET', '/tenants/nothing/roles')).status).toBe(404);
+    for (const who of [admin, platformRep]) for (const [m, p, b] of [['GET', roles], ['POST', `/tenants/${two.id}/roles`, { name: 'Y', permissions: ['deals:read'] }], ['PATCH', `${roles}/${made.body.id}`, { name: 'Y' }], ['DELETE', `${roles}/${made.body.id}`]] as [string, string, object?][])
+      expect((await call(tenants, who, m, p, b)).status).toBe(403);
+    expect((await call(tenants, platformAdmin, 'DELETE', `${roles}/${made.body.id}`)).status).toBe(200);
+    expect(await names(one.id)).not.toContain('Supervisor');
   });
 
   it('rejects bad input', async () => {
@@ -84,12 +109,10 @@ describe('platform admin: companies', () => {
     expect(t).toMatchObject({ name: 'Acme Corp', adminEmail: 'ayesha@acme.dev', status: 'active', adminStatus: 'invited', isPlatform: false });
     expect(t.id).not.toBe('test-tenant');
 
-    // Cognito sent the temporary-password email to the admin.
     const invite = cognito.commandCalls(AdminCreateUserCommand)[0]!.args[0].input;
     expect(invite).toMatchObject({ Username: 'ayesha@acme.dev', DesiredDeliveryMediums: ['EMAIL'] });
     expect(invite.TemporaryPassword).toMatch(SIX);
 
-    // The admin's record sits in the new company, with that company's admin role.
     const admin = await runWithTenant(t.id, () => userRepo.require(t.adminUserId, 'user'));
     expect(admin.tenantId).toBe(t.id);
     const newAdmin = asUser(admin, admin.roleId);
@@ -97,18 +120,14 @@ describe('platform admin: companies', () => {
     expect(me.role.name).toBe('admin');
     expect(me.permissions).toContain('users:manage');
 
-    // The company got its own four roles and two pipelines.
     expect((await call(users, newAdmin, 'GET', '/roles')).body.items.map((r: { name: string }) => r.name).sort()).toEqual(['admin', 'manager', 'rep', 'viewer']);
     expect((await call(deals, newAdmin, 'GET', '/pipelines')).body.items.map((p: { name: string }) => p.name).sort()).toEqual(['LinkedIn', 'Upwork']);
-    // Its example records wait for the first open (tests/sample-data.test.ts covers making them).
     expect((await runWithTenant(t.id, getSampleState))?.status).toBe('pending');
 
-    // Separate data: the new admin sees only their own company's people, and is not a platform admin.
     const people = (await call(users, newAdmin, 'GET', '/users')).body.items;
     expect(people.map((u: { email: string }) => u.email)).toEqual(['ayesha@acme.dev']);
     expect((await call(tenants, newAdmin, 'GET', '/platform/access')).body.isPlatformAdmin).toBe(false);
     expect((await call(tenants, newAdmin, 'GET', '/tenants')).status).toBe(403);
-    // ...and the platform's own people list does not include them.
     const platformPeople = await runWithTenant('test-tenant', () => userRepo.all('TYPE#USER', { index: 'GSI2' }));
     expect(platformPeople.some((u) => u.email === 'ayesha@acme.dev')).toBe(false);
   });
@@ -130,7 +149,7 @@ describe('platform admin: companies', () => {
     const list = (await call(tenants, platformAdmin, 'GET', '/tenants')).body.items;
     expect(list.find((x: { id: string }) => x.id === a.id).adminStatus).toBe('invited');
     expect(list.find((x: { id: string }) => x.id === c.id).adminStatus).toBe('active');
-    expect(list[0].id).toBe(c.id); // newest first
+    expect(list[0].id).toBe(c.id);
 
     expect((await call(tenants, platformAdmin, 'POST', `/tenants/${a.id}/resend-invite`)).status).toBe(200);
     expect(cognito.commandCalls(AdminCreateUserCommand).find((x) => x.args[0].input.MessageAction === 'RESEND')!.args[0].input.TemporaryPassword).toMatch(SIX);
@@ -155,11 +174,9 @@ describe('platform setup on deploy (no script, no tenant id to copy)', () => {
     const owner = asUser(admin, admin.roleId);
     expect((await call(tenants, owner, 'GET', '/platform/access')).body).toEqual({ isPlatformAdmin: true });
     expect((await call(deals, owner, 'GET', '/pipelines')).body.items.map((p: { name: string }) => p.name).sort()).toEqual(['LinkedIn', 'Upwork']);
-    // The old platform company's admin is no longer a platform admin.
     expect((await call(tenants, platformAdmin, 'GET', '/platform/access')).body).toEqual({ isPlatformAdmin: false });
 
-    // The next deploy changes nothing: no second email, no second company, no duplicate roles.
-    expect(await runWithTenant(r.tenantId, getSampleState)).toBeNull();   // the platform never gets sample data
+    expect(await runWithTenant(r.tenantId, getSampleState)).toBeNull();
     const again = await setUpPlatform({ adminEmail: 'owner@salesync.dev' }, cognito as never as CognitoIdentityProviderClient);
     expect(again).toEqual({ tenantId: r.tenantId, adminUserId: r.adminUserId, invited: false, createdCompany: false });
     expect(cognito.commandCalls(AdminCreateUserCommand)).toHaveLength(1);

@@ -22,7 +22,6 @@ export const CanvasEdge = z.object({
   id: Id, canvasId: Id, fromNodeId: Id, toNodeId: Id, label: z.string().max(200).nullable(),
   fromSide: Side.nullable(), toSide: Side.nullable(),
 });
-// Rules for what a client SENDS. The stored schemas above stay lenient so that older records still read back.
 // Numbers are bounded because huge values overflow DynamoDB's number type (a 500).
 const FolderName = z.string().trim().min(1).max(120);
 const Title = z.string().trim().min(1).max(200);
@@ -30,7 +29,6 @@ const Tags = z.array(z.string().trim().min(1).max(40)).max(20);
 const Coordinate = z.number().min(-1e7).max(1e7);
 const Size = z.number().positive().max(1e5);
 const Viewport = z.object({ x: Coordinate, y: Coordinate, zoom: z.number().positive().max(100) });
-// Checks only the fields a change actually sends; the merged node is then validated against CanvasNode.
 export const CanvasNodeFieldsInput = z.object({
   x: Coordinate, y: Coordinate, width: Size, height: Size, zIndex: z.number().int().min(-1e9).max(1e9), color: z.string().max(32).nullable(),
   url: z.string().max(2000).refine(isSafeLink, 'Links must be web addresses'),

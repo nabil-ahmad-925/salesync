@@ -1,15 +1,12 @@
 import { z } from 'zod';
 
-// Cognito sub: the full 36-character ID Cognito gives each user. It is stored exactly as Cognito returns it.
 export const CognitoSub = z.guid();
-// Records we create use 26-character ULIDs; fields that point to a user (createdBy, ownerId, ...) hold the Cognito sub.
 export const Id = z.union([z.string().length(26), CognitoSub]);        
 export const IsoTimestamp = z.string().datetime();
 // IsoDate and Money describe STORED records and stay lenient: rows saved before a rule was tightened must still read back,
 // because one unreadable row fails a whole list. Rules for what a client SENDS are InputIsoDate and InputMoney.
 export const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const Money = z.object({ amount: z.number().finite(), currency: z.string().length(3) });
-// Shape AND a real calendar day: rejects 2024-02-30 and month 13.
 export const isRealCalendarDate = (s: string): boolean => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
   if (!m) return false;

@@ -7,7 +7,6 @@ import { badRequest, notFound } from './errors';
 
 const AdHoc = z.object({ match: z.enum(['all', 'any']).default('all'), conditions: z.array(FilterCondition).max(20) });
 
-                                                                                                                                           
 export async function resolveFilter<T>(req: Req, allowed: Record<string, string>): Promise<((item: T) => boolean) | undefined> {
   const conditions: Condition[] = paramConditions(req.query, allowed);
   let match: 'all' | 'any' = 'all';
@@ -25,7 +24,6 @@ export async function resolveFilter<T>(req: Req, allowed: Record<string, string>
     if (f.match === 'any' && conditions.length === 0) match = 'any';
     conditions.push(...f.conditions);
     if (f.match === 'any' && conditions.length > f.conditions.length) {
-                                                                         
       const qp = buildFilter<T>('all', conditions.slice(0, conditions.length - f.conditions.length));
       const sf = buildFilter<T>('any', f.conditions);
       return (item) => (qp ? qp(item) : true) && (sf ? sf(item) : true);

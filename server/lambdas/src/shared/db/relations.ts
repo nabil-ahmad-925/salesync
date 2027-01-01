@@ -8,7 +8,6 @@ export interface Parent { type: ParentType; id: string }
 
 const relSk = (p: Parent) => `REL#${p.type}#${p.id}`;
 
-                                                                                                   
 export function relPut(childPk: string, parent: Parent): TxItem {
   return {
     Put: {
@@ -36,7 +35,6 @@ export async function currentParents(childPk: string): Promise<Parent[]> {
   });
 }
 
-                                                                                                               
 export async function syncRelations(childPk: string, desired: Parent[]): Promise<TxItem[]> {
   const want = dedupe(desired);
   const have = await currentParents(childPk);
@@ -48,7 +46,6 @@ export async function syncRelations(childPk: string, desired: Parent[]): Promise
   ];
 }
 
-                                                                                                
 export async function listChildIds(parent: Parent, childPrefix: string, opts: { limit?: number; cursor?: string; forward?: boolean } = {}) {
   const page = await pagedQuery(
     { index: 'GSI3', pk: relSk(parent), skBegins: childPrefix, limit: opts.limit ?? 100, cursor: opts.cursor, forward: opts.forward },
