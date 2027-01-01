@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react';
 import { post } from '@/lib/api/client';
 import { DEV_BYPASS } from '@/lib/auth';
-import { Button, ErrorBox, Field } from '@/components/ui';
+import { go } from '@/lib/nav';
+import { Button, ErrorBox, Field, Loading } from '@/components/ui';
 
 type Target = { provider: 'google' | 'microsoft'; kinds: ('mail' | 'calendar')[]; shared: boolean; back: string };
 const NAME = { google: 'Google', microsoft: 'Microsoft' };
@@ -16,7 +17,7 @@ export default function ConnectAccount() {
     setTarget({ provider: q.get('provider') === 'microsoft' ? 'microsoft' : 'google', kinds: kinds.length ? kinds : ['calendar'], shared: q.get('shared') === '1',
       back: ['/calendar/', '/inbox/', '/settings/'].includes(back) ? back : '/settings/' });
   }, []);
-  if (!target) return null;
+  if (!target) return <Loading />;
   const { provider, kinds, shared, back } = target;
   const what = kinds.includes('mail') ? (kinds.includes('calendar') ? 'email and calendar' : 'email') : 'calendar';
 
@@ -38,7 +39,7 @@ export default function ConnectAccount() {
       <ErrorBox error={error} />
       <Field label={`${NAME[provider]} email address`}><input type="email" required autoFocus autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" /></Field>
       <div className="actions">
-        <Button type="button" onClick={() => window.location.assign(back)}>Cancel</Button>
+        <Button type="button" onClick={() => go(back)}>Cancel</Button>
         <Button type="submit" variant="primary" busy={busy} disabled={!email.trim()}>Continue to {NAME[provider]}</Button>
       </div>
     </form>

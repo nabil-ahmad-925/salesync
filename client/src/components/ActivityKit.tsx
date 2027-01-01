@@ -1,7 +1,10 @@
 'use client';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { get } from '@/lib/api/client';
 import { Icon, type IconName } from './icons';
+import { Loading } from './ui';
+import { localDay } from '@/lib/dates';
+export { Drop } from './Menu';
 import type { Activity } from '@shared/types/activity';
 import type { Permission } from '@shared/types/permissions';
 
@@ -18,7 +21,7 @@ export const PriorityBadge = ({ p }: { p: Priority | null | undefined }) => {
   return x ? <span className={x.cls}><Icon name={x.icon} size={12} />{x.label.toUpperCase()}</span> : null;
 };
 
-export const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const iso = localDay;
 export const parseDay = (s: string) => { const [y, m, d] = s.split('-').map(Number) as [number, number, number]; return new Date(y, m - 1, d); };
 export const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(d.getDate() + n); return x; };
 export const weekStartOf = (d: Date) => addDays(d, -d.getDay());
@@ -63,46 +66,35 @@ export function useLinked(items: Activity[]) {
   return names;
 }
 
-export function Drop({ trigger, children, align = 'left', width }: { trigger: (toggle: () => void, open: boolean) => ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right'; width?: number }) {
-  const [open, setOpen] = useState(false); const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
-    document.addEventListener('mousedown', h); document.addEventListener('keydown', k);
-    return () => { document.removeEventListener('mousedown', h); document.removeEventListener('keydown', k); };
-  }, [open]);
-  return <div style={{ position: 'relative' }} ref={ref}>{trigger(() => setOpen(!open), open)}
-    {open && <div className="menu drop" style={{ ...(align === 'left' ? { left: 0, right: 'auto' } : {}), ...(width ? { width } : {}) }}>{children(() => setOpen(false))}</div>}</div>;
-}
-
 export interface Ref { kind: LinkKind; id: string; name: string }
 const KIND_ICON: Record<LinkKind, IconName> = { deals: 'dollar', leads: 'leads', contacts: 'contact', organizations: 'org' };
 export function LinkPicker({ kinds, value, onChange, placeholder, icon, multi, autoFocus }: { kinds: LinkKind[]; value: Ref[]; onChange: (v: Ref[]) => void; placeholder: string; icon: IconName; multi?: boolean; autoFocus?: boolean }) {
-  const [q, setQ] = useState(''); const [opts, setOpts] = useState<Ref[]>([]); const [open, setOpen] = useState(false); const [err, setErr] = useState(false);
+  const [q, setQ] = useState(''); const [opts, setOpts] = useState<Ref[]>([]); const [open, setOpen] = useState(false); const [err, setErr] = useState(false); const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (q.trim().length < 2) { setOpts([]); return; }
+    if (q.trim().length < 2) { setOpts([]); setBusy(false); return; }
+    let live = true; setBusy(true);
     const t = setTimeout(() => {
       get<{ contacts: { id: string; name: string }[]; organizations: { id: string; name: string }[]; leads: { id: string; title: string }[]; deals: { id: string; title: string }[] }>('/search', { q: q.trim() })
-        .then((r) => { setErr(false); setOpts([
+        .then((r) => { if (!live) return; setErr(false); setOpts([
           ...(kinds.includes('deals') ? r.deals.map((x) => ({ kind: 'deals' as const, id: x.id, name: x.title })) : []),
           ...(kinds.includes('leads') ? r.leads.map((x) => ({ kind: 'leads' as const, id: x.id, name: x.title })) : []),
           ...(kinds.includes('contacts') ? r.contacts.map((x) => ({ kind: 'contacts' as const, id: x.id, name: x.name })) : []),
           ...(kinds.includes('organizations') ? r.organizations.map((x) => ({ kind: 'organizations' as const, id: x.id, name: x.name })) : []),
         ].filter((o) => !value.some((v) => v.id === o.id))); })
-        .catch(() => { setErr(true); setOpts([]); });
+        .catch(() => { if (live) { setErr(true); setOpts([]); } }).finally(() => { if (live) setBusy(false); });
     }, 220);
-    return () => clearTimeout(t);
+    return () => { live = false; clearTimeout(t); };
   }, [q, kinds, value]);
   const full = !multi && value.length > 0;
   return (
-    <div className="linkpick" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false); }}>
+    <div className="linkpick" data-noguard onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false); }}>
       <Icon name={icon} size={16} className="lp-icon" />
       {value.map((v) => <span key={v.id} className="lp-chip">{kinds.length > 1 && <Icon name={KIND_ICON[v.kind]} size={13} />}{v.name || '…'}<button type="button" aria-label={`Remove ${v.name}`} onClick={() => onChange(value.filter((x) => x.id !== v.id))}><Icon name="x" size={12} /></button></span>)}
       {!full && <input value={q} placeholder={value.length ? '' : placeholder} aria-label={placeholder} autoFocus={autoFocus} onFocus={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); }} />}
       {open && !full && q.trim().length >= 2 && <div className="lp-menu" role="listbox">
         {opts.map((o) => <button type="button" key={o.id} role="option" aria-selected={false} onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(multi ? [...value, o] : [o]); setQ(''); setOpts([]); }}><Icon name={KIND_ICON[o.kind]} size={15} />{o.name}<span className="muted">{o.kind === 'deals' ? 'Deal' : o.kind === 'leads' ? 'Lead' : ''}</span></button>)}
-        {opts.length === 0 && <div className="muted" style={{ padding: '8px 10px' }}>{err ? 'Search is not available for your role.' : 'No matches'}</div>}
+        {busy && <Loading small label="Searching…" />}
+        {!busy && opts.length === 0 && <div className="muted" style={{ padding: '8px 10px' }}>{err ? 'Search is not available for your role.' : 'No matches'}</div>}
       </div>}
     </div>
   );

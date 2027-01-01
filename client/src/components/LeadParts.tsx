@@ -1,12 +1,15 @@
 'use client';
+import { go } from '@/lib/nav';
+import { ask } from '@/lib/feedback';
 import { useEffect, useState, type ReactNode } from 'react';
 import { get, post, patch, del } from '@/lib/api/client';
 import { useFetch } from '@/lib/hooks';
-import { Badge, Button, DetailLink, ErrorBox, Field, Modal, dateOnly, money, useAction } from './ui';
+import { Badge, Button, DetailLink, ErrorBox, Field, Loading, Modal, dateOnly, money, useAction } from './ui';
 import { Pop, useMe } from './AppShell';
 import { Icon, type IconName } from './icons';
 import { useRef_ } from './Ref';
 import { RecordTabs } from './RecordTabs';
+import { currencyOptions } from '@/lib/currency';
 import { KV, Line, Section } from './Detail';
 import type { Lead } from '@shared/types/lead';
 import type { Contact } from '@shared/types/contact';
@@ -19,8 +22,6 @@ type Named = { id?: string; name: string };
 type ContactPoint = Contact['phones'][number];
 const points = (list?: ContactPoint[]): ContactPoint[] => (list?.length ? list.map((p) => ({ ...p })) : [{ value: '', label: 'work', primary: true }]);
 const kept = (list: ContactPoint[]) => { const full = list.filter((p) => p.value.trim()); const main = Math.max(0, full.findIndex((p) => p.primary)); return full.map((p, i) => ({ value: p.value.trim(), label: p.label, primary: i === main })); };
-const CURRENCIES = ['PKR', 'USD', 'EUR', 'GBP', 'AED', 'SAR', 'INR', 'CAD', 'AUD'];
-const currencyName = (code: string) => { try { return `${code} · ${new Intl.DisplayNames(undefined, { type: 'currency' }).of(code)}`; } catch { return code; } };
 
 function leadFormProblem(f: { title: string; amount: string; currency: string; sourceChannelRef: string }): string | null {
   if (!f.title.trim()) return 'Enter a title.';
@@ -49,6 +50,7 @@ export function LeadForm({ lead, onClose, onSaved }: { lead?: LeadFull; onClose:
   const [had, setHad] = useState(JSON.stringify([kept(points(lead?.contact?.phones)), kept(points(lead?.contact?.emails))]));
   // An existing person's details are not sent to a role that cannot read contacts, so they must not look empty and editable.
   const hidden = !!contact.id && !can('contacts:read');
+  const [reading, setReading] = useState(false);
   const [titled, setTitled] = useState(!!lead);
   const leadLabels = ref.labels.filter((l) => l.entityTypes.includes('lead') || f.labelIds.includes(l.id));
   const owners = ref.users.some((u) => u.id === f.ownerId) ? ref.users : [...ref.users, { id: f.ownerId, name: f.ownerId === me.user.id ? me.user.name : 'Current owner', email: '', avatarUrl: null }];
@@ -61,10 +63,11 @@ export function LeadForm({ lead, onClose, onSaved }: { lead?: LeadFull; onClose:
     if (next.id === contact.id) return;
     const blank = () => { setPhones(points()); setEmails(points()); setHad(JSON.stringify([[], []])); };
     if (!next.id) { if (contact.id) blank(); return; }
+    setReading(true);
     void get<Contact & { organization?: { id: string; name: string } | null }>(`/contacts/${next.id}`).then((c) => {
       setPhones(points(c.phones)); setEmails(points(c.emails)); setHad(JSON.stringify([kept(points(c.phones)), kept(points(c.emails))]));
       if (c.organization) setOrg((o) => (o.name ? o : { id: c.organization!.id, name: c.organization!.name }));
-    }).catch(blank);
+    }).catch(blank).finally(() => setReading(false));
   };
 
   const save = () => a.run(async () => {
@@ -107,7 +110,7 @@ export function LeadForm({ lead, onClose, onSaved }: { lead?: LeadFull; onClose:
           <NameField label="Organization" icon="org" kind="organizations" value={org} onChange={setOrg} canCreate={can('organizations:create')} />
           <Field label="Title"><input aria-label="Title" value={title} maxLength={200} onChange={(e) => { setTitled(true); setF({ ...f, title: e.target.value }); }} /></Field>
           <div className="row"><Field label="Value"><input aria-label="Value" type="number" min={0} step="any" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
-            <Field label="Currency"><select aria-label="Currency" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}>{[...new Set([f.currency, ...CURRENCIES])].map((c) => <option key={c} value={c}>{currencyName(c)}</option>)}</select></Field></div>
+            <Field label="Currency"><select aria-label="Currency" value={f.currency} onChange={(e) => setF({ ...f, currency: e.target.value })}>{currencyOptions(f.currency).map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}</select></Field></div>
           <Field label="Labels">{leadLabels.length ? <div className="chips">{leadLabels.map((l) => <label key={l.id} className="chip"><input type="checkbox" checked={f.labelIds.includes(l.id)} onChange={(e) => toggleLabel(l.id, e.target.checked)} /> {l.name}</label>)}</div> : <span className="muted">No lead labels yet. Add them in Settings.</span>}</Field>
           <Field label="Owner"><select aria-label="Owner" value={f.ownerId} onChange={(e) => setF({ ...f, ownerId: e.target.value })}>{owners.map((u) => <option key={u.id} value={u.id}>{u.name}{u.id === me.user.id ? ' (You)' : ''}</option>)}</select></Field>
           <Field label="Expected close date"><input aria-label="Expected close date" type="date" value={f.expectedCloseDate} onChange={(e) => setF({ ...f, expectedCloseDate: e.target.value })} /></Field>
@@ -116,33 +119,34 @@ export function LeadForm({ lead, onClose, onSaved }: { lead?: LeadFull; onClose:
         </div>
         <div className="person">
           <div className="grouphead">Person</div>
-          {hidden ? <p className="muted">Your role cannot see this person&apos;s phone and email.</p> : <>
+          {hidden ? <p className="muted">Your role cannot see this person&apos;s phone and email.</p> : reading ? <Loading small label="Loading their details…" /> : <>
             <PointFields label="Phone" type="tel" values={phones} onChange={setPhones} disabled={!contact.name.trim()} />
             <PointFields label="Email" type="email" values={emails} onChange={setEmails} disabled={!contact.name.trim()} /></>}
           {!contact.name.trim() && <p className="muted">Enter a contact person to add their phone and email.</p>}
         </div>
       </div>
       {problem && title !== '' && <div className="muted" role="status" style={{ marginBottom: 8 }}>{problem}</div>}
-      <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!!problem} onClick={() => void save()}>Save</Button></div>
+      <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!!problem || reading} onClick={() => void save()}>Save</Button></div>
     </Modal>
   );
 }
 
 function NameField({ label, icon, kind, value, onChange, canCreate }: { label: string; icon: IconName; kind: 'contacts' | 'organizations'; value: Named; onChange: (v: Named) => void; canCreate: boolean }) {
-  const [options, setOptions] = useState<{ id: string; name: string }[]>([]); const [open, setOpen] = useState(false);
+  const [options, setOptions] = useState<{ id: string; name: string }[]>([]); const [open, setOpen] = useState(false); const [busy, setBusy] = useState(false);
   useEffect(() => {
     const q = value.name.trim();
-    if (value.id || q.length < 2) { setOptions([]); return; }
-    const t = setTimeout(() => get<{ items: { id: string; name: string }[] }>(`/${kind}`, { q, limit: 8 }).then((r) => setOptions(r.items)).catch(() => setOptions([])), 250);
-    return () => clearTimeout(t);
+    if (value.id || q.length < 2) { setOptions([]); setBusy(false); return; }
+    let live = true; setBusy(true);
+    const t = setTimeout(() => get<{ items: { id: string; name: string }[] }>(`/${kind}`, { q, limit: 8 }).then((r) => { if (live) setOptions(r.items); }).catch(() => { if (live) setOptions([]); }).finally(() => { if (live) setBusy(false); }), 250);
+    return () => { live = false; clearTimeout(t); };
   }, [value.id, value.name, kind]);
   return (
     <Field label={label}>
       <div className="namebox">
         <Icon name={icon} size={15} />
         <input aria-label={label} value={value.name} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 200)} onChange={(e) => { onChange({ name: e.target.value }); setOpen(true); }} />
-        {!value.id && value.name.trim() && <span className="chip">{canCreate ? 'New' : 'Not found'}</span>}
-        {open && options.length > 0 && <div className="lp-menu">{options.map((o) => <button type="button" key={o.id} onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(o); setOpen(false); }}>{o.name}</button>)}</div>}
+        {!value.id && value.name.trim() && !busy && <span className="chip">{canCreate ? 'New' : 'Not found'}</span>}
+        {open && (busy || options.length > 0) && <div className="lp-menu">{busy ? <Loading small label="Searching…" /> : options.map((o) => <button type="button" key={o.id} onMouseDown={(e) => e.preventDefault()} onClick={() => { onChange(o); setOpen(false); }}>{o.name}</button>)}</div>}
       </div>
     </Field>
   );
@@ -173,7 +177,7 @@ export function ConvertModal({ lead, onClose }: { lead: Lead; onClose: () => voi
       <ErrorBox error={a.error} />
       <Field label="Pipeline"><select value={pipelineId} onChange={(e) => setPipeline(e.target.value)}>{visible.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
       <Field label="Stage"><select value={stageId} onChange={(e) => setStage(e.target.value)}>{stages.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
-      <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!stageId} onClick={() => a.run(async () => { const r = await post<{ deal: { id: string } }>(`/leads/${lead.id}/convert`, { pipelineId, stageId }); window.location.href = `/deals/${r.deal.id}/`; })}>Convert</Button></div>
+      <div className="actions"><Button onClick={onClose}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!stageId} onClick={() => a.run(async () => { const r = await post<{ deal: { id: string } }>(`/leads/${lead.id}/convert`, { pipelineId, stageId }); go(`/deals/${r.deal.id}/`); })}>Convert</Button></div>
     </Modal>
   );
 }
@@ -212,7 +216,7 @@ export function useLeadActions(l: LeadFull, reload: () => Promise<unknown> | voi
   const canEdit = can('leads:update') && !l.convertedDealId;
   const canDelete = can('leads:delete') || (can('leads:delete_own') && l.ownerId === me.user.id);
   const archive = () => a.run(async () => { await post(`/leads/${l.id}/${l.isArchived ? 'unarchive' : 'archive'}`); await reload(); });
-  const remove = () => a.run(async () => { if (confirm('Delete this lead?')) { await del(`/leads/${l.id}`); afterDelete(); } });
+  const remove = async () => { if (await ask('Delete this lead?')) await a.run(async () => { await del(`/leads/${l.id}`); afterDelete(); }); };
   const modal = <>
     {convert && <ConvertModal lead={l} onClose={() => setConvert(false)} />}
     {edit && <LeadForm lead={l} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); void reload(); }} />}
@@ -266,9 +270,9 @@ function DrawerLeft({ l, refresh, onClose, onChanged }: { l: LeadFull; refresh: 
       </div>
       <div className="scroll" style={{ padding: '0 18px 14px' }}><DrawerSections l={l} onEdit={act.openEdit} /><ErrorBox error={act.a.error} /></div>
       <footer>
-        <Pop trigger={(t) => <button className="btn icon" onClick={t} aria-label="More"><Icon name="more" size={18} /></button>} align="left">{act.canDelete ? <button style={{ color: 'var(--bad)' }} onClick={act.remove}><Icon name="trash" size={16} /> Delete lead</button> : <span className="muted" style={{ padding: 8 }}>No actions</span>}</Pop>
+        <Pop trigger={(t) => <button className="btn icon" onClick={t} aria-label="More" disabled={act.a.busy}><Icon name="more" size={18} /></button>} align="left">{act.canDelete ? <button style={{ color: 'var(--bad)' }} onClick={act.remove}><Icon name="trash" size={16} /> Delete lead</button> : <span className="muted" style={{ padding: 8 }}>No actions</span>}</Pop>
         <div style={{ flex: 1 }} />
-        {act.canWrite && <button className="btn icon" onClick={act.archive} aria-label={l.isArchived ? 'Unarchive' : 'Archive'} title={l.isArchived ? 'Unarchive' : 'Archive'}><Icon name="archive" size={18} /></button>}
+        {act.canWrite && <Button className="icon" busy={act.a.busy} onClick={act.archive} aria-label={l.isArchived ? 'Unarchive' : 'Archive'} title={l.isArchived ? 'Unarchive' : 'Archive'}><Icon name="archive" size={18} /></Button>}
         {l.convertedDealId ? <a className="btn primary" href={`/deals/${l.convertedDealId}/`}>View deal</a> : act.canConvert && <Button variant="primary" onClick={act.openConvert}>Convert to deal</Button>}
       </footer>
       {act.modal}
@@ -278,13 +282,13 @@ function DrawerLeft({ l, refresh, onClose, onChanged }: { l: LeadFull; refresh: 
 
 export function LeadDrawer({ id, onClose, onChanged, onPrev, onNext }: { id: string; onClose: () => void; onChanged: () => void; onPrev?: () => void; onNext?: () => void }) {
   const { data: l, error, reload } = useFetch(() => get<LeadFull>(`/leads/${id}`), [id]);
-  useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.overlay')) onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   const refresh = async () => { await reload(); onChanged(); };
   return (
     <div className="drawer-wrap" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="drawer" role="dialog" aria-label="Lead">
         <div className="dnav"><button onClick={onClose} aria-label="Close"><Icon name="x" size={20} /></button><button onClick={onPrev} disabled={!onPrev} aria-label="Previous lead"><Icon name="chevronUp" size={18} /></button><button onClick={onNext} disabled={!onNext} aria-label="Next lead"><Icon name="chevronDown" size={18} /></button></div>
-        {l ? <DrawerLeft l={l} refresh={refresh} onClose={onClose} onChanged={onChanged} /> : <div className="l"><div className="scroll">{error ? <ErrorBox error={error} /> : <div className="empty">Loading…</div>}</div></div>}
+        {l ? <DrawerLeft l={l} refresh={refresh} onClose={onClose} onChanged={onChanged} /> : <div className="l"><div className="scroll">{error ? <ErrorBox error={error} /> : <Loading />}</div></div>}
         <div className="r">{l && <RecordTabs key={l.id} kind="lead" id={l.id} leadId={l.id} contactId={l.contactId} organizationId={l.organizationId} onChanged={refresh} compact notesFirst quickSchedule />}</div>
       </div>
     </div>

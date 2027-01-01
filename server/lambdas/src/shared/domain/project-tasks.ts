@@ -24,7 +24,7 @@ const linkPut = (t: ProjectTask, userId: string): TxItem => ({
 });
 const linkDelete = (taskId: string, userId: string): TxItem => ({ Delete: { TableName: tables.projectTasks, Key: { PK: `PTASK#${taskId}`, SK: `ASSIGNEE#${userId}` } } });
 
-function projectGuard(projectId: string, deltas: { total: number; done: number } | null, bypass = false): TxItem {
+function projectGuard(projectId: string, deltas: { total: number; done: number } | null, bypass = false, completed: 'any' | 'refuse' | 'reopen' = 'any'): TxItem {
   const names: Record<string, string> = {};
   const values: Record<string, unknown> = {};
   let condition = 'attribute_exists(pk)';
@@ -33,19 +33,37 @@ function projectGuard(projectId: string, deltas: { total: number; done: number }
     Object.assign(values, { ':nul': null, ':no': false });
     condition += ' AND (attribute_not_exists(#del) OR #del = :nul) AND (attribute_not_exists(#ds) OR #ds = :nul) AND #arch = :no';
   }
+  if (completed === 'refuse') {
+    Object.assign(names, { '#co': 'completedOn' }); Object.assign(values, { ':nul': null });
+    condition += ' AND (attribute_not_exists(#co) OR #co = :nul)';
+  }
   const Key = { PK: `PROJECT#${projectId}`, SK: 'META' };
   const opt = (o: Record<string, unknown>) => (Object.keys(o).length ? o : undefined);
   if (!deltas || (deltas.total === 0 && deltas.done === 0)) {
     return { ConditionCheck: { TableName: tables.projects, Key, ConditionExpression: condition, ExpressionAttributeNames: opt(names) as Record<string, string>, ExpressionAttributeValues: opt(values) } };
   }
+  let set = '';
+  if (completed === 'reopen') {
+    Object.assign(names, { '#co': 'completedOn', '#ver': 'version', '#up': 'updatedAt' }); Object.assign(values, { ':nul': null, ':zero': 0, ':one': 1, ':now': nowIso() });
+    set = 'SET #co = :nul, #up = :now, #ver = if_not_exists(#ver, :zero) + :one ';
+  }
   return {
     Update: {
-      TableName: tables.projects, Key, UpdateExpression: 'ADD #t :t, #dn :d', ConditionExpression: condition,
+      TableName: tables.projects, Key, UpdateExpression: `${set}ADD #t :t, #dn :d`, ConditionExpression: condition,
       ExpressionAttributeNames: { ...names, '#t': 'taskCount', '#dn': 'doneTaskCount' }, ExpressionAttributeValues: { ...values, ':t': deltas.total, ':d': deltas.done },
     },
   };
 }
-const GUARD_MSG = 'Project is archived or being deleted';
+const GUARD_MSG = 'Project is archived, being deleted or was just completed';
+
+function reopening(project: PortfolioProject, agreed: boolean | undefined, mayReopen: boolean): 'refuse' | 'reopen' {
+  if (!project.completedOn) return 'refuse';
+  if (!mayReopen) throw conflict('This project is completed. Ask someone who can edit projects to reopen it first.');
+  if (!agreed) throw new HttpError('project_completed', `"${project.title}" is completed. Reopen it to do this.`);
+  return 'reopen';
+}
+const reopenedEvent = (project: PortfolioProject, actorId: string): TxItem =>
+  eventItem({ entityType: 'project', entityId: project.id, actorId, type: 'updated', changes: [{ field: 'completedOn', from: project.completedOn, to: null }] });
 
 export async function assertTaskReferences(input: { phaseId?: string | null; assigneeIds?: string[] }): Promise<void> {
   if (input.phaseId) await requireColumn(input.phaseId).catch(() => { throw notFound('phase'); });
@@ -76,7 +94,6 @@ async function assertParent(projectId: string, parentId: string): Promise<void> 
   if (parent.parentId) throw badRequest('A subtask cannot have subtasks of its own');
 }
 
-/** Deletes a task and its subtasks, subtasks first, so a failure never leaves one without its parent. */
 export async function deleteTaskTree(task: ProjectTask, actorId: string): Promise<void> {
   if (!task.parentId) {
     for (const done of [false, true]) {
@@ -92,9 +109,10 @@ export async function deleteTaskTree(task: ProjectTask, actorId: string): Promis
   await deleteTask(task, actorId);
 }
 
-export async function createTask(input: CreateProjectTaskInput, actorId: string): Promise<ProjectTask> {
+export async function createTask(input: CreateProjectTaskInput, actorId: string, mayReopen = true): Promise<ProjectTask> {
   const project = await requireLiveProject(input.projectId);
   if (project.isArchived) throw conflict('Project is archived; unarchive it before adding tasks');
+  const completed = reopening(project, input.reopenProject, mayReopen);
   assertDateRange(input.startDate, input.dueDate);
   await assertTaskReferences(input);
   if (input.parentId) await assertParent(input.projectId, input.parentId);
@@ -109,8 +127,9 @@ export async function createTask(input: CreateProjectTaskInput, actorId: string)
   };
   const items = [
     projectTaskRepo.buildPut(task), ...task.assigneeIds.map((u) => linkPut(task, u)),
-    projectGuard(task.projectId, { total: 1, done: done ? 1 : 0 }),
+    projectGuard(task.projectId, { total: 1, done: done ? 1 : 0 }, false, completed),
     eventItem({ entityType: 'project_task', entityId: task.id, actorId, type: 'created', meta: { projectId: task.projectId, subject: task.subject } }),
+    ...(completed === 'reopen' ? [reopenedEvent(project, actorId)] : []),
   ];
   assertTxSize(items);
   await transactRetrying(items, (idx) => (idx === 1 + task.assigneeIds.length ? conflict(GUARD_MSG) : undefined));
@@ -128,7 +147,7 @@ export function planAssigneeLinks(existing: ProjectTask, next: ProjectTask): { p
 }
 
 export async function updateTask(existing: ProjectTask, input: UpdateProjectTaskInput, actorId: string): Promise<ProjectTask> {
-  const { version, ...patch } = input;
+  const { version, reopenProject, ...patch } = input;
   const next0 = { ...existing, ...patch };
   assertDateRange(next0.startDate, next0.dueDate);
   await assertTaskReferences({ phaseId: patch.phaseId, assigneeIds: patch.assigneeIds });
@@ -139,14 +158,17 @@ export async function updateTask(existing: ProjectTask, input: UpdateProjectTask
   if (patch.assigneeIds) fields.assigneeIds = [...new Set(patch.assigneeIds)];
   if (patch.done !== undefined) fields.doneAt = patch.done ? (existing.done ? existing.doneAt : nowIso()) : null;
 
+  const project = existing.done && patch.done === false ? await requireLiveProject(existing.projectId) : null;
+  const completed = project ? reopening(project, reopenProject, true) : 'any';
   const { item, next } = projectTaskRepo.buildUpdate(existing, fields, { expectedVersion: version });
   const plan = planAssigneeLinks(existing, next);
   const links: TxItem[] = [...plan.put.map((u) => linkPut(next, u)), ...plan.remove.map((u) => linkDelete(existing.id, u))];
   const doneDelta = (next.done ? 1 : 0) - (existing.done ? 1 : 0);
   const changes = diffChanges(existing, next, TASK_EVENT_FIELDS);
   const items = [
-    item, ...links, projectGuard(existing.projectId, { total: 0, done: doneDelta }),
+    item, ...links, projectGuard(existing.projectId, { total: 0, done: doneDelta }, false, completed),
     ...(changes.length ? [eventItem({ entityType: 'project_task', entityId: existing.id, actorId, type: 'updated', changes, meta: { projectId: existing.projectId } })] : []),
+    ...(project && completed === 'reopen' ? [reopenedEvent(project, actorId)] : []),
   ];
   assertTxSize(items);
   await transactRetrying(items, (idx) => (idx === 1 + links.length ? conflict(GUARD_MSG) : undefined));

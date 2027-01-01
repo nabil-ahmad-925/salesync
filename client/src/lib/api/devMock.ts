@@ -1,3 +1,5 @@
+import { localDay } from '../dates';
+import { ApiError } from './client';
 const ts = '2026-12-17T10:40:00.000Z';
 const stageNames: [string, number, number | null][] = [['Qualified', 20, 7], ['Demo Scheduled', 40, null], ['Demo Completed', 60, null], ['Proposal Made', 70, null], ['Negotiations', 85, null], ['Contract Signed', 95, null]];
 const stages = stageNames.map(([name, probability, rottenAfterDays], i) => ({ id: `s${i}`, pipelineId: 'p1', name, order: i, probability, rottenAfterDays }));
@@ -12,7 +14,7 @@ const org = (id: string, name: string) => ({ id, name, ownerId: 'u1', followerId
 const lead = { id: 'le1', title: 'kjhg', ownerId: 'u1', labelIds: ['l1'], value: { amount: 455, currency: 'PKR' }, expectedCloseDate: '2026-12-09', contactId: 'pe1', organizationId: 'o1', sourceOrigin: 'manual', sourceChannelId: 'c1', sourceChannelRef: null, nextActivityId: null, nextActivityAt: null, totalActivities: 0, doneActivities: 0, undoneActivities: 0, lastActivityAt: null, isArchived: false, archivedAt: null, convertedDealId: null, convertedAt: null, sequenceIds: [], bccToken: 'x', createdAt: ts, updatedAt: ts, createdBy: 'u1', deletedAt: null };
 
 function mockInsights(q: Record<string, string | number | boolean | null | undefined>) {
-  const day = (d: Date) => d.toISOString().slice(0, 10);
+  const day = (d: Date) => localDay(d);
   const to = String(q.to || day(new Date())); const from = String(q.from || day(new Date(Date.parse(to) - 29 * 86_400_000)));
   const chans = [{ id: 'c1', name: 'LinkedIn', color: '#0a66c2', k: 1 }, { id: 'c2', name: 'Upwork', color: '#14a800', k: 0.45 }].filter((c) => !q.channelId || c.id === q.channelId);
   const hash = (s: string) => [...s].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 9973, 7);
@@ -87,7 +89,7 @@ function mockActivityWrite(method: string, path: string, body: unknown): unknown
   return undefined;
 }
 
-const day = (n: number) => { const d = new Date(Date.now() + n * 86_400_000); return d.toISOString().slice(0, 10); };
+const day = (n: number) => { const d = new Date(Date.now() + n * 86_400_000); return localDay(d); };
 const phases = [['ph1', 'Kick-off', '#2563eb'], ['ph2', 'Setup', '#7c3aed'], ['ph3', 'Testing', '#e0a100'], ['ph4', 'Go-Live', '#16a34a']].map(([id, name, color], i) => ({ id: id!, name: name!, color: color!, rank: `r${i}` }));
 const project = (id: string, title: string, columnId: string, extra: Record<string, unknown> = {}) => ({ id, title, columnId, rank: id, summary: '', clientName: null as string | null, liveUrl: null, repoUrl: null, completedOn: null as string | null,
   techStack: [] as string[], tags: [] as string[], startDate: null as string | null, endDate: null as string | null, linkedDealIds: [] as string[], progressSource: 'tasks', memberIds: ['u1'], looms: [], links: [], credentials: [], checklist: [] as { done: boolean }[],
@@ -103,7 +105,8 @@ const pnotes: { id: string; taskId: string; authorId: string; content: string; c
 function shownProject(p: (typeof projects)[number]) {
   const fromList = p.progressSource === 'checklist'; const all = fromList ? p.checklist : ptasks.filter((t) => t.projectId === p.id);
   const done = all.filter((t) => t.done).length;
-  return { ...p, progress: { source: p.progressSource, done, total: all.length, percent: all.length ? Math.round((done / all.length) * 100) : 0 } };
+  const mine = ptasks.filter((t) => t.projectId === p.id);
+  return { ...p, taskCount: mine.length, doneTaskCount: mine.filter((t) => t.done).length, progress: { source: p.progressSource, done, total: all.length, percent: all.length ? Math.round((done / all.length) * 100) : 0 } };
 }
 function listTasks(q: Record<string, unknown>) {
   const status = q.status || 'open'; const who = q.assigneeId === 'me' ? 'u1' : q.assigneeId;
@@ -111,6 +114,7 @@ function listTasks(q: Record<string, unknown>) {
     && (!who || t.assigneeIds.includes(String(who))) && (!q.dueFrom || t.dueDate >= String(q.dueFrom)) && (!q.dueTo || t.dueDate <= String(q.dueTo))).map((t) => ({ ...t }));
 }
 const mailboxes: { id: string; ownerId: string; provider: string; address: string; isShared: boolean; status: string; statusMessage: null; lastSyncAt: string | null; setupPending: boolean }[] = [];
+let templates = [['Intro after a call', 'Good talking to you', true, 'u1'], ['Proposal follow-up', 'Any questions on the proposal?', false, 'u1'], ['Holiday notice', 'We are away next week', true, 'u2']].map(([name, subject, isShared, ownerId], i) => ({ id: `tp${i}`, name, subject, isShared, ownerId, bodyHtml: '<p>Hi,</p><p><br></p><p>Thanks for your time.</p>', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }) as Record<string, unknown>);
 const mailAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 function sampleThreads() {
   const links = (contactIds: string[] = [], dealIds: string[] = []) => ({ contactIds, organizationIds: [], leadIds: [], dealIds });
@@ -148,6 +152,11 @@ function mockProjectWrite(method: string, path: string, body: unknown): unknown 
   if (method === 'POST' && path === '/projects') { const p = project(`pr${Date.now()}`, String(b.title), String(b.columnId), b); projects.push(p); return shownProject(p); }
   if (method === 'POST' && path === '/project-columns') { const c = { id: `ph${Date.now()}`, name: String(b.name), color: String(b.color), rank: `r${phases.length}` }; const at = phases.findIndex((x) => x.id === b.beforeId); phases.splice(at < 0 ? phases.length : at, 0, c); phases.forEach((x, i) => { x.rank = `r${String(i).padStart(3, '0')}`; }); return c; }
   let m = /^\/project-columns\/(\w+)$/.exec(path); if (m) { const i = phases.findIndex((x) => x.id === m![1]); if (method === 'DELETE') { phases.splice(i, 1); return { ok: true }; } Object.assign(phases[i]!, b); return phases[i]; }
+  const again = /^\/project-tasks\/(\w+)(\/undone)?$/.exec(path); const was = again && ptasks.find((x) => x.id === again[1]);
+  const into = method === 'POST' && path === '/project-tasks' ? b.projectId : was?.done && ((method === 'POST' && again![2]) || (method === 'PATCH' && b.done === false)) ? was.projectId : null;
+  const closed = !into ? undefined : projects.find((x) => x.id === into && x.completedOn);
+  if (closed) { if (!b.reopenProject) throw new ApiError(409, 'project_completed', `"${closed.title}" is completed. Reopen it to do this.`); closed.completedOn = null; }
+  delete b.reopenProject;
   if (method === 'POST' && path === '/project-tasks') { const t = { ...ptask(`t${Date.now()}`, '', '', '', 0), dueDate: null, assigneeIds: [], ...b } as unknown as (typeof ptasks)[number]; ptasks.push(t); return t; }
   m = /^\/project-tasks\/(\w+)(\/(done|undone))?$/.exec(path); if (m) { const i = ptasks.findIndex((x) => x.id === m![1]); if (method === 'DELETE') { ptasks.splice(i, 1); return { ok: true }; } Object.assign(ptasks[i]!, m[3] ? { done: m[3] === 'done' } : b); return ptasks[i]; }
   m = /^\/projects\/(\w+)(\/(move|archive|unarchive))?$/.exec(path); if (m) { const i = projects.findIndex((x) => x.id === m![1]); const p = projects[i]; if (!p) return undefined; if (method === 'DELETE') { projects.splice(i, 1); return { ok: true }; }
@@ -187,14 +196,45 @@ function mockCanvas(method: string, path: string, body: unknown, q: Record<strin
 const addedLeads: (typeof lead)[] = [];
 const archivedThreads = new Set<string>();
 
+// Matching rules for "Merge duplicates", with the server's defaults (server/lambdas/src/shared/domain/duplicates.ts).
+type DupKind = 'contact' | 'organization';
+interface DupRules { skipEmptyFields: boolean; rules: { id: string; conditions: { field: string }[] }[] }
+const dupFields: Record<DupKind, [string, string][]> = {
+  contact: [['name', 'Name'], ['organizationId', 'Organization'], ['email', 'Email'], ['phone', 'Phone'], ['linkedinUrl', 'LinkedIn URL'], ['role', 'Role'], ['statusId', 'Status'], ['sourceChannelId', 'Source channel'], ['ownerId', 'Owner'], ['labelIds', 'Labels']],
+  organization: [['name', 'Name'], ['website', 'Website'], ['linkedinUrl', 'LinkedIn URL'], ['address', 'Address'], ['industryId', 'Industry'], ['ownerId', 'Owner'], ['labelIds', 'Labels']],
+};
+const dupRules: Record<DupKind, DupRules> = {
+  contact: { skipEmptyFields: true, rules: [['name', 'organizationId'], ['name', 'email'], ['name', 'phone']].map((c) => ({ id: c.join('-'), conditions: c.map((field) => ({ field })) })) },
+  organization: { skipEmptyFields: true, rules: [] },
+};
+let dupMerged = false; let importPolls = 0;
+const dupPreview = (kind: DupKind, set: DupRules) => ({
+  items: kind === 'contact' && set.rules.length && !dupMerged ? [{ items: [contact, { ...contact, id: 'pe2' }], matchedRuleIds: [set.rules[0]!.id] }] : [],
+  configured: set.rules.length > 0, scanned: kind === 'contact' && dupMerged ? 1 : 2, truncated: false,
+});
+function duplicates(method: string, path: string, body?: unknown, query?: Record<string, unknown>) {
+  const [route, qs] = path.split('?'); const kind: DupKind = (query?.entityType ?? new URLSearchParams(qs).get('entityType')) === 'organization' ? 'organization' : 'contact';
+  if (route === '/contacts/merge') { dupMerged = true; return contact; }
+  if (route === '/contacts/duplicates/preview') return dupPreview('contact', dupRules.contact);
+  if (route === '/organizations/duplicates/preview') return dupPreview('organization', dupRules.organization);
+  if (route === '/duplicate-rules/preview') return dupPreview(kind, body as DupRules);
+  if (route === '/duplicate-rules/fields') return { entityType: kind, items: dupFields[kind].map(([key, label]) => ({ key, label })) };
+  if (route === '/duplicate-rules') { if (method === 'PUT') dupRules[kind] = body as DupRules; return { id: kind, entityType: kind, ...dupRules[kind] }; }
+  return undefined;
+}
+
 export function devMock(method: string, path: string, body?: unknown, query?: Record<string, string | number | boolean | null | undefined>): unknown {
-  if (/^\/canvas/.test(path)) return mockCanvas(method, path, body, query);
+  // Preview mode has nowhere to import to, so this only plays out the steps: every import reports the same sample result.
+  if (path === '/imports') { importPolls = 0; return { id: 'imp1', uploadUrl: '/contacts/' }; }
+  if (path.startsWith('/imports/')) { const over = importPolls++ > 0; return { id: 'imp1', kind: 'contact', status: over ? 'done' : 'running', total: over ? 3 : 0, created: over ? 2 : 0, skipped: over ? 1 : 0, errors: over ? [{ row: 4, message: 'No name or email' }] : [] }; }
+  const dup = duplicates(method, path, body, query); if (dup !== undefined) return dup;
   if (method !== 'GET') {
+    if (/^\/canvas/.test(path)) return mockCanvas(method, path, body, query);
     const w = mockActivityWrite(method, path, body) ?? mockProjectWrite(method, path, body) ?? mockMailWrite(method, path, body); if (w !== undefined) return w;
     const mv = /^\/deals\/(\w+)\/(move|won|lost|reopen)$/.exec(path); const d = mv && deals.find((x) => x.id === mv[1]);
     if (d && mv) {
       if (mv[2] === 'move') { d.stageId = String((body as { stageId?: string })?.stageId ?? d.stageId); d.stageChangedAt = new Date().toISOString(); }
-      else d.status = mv[2] === 'reopen' ? 'open' : mv[2]!;
+      else { const now = new Date().toISOString(); d.status = mv[2] === 'reopen' ? 'open' : mv[2]!; Object.assign(d, { wonAt: mv[2] === 'won' ? now : null, lostAt: mv[2] === 'lost' ? now : null, lostReason: mv[2] === 'lost' ? (body as { reason?: string })?.reason ?? null : null }); }
       return d;
     }
     if (method === 'POST' && path === '/tenants') {
@@ -232,12 +272,26 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
     if (l && lm) { Object.assign(l, lm[3] ? { isArchived: lm[3] === 'archive', archivedAt: lm[3] === 'archive' ? new Date().toISOString() : null } : body); return l; }
     const dm = /^\/deals\/(\w+)$/.exec(path); const dd = dm && deals.find((x) => x.id === dm[1]);
     if (dd && method === 'PATCH') { Object.assign(dd, body); return dd; }
+    const tp = /^\/email-templates(?:\/(\w+))?$/.exec(path);
+    if (tp) {
+      const now = new Date().toISOString();
+      if (method === 'DELETE') { templates = templates.filter((t) => t.id !== tp[1]); return { ok: true }; }
+      if (method === 'PATCH') return Object.assign(templates.find((t) => t.id === tp[1])!, body, { updatedAt: now });
+      const t = { ...(body as object), id: `tp${Date.now()}`, ownerId: 'u1', createdAt: now, updatedAt: now }; templates.push(t); return t;
+    }
     const ta = /^\/inbox\/threads\/(\w+)\/archive$/.exec(path);
     if (ta) { if ((body as { archive?: boolean }).archive === false) archivedThreads.delete(ta[1]!); else archivedThreads.add(ta[1]!); return { ok: true }; }
     return {};
   }
-  const page = (items: unknown[]) => ({ items });
+  // Hands out pages and cursors as the server does. Set localStorage "preview.rows" to fill the lists with that many copies.
+  const copies = Number(localStorage.getItem('preview.rows') ?? 0); const limit = Number(query?.limit ?? 0);
+  const page = (items: unknown[]) => { const at = Number(query?.cursor ?? 0); return limit ? { items: items.slice(at, at + limit), nextCursor: at + limit < items.length ? String(at + limit) : undefined } : { items }; };
+  if (copies && limit && !query?.contactId && !query?.organizationId && ['/contacts', '/organizations', '/leads', '/deals', '/activities', '/project-tasks', '/canvases', '/inbox/threads', '/projects/archived', '/email-templates'].includes(path) && !query?.copied) {
+    const { limit: _l, cursor: _c, ...rest } = query!; void _l; void _c; const few = (devMock(method, path, body, { ...rest, copied: true }) as { items: { id: string; name?: string; title?: string; subject?: string }[] }).items;
+    if (few.length) return page(Array.from({ length: copies }, (_, i) => { const x = few[i % few.length]!; const k = x.title !== undefined ? 'title' : x.name !== undefined ? 'name' : 'subject'; return i < few.length ? x : { ...x, id: `${x.id}x${i}`, [k]: `${x[k]} ${i + 1}` }; }));
+  }
   if (/^\/tenants\/[^/]+\/roles$/.test(path)) return page([...roles]);
+  if (/^\/canvas/.test(path)) return mockCanvas(method, path, body, query);
   switch (path) {
     case '/me': return { user: { ...meUser }, role: { id: 'r-admin', name: 'admin' }, permissions: [] };
     case '/users': return page(team.map((u) => ({ ...u })));
@@ -248,6 +302,8 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
     case '/field-options': return page([{ id: 'st1', fieldKey: 'contact.status', label: 'connection request sent', color: '#64748b', order: 0, isActive: true }]);
     case '/users-directory': return page([{ ...owner, email: 'husnain@irislabs.net', avatarUrl: null }, { id: 'u2', name: 'Sara Malik', email: 'sara@example.com', avatarUrl: null }, { id: 'u3', name: 'Bilal Ahmed', email: 'bilal@example.com', avatarUrl: null }]);
     case '/calendar/events': return listActs(query ?? {}, true);
+    case '/history': { if (query?.entityType !== 'deal') return page([]); const ev = (id: string, type: string, changes: unknown[]) => ({ id, entityType: 'deal', entityId: query.entityId, actorId: meUser.id, at: ts, type, channelId: null, ownerId: null, pipelineId: 'p1', changes, meta: {} });
+      return page([ev('h1', 'stage_changed', [{ field: 'stageId', from: stages[0]!.id, to: stages[1]!.id }]), ev('h2', 'updated', [{ field: 'followerIds', from: [], to: ['u2'] }, { field: 'title', from: 'Old title', to: 'New title' }, { field: 'ownerId', from: 'u2', to: 'u3' }, { field: 'value', from: { amount: 50, currency: 'PKR' }, to: { amount: 67, currency: 'PKR' } }]), ev('h3', 'deal_created', [])]); }
     case '/saved-filters': return page(savedFilters);
     case '/scheduling-links': return page(schedLinks);
     case '/search': { const t = String(query?.q ?? '').toLowerCase(); const hit = (s: string) => s.toLowerCase().includes(t);
@@ -258,6 +314,7 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
     case '/contacts': return page([contact]);
     case '/organizations': return page([org('o1', '[Sample] Axiom Telecom'), org('o2', '[Sample] Bluecore Systems')]);
     case '/contacts/duplicates': return page([[contact, { ...contact, id: 'pe2' }]]);
+    case '/email-templates': { const q = String(query?.q ?? '').toLowerCase(); const fit = templates.filter((t) => (!query?.show || query.show === 'all' || (query.show === 'mine' ? t.ownerId === 'u1' : t.isShared)) && `${t.name} ${t.subject}`.toLowerCase().includes(q)); return page(limit ? fit.reverse() : fit.sort((a, b) => String(a.name).localeCompare(String(b.name)))); }
     case '/inbox/threads': { const folder = query?.folder ?? 'inbox'; return page(folder === 'inbox' || folder === 'archive' ? sampleThreads().filter((t) => archivedThreads.has(t.id) === (folder === 'archive')).map((t) => ({ ...t, folder })) : []); }
     case '/integrations/accounts': return { emailAccounts: mailboxes.map((m) => ({ ...m })), calendarAccounts: [] };
     case '/project-board': return { columns: phases.map((c) => ({ ...c, cards: [] })) };

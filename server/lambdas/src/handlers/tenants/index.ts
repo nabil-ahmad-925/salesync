@@ -70,7 +70,6 @@ router.post('/tenants/{id}/resend-invite', withAuth('users:manage', NoBody, asyn
   return { ok: true };
 }));
 
-// The company's roles, as its own admins see them in Settings. The work runs inside that company, never the platform's own.
 async function inCompany<T>(req: Req, work: () => Promise<T>): Promise<T> {
   await requirePlatformAdmin(req);
   const id = req.params.id!;

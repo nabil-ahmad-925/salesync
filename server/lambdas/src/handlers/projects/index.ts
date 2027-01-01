@@ -22,6 +22,8 @@ import { Id } from '../../shared/types/primitives';
 
 const router = createRouter();
 const LIVE = { expr: PROJECT_LIVE.expr, values: PROJECT_LIVE.values };
+// Checked again as the change is written, since adding a task does not change the project's version.
+const NO_OPEN_TASKS = { expr: `${PROJECT_LIVE.expr} AND (attribute_not_exists(taskCount) OR taskCount = doneTaskCount)`, values: PROJECT_LIVE.values };
 const MAX_ID_LENGTH = 64;
 const idParam = (req: { params: Record<string, string | undefined> }, what: string): string => {
   const id = req.params.id!;
@@ -148,7 +150,10 @@ router.patch('/projects/{id}', withAuth('projects:update', UpdateProjectInput, a
     if (!req.can('projects:credentials')) throw forbidden('You cannot change credentials');
     patch.credentials = await buildCredentials(credentials, existing.credentials);
   }
-  const { item, next } = projectRepo.buildUpdate(existing, patch, { expectedVersion: version, condition: LIVE });
+  const completing = !!rest.completedOn && !existing.completedOn;
+  const openTasks = existing.taskCount - existing.doneTaskCount;
+  if (completing && openTasks > 0) throw conflict(`This project has ${openTasks} pending ${openTasks === 1 ? 'task' : 'tasks'}. Finish or delete ${openTasks === 1 ? 'it' : 'them'} before completing the project.`);
+  const { item, next } = projectRepo.buildUpdate(existing, patch, { expectedVersion: version, condition: completing ? NO_OPEN_TASKS : LIVE });
   const changes = diffChanges(existing, next, PROJECT_EVENT_FIELDS);
   await transact([item, ...(changes.length ? [eventItem({ entityType: 'project', entityId: existing.id, actorId: req.ctx.userId, type: 'updated', changes })] : [])]);
   return (await presentAll([next]))[0];
@@ -223,7 +228,7 @@ router.get('/project-tasks', withAuth('projects:read', NoBody, async (req) => {
   const page = await listTasks(f, pageLimit(req.query), req.query.cursor);
   return { items: page.items, nextCursor: page.nextCursor ?? null };
 }));
-router.post('/project-tasks', withAuth('projects:create', CreateProjectTaskInput, (req, body) => createTask(body, req.ctx.userId), { status: 201 }));
+router.post('/project-tasks', withAuth('projects:create', CreateProjectTaskInput, (req, body) => createTask(body, req.ctx.userId, req.can('projects:update')), { status: 201 }));
 router.get('/project-tasks/{id}', withAuth('projects:read', NoBody, (req) => getTask(idParam(req, 'task'))));
 router.patch('/project-tasks/{id}', withAuth('projects:update', UpdateProjectTaskInput, async (req, body) => updateTask(await getTask(idParam(req, 'task')), body, req.ctx.userId)));
 router.delete('/project-tasks/{id}', withAuth('projects:delete', NoBody, async (req) => { await deleteTaskTree(await getTask(idParam(req, 'task')), req.ctx.userId); return { ok: true }; }));
@@ -233,7 +238,7 @@ router.post('/project-tasks/{id}/done', withAuth('projects:update', SetTaskDoneI
 }));
 router.post('/project-tasks/{id}/undone', withAuth('projects:update', SetTaskDoneInput, async (req, body) => {
   const t = await getTask(idParam(req, 'task'));
-  return !t.done ? t : updateTask(t, { done: false, version: body.version }, req.ctx.userId);
+  return !t.done ? t : updateTask(t, { done: false, version: body.version, reopenProject: body.reopenProject }, req.ctx.userId);
 }));
 
 router.get('/project-tasks/{id}/notes', withAuth('projects:read', NoBody, async (req) => listTaskNotes(await getTask(idParam(req, 'task')), pageLimit(req.query, 100), req.query.cursor)));

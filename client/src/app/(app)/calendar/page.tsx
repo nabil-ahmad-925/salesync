@@ -1,9 +1,12 @@
 'use client';
+import { ask, notify, notifyError } from '@/lib/feedback';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { del, get, patch, post, put, type Page } from '@/lib/api/client';
-import { Button, ErrorBox, Empty, dateTime } from '@/components/ui';
+import { IconAction, RowActions, Button, ErrorBox, Empty, Loading, Spinner, dateTime } from '@/components/ui';
 import { useCrumbs, useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
+import { Pager } from '@/components/Pager';
+import { usePages } from '@/lib/paging';
 import { useRef_ } from '@/components/Ref';
 import { ConnectedAccounts, useAccounts } from '@/components/Accounts';
 import { FilterBuilder, type FieldDef } from '@/components/FilterBuilder';
@@ -44,9 +47,9 @@ const PRESETS: { key: Preset; label: string; admin?: boolean }[] = [
 type Sel = { kind: 'preset'; key: Preset } | { kind: 'saved'; id: string; name: string } | { kind: 'adhoc'; f: AdHoc } | null;
 
 const FIELDS: FieldDef[] = [
-  { key: 'subject', label: 'Subject', type: 'text' }, { key: 'type', label: 'Type (call, meeting, task, deadline, email, lunch)', type: 'text' },
-  { key: 'priority', label: 'Priority (high, medium, low)', type: 'text' }, { key: 'dueDate', label: 'Due date (YYYY-MM-DD)', type: 'text' },
-  { key: 'dueTime', label: 'Start time (HH:MM)', type: 'text' }, { key: 'durationMinutes', label: 'Duration in minutes', type: 'number' },
+  { key: 'subject', label: 'Subject', type: 'text' }, { key: 'type', label: 'Type', type: 'text', options: TYPES.map((t) => [t, TYPE_LABEL[t]]) },
+  { key: 'priority', label: 'Priority', type: 'text', options: PRIORITIES.map((p) => [p.key, p.label]) }, { key: 'dueDate', label: 'Due date', type: 'date' },
+  { key: 'dueTime', label: 'Start time', type: 'time' }, { key: 'durationMinutes', label: 'Duration in minutes', type: 'number' },
   { key: 'location', label: 'Location', type: 'text' }, { key: 'note', label: 'Note', type: 'text' }, { key: 'attendeeEmails', label: 'Guest email', type: 'text' },
   { key: 'dealId', label: 'Linked deal', type: 'text' }, { key: 'leadId', label: 'Linked lead', type: 'text' },
   { key: 'contactId', label: 'Contact person', type: 'text' }, { key: 'organizationId', label: 'Organization', type: 'text' },
@@ -68,8 +71,9 @@ export default function ActivitiesPage() {
     const qs = new URLSearchParams(window.location.search);
     if (qs.get('new')) setModal({ defaults: { dueDate: iso(new Date()) } });
     const one = qs.get('activity');
-    if (one) get<Activity>(`/activities/${encodeURIComponent(one)}`).then((a) => setModal({ activity: a })).catch(() => undefined);
+    if (one) get<Activity>(`/activities/${encodeURIComponent(one)}`).then((a) => setModal({ activity: a })).catch(notifyError);
     setView(qs.get('view') === 'calendar' || localStorage.getItem('acts.view') === 'calendar' ? 'calendar' : 'list');
+    if (window.matchMedia('(max-width: 760px)').matches) setCal((c) => ({ ...c, mode: 'day' }));
     setShowDone(localStorage.getItem('acts.done') === '1'); setBannerOff(localStorage.getItem('acts.banner') === 'off');
   }, []);
   const pickView = (v: 'list' | 'calendar') => { setView(v); localStorage.setItem('acts.view', v); };
@@ -89,7 +93,7 @@ export default function ActivitiesPage() {
       {showAccts && <div className="card" style={{ marginBottom: 12 }}><div className="fhead" style={{ marginBottom: 8 }}><b className="grow">Calendar sync</b><button className="tbtn" aria-label="Close" onClick={() => setShowAccts(false)}><Icon name="x" size={16} /></button></div><ConnectedAccounts kinds={['calendar']} /></div>}
 
       <div className="bar">
-        <div className="seg" role="group" aria-label="View"><button className={view === 'list' ? 'on' : ''} aria-label="List view" aria-pressed={view === 'list'} onClick={() => pickView('list')}><Icon name="list" /></button><button className={view === 'calendar' ? 'on' : ''} aria-label="Calendar view" aria-pressed={view === 'calendar'} onClick={() => pickView('calendar')}><Icon name="activities" /></button></div>
+        <div className="seg views" role="group" aria-label="View"><button className={view === 'list' ? 'on' : ''} aria-label="List view" aria-pressed={view === 'list'} onClick={() => pickView('list')}><Icon name="list" /></button><button className={view === 'calendar' ? 'on' : ''} aria-label="Calendar view" aria-pressed={view === 'calendar'} onClick={() => pickView('calendar')}><Icon name="activities" /></button></div>
         {canAdd && <div className="split green"><Button variant="primary" onClick={() => setModal({ defaults: { dueDate: view === 'calendar' ? cal.anchor : iso(new Date()) } })}><Icon name="plus" size={16} /> Activity</Button>
           {can('calendar:own') && <Drop trigger={(t) => <Button variant="primary" aria-label="More add options" onClick={t}><Icon name="chevronDown" size={14} /></Button>}>
             {(close) => <button onClick={() => { setShowAccts(true); close(); }}><Icon name="sync" size={16} /> Sync calendars</button>}
@@ -171,7 +175,7 @@ function FilterPanel({ owner, sel, savedTick, close, onOwner, onSel, onNew, onEd
 }) {
   const { me, can } = useMe();
   const [tab, setTab] = useState<'owners' | 'filters'>(sel ? 'filters' : 'owners'); const [q, setQ] = useState('');
-  const [saved, setSaved] = useState<SavedFilter[]>([]); const [err, setErr] = useState<unknown>();
+  const [saved, setSaved] = useState<SavedFilter[] | null>(null); const [going, setGoing] = useState<string | null>(null); const [err, setErr] = useState<unknown>();
   useEffect(() => { get<{ items: SavedFilter[] }>('/saved-filters', { entityType: 'activity' }).then((r) => setSaved(r.items)).catch(setErr); }, [savedTick]);
   const match = (s: string) => s.toLowerCase().includes(q.toLowerCase());
   const mineOrAdmin = (f: SavedFilter) => f.ownerId === me.user.id || can('settings:manage');
@@ -184,11 +188,12 @@ function FilterPanel({ owner, sel, savedTick, close, onOwner, onSel, onNew, onEd
         <ErrorBox error={err} />
         {PRESETS.filter((p) => (!p.admin || can('users:manage')) && match(p.label)).map((p) => { const on = sel?.kind === 'preset' && sel.key === p.key;
           return <button key={p.key} className={on ? 'on' : ''} onClick={() => { onSel(on ? null : { kind: 'preset', key: p.key }); close(); }}>{p.label}{on && <Icon name="check" size={15} style={{ marginLeft: 'auto', flex: 'none' }} />}</button>; })}
-        {saved.filter((f) => match(f.name)).length > 0 && <div className="cap">Saved filters</div>}
-        {saved.filter((f) => match(f.name)).map((f) => { const on = sel?.kind === 'saved' && sel.id === f.id;
+        {!saved && !err && <Loading small label="Loading saved filters…" />}
+        {(saved ?? []).filter((f) => match(f.name)).length > 0 && <div className="cap">Saved filters</div>}
+        {(saved ?? []).filter((f) => match(f.name)).map((f) => { const on = sel?.kind === 'saved' && sel.id === f.id;
           return <div key={f.id} className={`fp-saved ${on ? 'on' : ''}`}><button onClick={() => { onSel(on ? null : { kind: 'saved', id: f.id, name: f.name }); close(); }}>{f.name}{f.isShared && <span className="muted"> · shared</span>}{on && <Icon name="check" size={15} style={{ marginLeft: 'auto' }} />}</button>
             {mineOrAdmin(f) && <><button className="tbtn" aria-label={`Edit ${f.name}`} onClick={() => { onEdit(f); close(); }}><Icon name="pencil" size={14} /></button>
-              <button className="tbtn" aria-label={`Delete ${f.name}`} onClick={async () => { if (!confirm(`Delete the filter “${f.name}”?`)) return; try { await del(`/saved-filters/${f.id}`); onDeleted(f.id); } catch (e) { setErr(e); } }}><Icon name="trash" size={14} /></button></>}</div>; })}
+              <button className="tbtn" aria-label={`Delete ${f.name}`} disabled={!!going} onClick={async () => { if (!await ask(`Delete the filter “${f.name}”?`)) return; setGoing(f.id); try { await del(`/saved-filters/${f.id}`); onDeleted(f.id); } catch (e) { setErr(e); } finally { setGoing(null); } }}>{going === f.id ? <Spinner size={14} /> : <Icon name="trash" size={14} />}</button></>}</div>; })}
         <hr /><button className="blue" onClick={() => { onNew(); close(); }}><Icon name="plus" size={15} /> Add new filter</button>
         {sel && <button onClick={() => { onSel(null); close(); }}><Icon name="x" size={15} /> Clear filter</button>}
       </div>}
@@ -203,8 +208,7 @@ function ListView({ owner, type, period, custom, showDone, sel, tick, onOpen, on
   owner: string; type: 'all' | ActType; period: Period; custom: { from: string; to: string }; showDone: boolean; sel: Sel; tick: number; onOpen: (a: Activity) => void; onCount: (c: { n: number; more: boolean }) => void;
 }) {
   const { can, me } = useMe(); const { users } = useRef_();
-  const [items, setItems] = useState<Activity[]>([]); const [cursor, setCursor] = useState<string>(); const [error, setError] = useState<unknown>(); const [loading, setLoading] = useState(true);
-  const [picked, setPicked] = useState<Set<string>>(new Set()); const [bulkBusy, setBulkBusy] = useState(false); const [bulkMsg, setBulkMsg] = useState<string>();
+  const [picked, setPicked] = useState<Set<string>>(new Set()); const [bulkBusy, setBulkBusy] = useState(false); const [bulkMsg, setBulkMsg] = useState<string>(); const [bulkVerb, setBulkVerb] = useState('');
   const [gone, setGone] = useState<string[]>([]);
   useEffect(() => { if (sel?.kind === 'preset' && sel.key === 'deactivated') get<{ items: { id: string; isActive: boolean }[] }>('/users').then((r) => setGone(r.items.filter((u) => !u.isActive).map((u) => u.id))).catch(() => setGone([])); }, [sel]);
   const query = useMemo(() => {
@@ -220,32 +224,33 @@ function ListView({ owner, type, period, custom, showDone, sel, tick, onOpen, on
     }
     return q;
   }, [owner, type, period, custom, showDone, sel, gone]);
-  const load = useCallback(async (after?: string) => {
-    setLoading(true);
-    try { const r = await get<Page<Activity>>('/activities', { ...query, cursor: after }); setItems((x) => (after ? [...x, ...r.items] : r.items)); setCursor(r.nextCursor ?? undefined); setError(undefined); } catch (e) { setError(e); } finally { setLoading(false); }
-  }, [query]);
-  useEffect(() => { void load(); setPicked(new Set()); }, [load, tick]);
+  const [flipping, setFlipping] = useState<string | null>(null);
+  const list = usePages<Activity>((cursor, limit) => get<Page<Activity>>('/activities', { ...query, cursor, limit }), [query]);
+  const { items, loading, error } = list;
+  useEffect(() => { if (tick) void list.reload(); }, [tick]);
+  useEffect(() => setPicked(new Set()), [query, tick, list.pager.page]);
   const names = useLinked(items);
   const rows = useMemo(() => [...items].sort((a, b) => `${a.dueDate} ${a.dueTime ?? '99'}`.localeCompare(`${b.dueDate} ${b.dueTime ?? '99'}`)), [items]);
-  useEffect(() => { onCount({ n: rows.length, more: !!cursor }); }, [rows.length, cursor, onCount]);
+  useEffect(() => { onCount({ n: list.seen, more: list.more }); }, [list.seen, list.more, onCount]);
   const today = iso(new Date());
   const tone = (a: Activity) => (a.done ? undefined : a.dueDate < today ? 'var(--bad)' : a.dueDate === today ? 'var(--ok)' : undefined);
   const mod = (a: Activity) => can('activities:update') && canModify(a, me.user.id, can);
   const userName = (id: string) => users.find((u) => u.id === id)?.name ?? (id === me.user.id ? me.user.name : 'Deactivated user');
-  const refresh = () => void load();
-  const toggle = async (a: Activity) => { try { await post(`/activities/${a.id}/done`, { done: !a.done }); refresh(); } catch (e) { setError(e); } };
+  const refresh = list.reload;
+  const toggle = async (a: Activity) => { setFlipping(a.id); try { await post(`/activities/${a.id}/done`, { done: !a.done }); await refresh(); } catch (e) { notifyError(e); } finally { setFlipping(null); } };
+  const label = (id: string, fallback: string) => (names[id] ? names[id].name || fallback : <span className="skel inline" />);
   const nm = (id: string | null) => (id ? names[id] : undefined);
 
   const cols: Col[] = [
-    { key: 'done', label: 'Done', render: (a) => <button className={`done-dot ${a.done ? 'on' : ''}`} disabled={!mod(a)} aria-label={`Mark ${a.subject} ${a.done ? 'not done' : 'done'}`} onClick={() => void toggle(a)}>{a.done && <Icon name="check" size={13} />}</button> },
+    { key: 'done', label: 'Done', render: (a) => <button className={`done-dot ${a.done ? 'on' : ''}`} disabled={!mod(a) || !!flipping} aria-label={`Mark ${a.subject} ${a.done ? 'not done' : 'done'}`} onClick={() => void toggle(a)}>{flipping === a.id ? <Spinner size={13} /> : a.done && <Icon name="check" size={13} />}</button> },
     { key: 'subject', label: 'Subject', edit: 'subject', render: (a) => <button className="subj" style={{ color: tone(a) ?? 'var(--link)' }} onClick={() => onOpen(a)} title={a.subject}><Icon name={TYPE_ICON[a.type as ActType]} size={16} /><span className={a.done ? 'struck' : ''}>{a.subject}</span></button> },
     { key: 'type', label: 'Type', off: true, render: (a) => TYPE_LABEL[a.type as ActType] },
-    { key: 'deal', label: 'Deal', edit: 'deal', render: (a) => (a.dealId ? <a href={`/deals/${a.dealId}/`} style={{ color: tone(a) }}>{nm(a.dealId)?.name || 'Deal'}</a> : a.leadId ? <a href={`/leads/${a.leadId}/`} style={{ color: tone(a) }}>{nm(a.leadId)?.name || 'Lead'} <span className="muted">(lead)</span></a> : null) },
+    { key: 'deal', label: 'Deal', edit: 'deal', render: (a) => (a.dealId ? <a href={`/deals/${a.dealId}/`} style={{ color: tone(a) }}>{label(a.dealId, 'Deal')}</a> : a.leadId ? <a href={`/leads/${a.leadId}/`} style={{ color: tone(a) }}>{label(a.leadId, 'Lead')} <span className="muted">(lead)</span></a> : null) },
     { key: 'priority', label: 'Priority', edit: 'priority', render: (a) => <PriorityBadge p={a.priority} /> },
-    { key: 'contact', label: 'Contact person', edit: 'contact', render: (a) => a.contactId && <a className="chipname" href={`/contacts/${a.contactId}/`} style={{ color: tone(a) }}>{nm(a.contactId)?.name || 'Contact'}</a> },
+    { key: 'contact', label: 'Contact person', edit: 'contact', render: (a) => a.contactId && <a className="chipname" href={`/contacts/${a.contactId}/`} style={{ color: tone(a) }}>{label(a.contactId, 'Contact')}</a> },
     { key: 'email', label: 'Email', render: (a) => { const e = nm(a.contactId)?.email; return e && <a className="chipname" href={`mailto:${e}`}>{e}</a>; } },
     { key: 'phone', label: 'Phone', render: (a) => { const p = nm(a.contactId)?.phone; return p && <a href={`tel:${p}`}>{p}</a>; } },
-    { key: 'organization', label: 'Organization', edit: 'org', render: (a) => a.organizationId && <a href={`/organizations/${a.organizationId}/`} style={{ color: tone(a) }}>{nm(a.organizationId)?.name || 'Organization'}</a> },
+    { key: 'organization', label: 'Organization', edit: 'org', render: (a) => a.organizationId && <a href={`/organizations/${a.organizationId}/`} style={{ color: tone(a) }}>{label(a.organizationId, 'Organization')}</a> },
     { key: 'due', label: 'Due date', edit: 'due', render: (a) => <span style={{ color: tone(a) }}>{dayLabel(a.dueDate)}{a.dueTime ? `, ${clock(a.dueTime)}` : ''}</span> },
     { key: 'duration', label: 'Duration', edit: 'duration', render: (a) => durationLabel(a.durationMinutes) },
     { key: 'owner', label: 'Assigned to user', edit: 'owner', render: (a) => <span style={{ color: tone(a) }}>{userName(a.ownerId)}</span> },
@@ -263,12 +268,17 @@ function ListView({ owner, type, period, custom, showDone, sel, tick, onOpen, on
   const targets = rows.filter((r) => picked.has(r.id));
 
   async function bulk(verb: string, list: Activity[], call: (a: Activity) => Promise<unknown>) {
-    setBulkBusy(true); setBulkMsg(undefined); let ok = 0; let failed = 0;
+    setBulkBusy(true); setBulkVerb(verb); setBulkMsg(undefined); let ok = 0; let failed = 0;
     for (const a of list) { try { await call(a); ok++; } catch { failed++; } }
     const skipped = targets.length - list.length;
     setBulkMsg(`${ok} activit${ok === 1 ? 'y' : 'ies'} ${verb}.${failed ? ` ${failed} could not be changed.` : ''}${skipped ? ` ${skipped} skipped (not allowed or already that way).` : ''}`);
-    setBulkBusy(false); setPicked(new Set()); refresh();
+    setBulkBusy(false); setPicked(new Set()); void refresh();
   }
+  const [going, setGoing] = useState<string | null>(null);
+  const removeOne = async (a: Activity) => {
+    if (!await ask(`Delete “${a.subject}”? This cannot be undone.`)) return;
+    setGoing(a.id); try { await del(`/activities/${a.id}`); notify('The activity was deleted.'); await refresh(); } catch (e) { notifyError(e); } finally { setGoing(null); }
+  };
   const modifiable = targets.filter(mod); const deletable = targets.filter((a) => canDelete(a, me.user.id, can));
 
   return (
@@ -278,28 +288,29 @@ function ListView({ owner, type, period, custom, showDone, sel, tick, onOpen, on
       {picked.size > 0 && <div className="bar bulk" role="toolbar" aria-label="Selected activities">
         <b>{picked.size} selected</b>
         {can('activities:update') && <>
-          <Button small busy={bulkBusy} disabled={!modifiable.some((a) => !a.done)} onClick={() => void bulk('marked as done', modifiable.filter((a) => !a.done), (a) => post(`/activities/${a.id}/done`, { done: true }))}><Icon name="check" size={14} /> Mark as done</Button>
-          <Button small busy={bulkBusy} disabled={!modifiable.some((a) => a.done)} onClick={() => void bulk('marked as not done', modifiable.filter((a) => a.done), (a) => post(`/activities/${a.id}/done`, { done: false }))}>Mark as not done</Button>
+          <Button small busy={bulkBusy && bulkVerb === 'marked as done'} disabled={bulkBusy || !modifiable.some((a) => !a.done)} onClick={() => void bulk('marked as done', modifiable.filter((a) => !a.done), (a) => post(`/activities/${a.id}/done`, { done: true }))}><Icon name="check" size={14} /> Mark as done</Button>
+          <Button small busy={bulkBusy && bulkVerb === 'marked as not done'} disabled={bulkBusy || !modifiable.some((a) => a.done)} onClick={() => void bulk('marked as not done', modifiable.filter((a) => a.done), (a) => post(`/activities/${a.id}/done`, { done: false }))}>Mark as not done</Button>
           <select aria-label="Assign selected to" value="" disabled={bulkBusy || !modifiable.length} onChange={(e) => { const id = e.target.value; if (id) void bulk('reassigned', modifiable.filter((a) => a.ownerId !== id), (a) => patch(`/activities/${a.id}`, { ownerId: id })); }}>
-            <option value="">Assign to…</option>{users.map((u) => <option key={u.id} value={u.id}>{u.id === me.user.id ? `${u.name} (You)` : u.name}</option>)}</select>
+            <option value="">{bulkBusy && bulkVerb === 'reassigned' ? 'Assigning…' : 'Assign to…'}</option>{users.map((u) => <option key={u.id} value={u.id}>{u.id === me.user.id ? `${u.name} (You)` : u.name}</option>)}</select>
         </>}
-        {(can('activities:delete') || can('activities:delete_own')) && <Button small variant="danger" busy={bulkBusy} disabled={!deletable.length}
-          onClick={() => { if (confirm(`Delete ${deletable.length} activit${deletable.length === 1 ? 'y' : 'ies'}? This cannot be undone.`)) void bulk('deleted', deletable, (a) => del(`/activities/${a.id}`)); }}><Icon name="trash" size={14} /> Delete</Button>}
+        {(can('activities:delete') || can('activities:delete_own')) && <Button small variant="danger" busy={bulkBusy && bulkVerb === 'deleted'} disabled={bulkBusy || !deletable.length}
+          onClick={async () => { if (await ask(`Delete ${deletable.length} activit${deletable.length === 1 ? 'y' : 'ies'}? This cannot be undone.`)) void bulk('deleted', deletable, (a) => del(`/activities/${a.id}`)); }}><Icon name="trash" size={14} /> Delete</Button>}
         <div className="grow" /><button className="linkish" onClick={() => setPicked(new Set())}>Clear selection</button>
       </div>}
-      <div className="tablewrap">
-        <table className="table acts">
+      <div className={`tablewrap updating ${loading && rows.length ? 'on' : ''}`} aria-busy={loading}>
+        <table className="table acts cards">
           <thead><tr><th className="chk"><input type="checkbox" aria-label="Select all" checked={all} onChange={() => setPicked(all ? new Set() : new Set(rows.map((r) => r.id)))} /></th>
             {shown.map((c) => <th key={c.key} className={`c-${c.key}`}>{c.label}</th>)}
             <th className="rowmenu"><ColumnsButton cols={cols} visible={visible} save={save} /></th></tr></thead>
-          <tbody>{rows.map((a) => <tr key={a.id} className={`${picked.has(a.id) ? 'sel' : ''} ${a.done ? 'is-done' : ''}`}>
+          <tbody>{loading && !rows.length && Array.from({ length: 6 }, (_, i) => <tr key={i} aria-hidden="true"><td className="chk" />{shown.map((c) => <td key={c.key}><span className="skel" style={{ width: c.key === 'done' ? 20 : `${50 + ((i * 17 + c.label.length * 9) % 45)}%` }} /></td>)}<td className="rowmenu" /></tr>)}{rows.map((a) => <tr key={a.id} className={`${picked.has(a.id) ? 'sel' : ''} ${a.done ? 'is-done' : ''}`}>
             <td className="chk"><input type="checkbox" aria-label={`Select ${a.subject}`} checked={picked.has(a.id)} onChange={() => { const n = new Set(picked); if (n.has(a.id)) n.delete(a.id); else n.add(a.id); setPicked(n); }} /></td>
-            {shown.map((c) => <Cell key={c.key} a={a} col={c} editable={!!c.edit && mod(a)} names={names} onSaved={refresh} />)}
-            <td className="rowmenu" /></tr>)}</tbody>
+            {shown.map((c) => <Cell key={c.key} a={a} col={c} editable={!!c.edit && mod(a)} names={names} onSaved={() => void refresh()} />)}
+            <td className="rowmenu"><RowActions><IconAction icon={mod(a) ? 'pencil' : 'eye'} label={`${mod(a) ? 'Edit' : 'View'} ${a.subject}`} onClick={() => onOpen(a)} />
+              {canDelete(a, me.user.id, can) && <IconAction danger icon="trash" label={`Delete ${a.subject}`} busy={going === a.id} disabled={!!going || bulkBusy} onClick={() => void removeOne(a)} />}</RowActions></td></tr>)}</tbody>
         </table>
       </div>
       {!loading && rows.length === 0 && <Empty>No activities here.{can('activities:create') ? ' Add one with “+ Activity”.' : ''}</Empty>}
-      {cursor && <div style={{ textAlign: 'center', margin: 12 }}><Button busy={loading} onClick={() => void load(cursor)}>Load more</Button></div>}
+      <Pager {...list.pager} />
     </>
   );
 }
@@ -307,18 +318,19 @@ function ListView({ owner, type, period, custom, showDone, sel, tick, onOpen, on
 function useColumnPrefs(viewKey: string, cols: Col[]) {
   const defaults = useMemo(() => Object.fromEntries(cols.map((c) => [c.key, !c.off])), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [visible, setVisible] = useState<Record<string, boolean>>(defaults);
-  useEffect(() => { get<{ columns: { key: string; visible: boolean }[] }>(`/view-preferences/${viewKey}`).then((p) => { if (p.columns.length) setVisible((v) => ({ ...v, ...Object.fromEntries(p.columns.map((c) => [c.key, c.visible])) })); }).catch(() => undefined); }, [viewKey]);
-  const save = (v: Record<string, boolean>) => { setVisible(v); void put(`/view-preferences/${viewKey}`, { columns: Object.entries(v).map(([key, vis]) => ({ key, visible: vis })) }).catch(() => undefined); };
+  useEffect(() => { get<{ columns: { key: string; visible: boolean }[] }>(`/view-preferences/${viewKey}`).then((p) => { if (p.columns.length) setVisible((v) => ({ ...v, ...Object.fromEntries(p.columns.map((c) => [c.key, c.visible])) })); }).catch(() => undefined /* the default columns are used */); }, [viewKey]);
+  const save = (v: Record<string, boolean>) => { setVisible(v); void put(`/view-preferences/${viewKey}`, { columns: Object.entries(v).map(([key, vis]) => ({ key, visible: vis })) }).then(() => notify('Columns saved.')).catch(notifyError); };
   return { visible, save, defaults };
 }
 
-function Float({ anchor, width, onClose, children }: { anchor: HTMLElement; width: number; onClose: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
+function Float({ anchor, width: wanted, onClose, children }: { anchor: HTMLElement; width: number; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null); const [, moved] = useState(0); const width = Math.min(wanted, document.documentElement.clientWidth - 16);
   const r = anchor.getBoundingClientRect();
   useEffect(() => {
     const h = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node) && !anchor.contains(e.target as Node)) onClose(); };
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    const s = (e: Event) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
+    // Follows its cell while the page scrolls (opening a phone keyboard scrolls too); closes once the cell is out of view.
+    const s = (e: Event) => { if (ref.current?.contains(e.target as Node)) return; const b = anchor.getBoundingClientRect(); if (b.bottom < 0 || b.top > document.documentElement.clientHeight) onClose(); else moved((n) => n + 1); };
     document.addEventListener('mousedown', h); document.addEventListener('keydown', k); window.addEventListener('scroll', s, true);
     return () => { document.removeEventListener('mousedown', h); document.removeEventListener('keydown', k); window.removeEventListener('scroll', s, true); };
   }, [anchor, onClose]);
@@ -347,7 +359,7 @@ function ColumnsButton({ cols, visible, save }: { cols: Col[]; visible: Record<s
 
 function Cell({ a, col, editable, names, onSaved }: { a: Activity; col: Col; editable: boolean; names: Record<string, Linked>; onSaved: () => void }) {
   const td = useRef<HTMLTableCellElement>(null); const [open, setOpen] = useState(false);
-  return <td ref={td} className={`c-${col.key} ${editable ? 'editable' : ''} ${open ? 'editing' : ''}`}>
+  return <td ref={td} data-label={col.label} className={`c-${col.key} ${editable ? 'editable' : ''} ${open ? 'editing' : ''}`}>
     <div className="cell-in">{col.render(a)}</div>
     {editable && <button className="cell-pen" aria-label={`Edit ${col.label.toLowerCase()} of ${a.subject}`} onClick={() => setOpen(true)}><Icon name="pencil" size={14} /></button>}
     {open && td.current && <Float anchor={td.current} width={340} onClose={() => setOpen(false)}><InlineEditor a={a} kind={col.edit!} label={col.label} names={names} onDone={() => { setOpen(false); onSaved(); }} onCancel={() => setOpen(false)} /></Float>}
@@ -393,7 +405,7 @@ function InlineEditor({ a, kind, label, names, onDone, onCancel }: { a: Activity
       {kind === 'note' && <textarea value={v.note} onChange={set('note')} aria-label="Note" autoFocus />}
       <ErrorBox error={error} />
       <div className="fl-foot">{clearable && <button type="button" className="tbtn" aria-label={`Clear ${label.toLowerCase()}`} title="Clear" disabled={busy} onClick={() => void go(true)}><Icon name="trash" size={16} /></button>}
-        <div className="grow" /><button type="button" className="btn sm" onClick={onCancel}>Cancel</button><button type="submit" className="btn sm primary" disabled={busy || invalid}>{busy ? '…' : 'Save'}</button></div>
+        <div className="grow" /><button type="button" className="btn sm" onClick={onCancel}>Cancel</button><Button small type="submit" variant="primary" busy={busy} disabled={invalid}>Save</Button></div>
     </form>
   );
 }

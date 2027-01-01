@@ -2,7 +2,8 @@
 import { useEffect, useState } from 'react';
 import { get, post, put } from '@/lib/api/client';
 import { FilterBuilder, type Condition, type FieldDef } from './FilterBuilder';
-import { Button, Modal } from './ui';
+import { RowActions, Button, Modal, SkeletonRows } from './ui';
+import { notifyError } from '@/lib/feedback';
 import { Icon } from './icons';
 import { Pop } from './AppShell';
 import type { ReactNode } from 'react';
@@ -16,7 +17,7 @@ export function FilterBar({ entityType, fields, savedId, setSavedId, adhoc, setA
 }) {
   const [saved, setSaved] = useState<SavedFilter[]>([]);
   const [open, setOpen] = useState(false);
-  const load = () => get<{ items: SavedFilter[] }>('/saved-filters', { entityType }).then((r) => setSaved(r.items)).catch(() => undefined);
+  const load = () => get<{ items: SavedFilter[] }>('/saved-filters', { entityType }).then((r) => setSaved(r.items)).catch(notifyError);
   useEffect(() => { void load(); }, [entityType]);
   return (
     <>
@@ -35,7 +36,7 @@ export function FilterBar({ entityType, fields, savedId, setSavedId, adhoc, setA
 export function useColumns<T>(viewKey: string, defs: ColumnDef<T>[]) {
   const [visible, setVisible] = useState<Record<string, boolean>>(() => Object.fromEntries(defs.map((d) => [d.key, !d.defaultOff])));
   useEffect(() => { get<{ columns: { key: string; visible: boolean }[] }>(`/view-preferences/${viewKey}`).then((p) => { if (p.columns.length) setVisible((v) => ({ ...v, ...Object.fromEntries(p.columns.map((c) => [c.key, c.visible])) })); }).catch(() => undefined); }, [viewKey]);
-  const save = (v: Record<string, boolean>) => { setVisible(v); void put(`/view-preferences/${viewKey}`, { columns: Object.entries(v).map(([key, vis]) => ({ key, visible: vis })) }).catch(() => undefined); };
+  const save = (v: Record<string, boolean>) => { setVisible(v); void put(`/view-preferences/${viewKey}`, { columns: Object.entries(v).map(([key, vis]) => ({ key, visible: vis })) }).catch(notifyError); };
   return { cols: defs.filter((d) => visible[d.key]), visible, save };
 }
 export function ColumnPicker<T>({ defs, visible, save }: { defs: ColumnDef<T>[]; visible: Record<string, boolean>; save: (v: Record<string, boolean>) => void }) {
@@ -51,11 +52,11 @@ export function FilterMenu({ entityType, fields, savedId, setSavedId, adhoc, set
   quickActive?: boolean; onClearQuick?: () => void; children?: ReactNode;
 }) {
   const [saved, setSaved] = useState<SavedFilter[]>([]); const [builder, setBuilder] = useState(false);
-  const load = () => get<{ items: SavedFilter[] }>('/saved-filters', { entityType }).then((r) => setSaved(r.items)).catch(() => undefined);
+  const load = () => get<{ items: SavedFilter[] }>('/saved-filters', { entityType }).then((r) => setSaved(r.items)).catch(notifyError);
   useEffect(() => { void load(); }, [entityType]);                                                   
   const active = !!(quickActive || adhoc || savedId);
   return (<>
-    <Pop trigger={(t) => <button className={`btn ${active ? 'on' : ''}`} onClick={t}><Icon name="filter" size={16} /> Filter <Icon name="chevronDown" size={14} /></button>}>
+    <Pop trigger={(t) => <button className={`btn filter-btn ${active ? 'on' : ''}`} aria-label="Filter" title="Filter" onClick={t}><Icon name="filter" size={16} /> <span className="wide-only">Filter <Icon name="chevronDown" size={14} /></span></button>}>
       <div style={{ padding: 8, display: 'grid', gap: 8, width: 270 }} onClick={(e) => e.stopPropagation()}>
         {children}
         <select value={savedId} onChange={(e) => { setSavedId(e.target.value); setAdhoc(null); }} aria-label="Saved filter"><option value="">All records</option>{saved.map((f) => <option key={f.id} value={f.id}>{f.name}{f.isShared ? ' (shared)' : ''}</option>)}</select>
@@ -77,26 +78,27 @@ export function ColumnGear<T>({ defs, visible, save, label }: { defs: ColumnDef<
   </>);
 }
 
-export function ListTable<T extends { id: string }>({ rows, cols, defs, visible, save, rowMenu, selected, setSelected, sort, gearLabel }: {
+export function ListTable<T extends { id: string }>({ rows, cols, defs, visible, save, actions, selected, setSelected, sort, gearLabel, loading, busyId }: {
   rows: T[]; cols: ColumnDef<T>[]; defs: ColumnDef<T>[]; visible: Record<string, boolean>; save: (v: Record<string, boolean>) => void;
-  rowMenu?: (row: T) => ReactNode; selected: Set<string>; setSelected: (s: Set<string>) => void;
-  sort?: { key: string; asc: boolean; keys: string[]; onSort: (key: string) => void }; gearLabel?: string;
+  actions?: (row: T) => ReactNode; selected: Set<string>; setSelected: (s: Set<string>) => void;
+  sort?: { key: string; asc: boolean; keys: string[]; onSort: (key: string) => void }; gearLabel?: string; loading?: boolean; busyId?: string | null;
 }) {
+  const first = !!loading && rows.length === 0;
   const all = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const toggle = (id: string) => { const n = new Set(selected); if (n.has(id)) n.delete(id); else n.add(id); setSelected(n); };
   return (
-    <table className="table"><thead><tr>
+    <div className={`tablewrap updating ${loading && !first ? 'on' : ''}`} aria-busy={loading}><table className="table list cards"><thead><tr>
       <th className="chk"><input type="checkbox" aria-label="Select all" checked={all} onChange={() => setSelected(all ? new Set() : new Set(rows.map((r) => r.id)))} /></th>
       {cols.map((c) => <th key={c.key} className={c.num ? 'num' : ''} aria-sort={sort?.key === c.key ? (sort.asc ? 'ascending' : 'descending') : undefined}>{sort?.keys.includes(c.key)
         ? <button className="thsort" onClick={() => sort.onSort(c.key)}>{c.label}{sort.key === c.key && <Icon name={sort.asc ? 'arrowUp' : 'arrowDown'} size={13} />}</button> : c.label}</th>)}
       <th className="rowmenu"><ColumnGear defs={defs} visible={visible} save={save} label={gearLabel} /></th></tr></thead>
-      <tbody>{rows.map((r) => <tr key={r.id} className={selected.has(r.id) ? 'sel' : ''}>
+      <tbody>{rows.map((r) => <tr key={r.id} className={`${selected.has(r.id) ? 'sel' : ''} ${busyId === r.id ? 'going' : ''}`} aria-busy={busyId === r.id || undefined}>
         <td className="chk"><input type="checkbox" aria-label="Select row" checked={selected.has(r.id)} onChange={() => toggle(r.id)} /></td>
-        {cols.map((c) => <td key={c.key} className={c.num ? 'num' : ''}>{c.render(r)}</td>)}
-        <td className="rowmenu">{rowMenu && <Pop trigger={(t) => <button className="tbtn" style={{ padding: 2 }} aria-label="Row actions" onClick={t}><Icon name="more" size={16} /></button>}>{rowMenu(r)}</Pop>}</td></tr>)}</tbody></table>
+        {cols.map((c) => <td key={c.key} data-label={c.label} className={c.num ? 'num' : ''}>{c.render(r)}</td>)}
+        <td className="rowmenu">{actions && <RowActions>{actions(r)}</RowActions>}</td></tr>)}</tbody></table>{first && <SkeletonRows />}</div>
   );
 }
 
 export const Count = ({ n, more, one, many, onRefresh }: { n: number; more?: boolean; one: string; many: string; onRefresh: () => void }) => (
-  <span className="count"><button className="tbtn" style={{ padding: 2 }} onClick={onRefresh} aria-label="Refresh" title="Refresh"><Icon name="refresh" size={17} /></button><b style={{ fontWeight: 600 }}>{n}{more ? '+' : ''} {n === 1 ? one : many}</b></span>
+  <span className="count"><button className="tbtn" style={{ padding: 2 }} onClick={onRefresh} aria-label="Refresh" title="Refresh"><Icon name="refresh" size={17} /></button><b style={{ fontWeight: 600 }}>{n < 0 ? '–' : n}{more ? '+' : ''} {n === 1 ? one : many}</b></span>
 );

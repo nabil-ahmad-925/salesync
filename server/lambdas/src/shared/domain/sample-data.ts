@@ -11,7 +11,6 @@ export interface SampleRecord { kind: SampleKind; id: string }
 export interface SampleState { status: SampleStatus; records: SampleRecord[]; changedAt: string }
 
 const KEY = { PK: 'CONFIG#SAMPLE', SK: 'STATE' };
-/** A seed or clear that stopped part way (the Lambda timed out) may be taken over after this long. */
 export const STALE_MS = 2 * 60_000;
 
 export async function getSampleState(): Promise<SampleState | null> {

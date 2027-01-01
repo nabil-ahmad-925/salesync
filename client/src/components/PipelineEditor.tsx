@@ -1,7 +1,8 @@
 'use client';
+import { ask } from '@/lib/feedback';
 import { useState } from 'react';
-import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
-import { SortableContext, arrayMove, horizontalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
+import { DndContext, closestCenter, type DragEndEvent } from '@dnd-kit/core';
+import { SortableContext, arrayMove, horizontalListSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { del, patch, post, put, ApiError } from '@/lib/api/client';
 import { Button, ErrorBox, Field, useAction } from './ui';
@@ -9,6 +10,7 @@ import { Icon } from './icons';
 import { useMe } from './AppShell';
 import { useRef_, type PipelineFull } from './Ref';
 import { Pop } from './AppShell';
+import { useDragSensors } from '@/lib/drag';
 
 interface Row { key: string; id?: string; name: string; probability: number; rotting: boolean; days: number }
 const toRows = (p: PipelineFull): Row[] => p.stages.map((s) => ({ key: s.id, id: s.id, name: s.name, probability: s.probability, rotting: s.rottenAfterDays !== null, days: s.rottenAfterDays ?? 7 }));
@@ -32,7 +34,7 @@ function StageColumn({ row, prob, onChange, onDelete, onInsertBefore }: { row: R
         <div className="fhead" style={{ marginTop: 4 }}><Switch on={row.rotting} onChange={(v) => onChange({ rotting: v })} label="Rotting" /><span className="grow">Rotting in (days)</span><span className="muted" title="A deal that stays in this stage longer than this is flagged as rotting on the board."><Icon name="info" size={17} /></span></div>
         {row.rotting && <input type="number" min={1} value={row.days} aria-label="Rotting days" style={{ marginTop: 8, width: '100%' }} onChange={(e) => onChange({ days: Math.max(1, Number(e.target.value)) })} />}
       </div>
-      <footer><button className="tbtn" style={{ color: 'var(--muted)' }} onClick={onDelete}><Icon name="trash" size={17} /> Delete Stage</button></footer>
+      <footer><button className="tbtn" style={{ color: 'var(--muted)' }} onClick={onDelete}><Icon name="trash" size={17} /> Delete stage</button></footer>
     </div>
   );
 }
@@ -45,7 +47,7 @@ export function PipelineEditor({ onClose, onChanged, initialId, createNew }: { o
   const [name, setName] = useState(sel?.name ?? 'New pipeline'); const [probOn, setProbOn] = useState(sel?.dealProbabilityEnabled ?? false); const [channelId, setChannelId] = useState(sel?.defaultChannelId ?? '');
   const [visible, setVisible] = useState(sel?.isVisible ?? true); const [rows, setRows] = useState<Row[]>(sel ? toRows(sel) : [blank('Qualified'), blank('Contact made'), blank('Proposal made'), blank('Negotiations')]);
   const [moveTo, setMoveTo] = useState<Record<string, string>>({});
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const sensors = useDragSensors(sortableKeyboardCoordinates);
   const select = (p: PipelineFull) => { setSelId(p.id); setName(p.name); setProbOn(p.dealProbabilityEnabled); setChannelId(p.defaultChannelId ?? ''); setVisible(p.isVisible); setRows(toRows(p)); setMoveTo({}); };
   const onDragEnd = (e: DragEndEvent) => { if (e.over && e.active.id !== e.over.id) setRows((r) => arrayMove(r, r.findIndex((x) => x.key === e.active.id), r.findIndex((x) => x.key === e.over!.id))); };
   const removed = (sel?.stages ?? []).filter((s) => !rows.some((r) => r.id === s.id));
@@ -62,22 +64,21 @@ export function PipelineEditor({ onClose, onChanged, initialId, createNew }: { o
   });
   const reorder = (dir: -1 | 1) => a.run(async () => { const ids = pipelines.map((p) => p.id); const i = ids.indexOf(selId); const j = i + dir; if (i < 0 || j < 0 || j >= ids.length) return; [ids[i], ids[j]] = [ids[j]!, ids[i]!]; await post('/pipelines/reorder', { ids }); await reload(); onChanged(); });
   return (
-    <div className="drawer-wrap" style={{ background: '#fff', inset: '60px 0 0 204px', display: 'block', overflow: 'auto', padding: '16px 22px' }} role="dialog" aria-label="Edit pipeline">
+    <div className="drawer-wrap pe-wrap" role="dialog" aria-label="Edit pipeline">
       <div className="pe-bar">
-        <label className="n" htmlFor="pname">Pipeline name</label><input id="pname" value={name} onChange={(e) => setName(e.target.value)} style={{ width: 240 }} />
+        <label className="n" htmlFor="pname">Pipeline name</label><input id="pname" value={name} onChange={(e) => setName(e.target.value)} className="pe-name" />
         {!visible && <span className="badge" style={{ background: '#64748b' }}>Hidden</span>}
         <Pop trigger={(t) => <button className="btn icon" aria-label="Pipeline settings" title="Pipeline settings" onClick={t}><Icon name="more" size={16} /></button>} align="left">
           <div style={{ width: 290 }} onClick={(e) => e.stopPropagation()}>
             {pipelines.length > 0 && <div className="field" style={{ padding: '6px 10px', margin: 0 }}><label>Edit another pipeline</label><select value={selId} onChange={(e) => { const p = pipelines.find((x) => x.id === e.target.value); if (p) select(p); }}>{isNew && <option value="">(new pipeline)</option>}{pipelines.map((p) => <option key={p.id} value={p.id}>{p.name}{p.isVisible ? '' : ' (hidden)'}</option>)}</select></div>}
             <div className="field" style={{ padding: '6px 10px', margin: 0 }}><label>Insights channel</label><select value={channelId} onChange={(e) => setChannelId(e.target.value)}><option value="">None</option>{channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
             <div className="fhead" style={{ padding: '8px 10px' }}><Switch on={visible} onChange={setVisible} label="Visible" /><span className="grow">Visible on the Deals page</span></div>
-            {sel && can('pipelines:update') && <><hr /><button onClick={() => reorder(-1)}><Icon name="arrowUp" size={16} /> Move pipeline earlier</button><button onClick={() => reorder(1)}><Icon name="arrowDown" size={16} /> Move pipeline later</button></>}
-              {sel && can('pipelines:delete') && <button style={{ color: 'var(--bad)' }} onClick={() => a.run(async () => { if (confirm(`Delete pipeline “${sel.name}”?`)) { await del(`/pipelines/${sel.id}`); await reload(); onChanged(); onClose(); } })}><Icon name="trash" size={16} /> Delete pipeline</button>}
+            {sel && can('pipelines:update') && <><hr /><button disabled={a.busy} onClick={() => reorder(-1)}><Icon name="arrowUp" size={16} /> Move pipeline earlier</button><button disabled={a.busy} onClick={() => reorder(1)}><Icon name="arrowDown" size={16} /> Move pipeline later</button></>}
+              {sel && can('pipelines:delete') && <button style={{ color: 'var(--bad)' }} onClick={async () => { if (await ask(`Delete pipeline “${sel.name}”?`)) await a.run(async () => { await del(`/pipelines/${sel.id}`); await reload(); onChanged(); onClose(); }); }}><Icon name="trash" size={16} /> Delete pipeline</button>}
           </div>
         </Pop>
-        <div style={{ flex: 1 }} />
+        <div className="grow" />
         <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Switch on={probOn} onChange={setProbOn} label="Deal probability" /> Deal probability <span className="muted" title="Turn on to set a win probability for each stage, and override it per deal."><Icon name="info" size={17} /></span></label>
-        <span style={{ width: 1, height: 28, background: 'var(--line)' }} />
         <Button onClick={onClose}>Cancel</Button>
         <Button variant="primary" busy={a.busy} disabled={!can(sel ? 'pipelines:update' : 'pipelines:create') || !name.trim() || rows.length === 0 || rows.some((r) => !r.name.trim())} onClick={save}>Save changes</Button>
       </div>

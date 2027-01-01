@@ -21,7 +21,6 @@ beforeAll(async () => {
 });
 afterAll(dropTables);
 
-/** Stands in for the aggregator, which in AWS adds every new event to the Insights counts. */
 async function aggregate() {
   for (const raw of await scanAll(tables.events)) {
     const e = CrmEvent.safeParse(raw);

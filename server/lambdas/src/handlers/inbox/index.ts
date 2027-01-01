@@ -163,7 +163,18 @@ router.post('/inbox/drafts/{id}/send', withAuth(PERM, NoBody, async (req) => {
   return queued;
 }));
 
-router.get('/email-templates', withAuth(PERM, NoBody, async (req) => ({ items: (await templateRepo.all('TYPE#TEMPLATE', { index: 'GSI2' })).filter((t) => t.isShared || t.ownerId === req.ctx.userId).sort((a, b) => a.name.localeCompare(b.name)) })));
+// With a limit: one page, newest first. Without one: every template by name, which is what the picker in New email needs.
+router.get('/email-templates', withAuth(PERM, NoBody, async (req) => {
+  const { show = 'all', cursor } = req.query;
+  if (!['all', 'mine', 'shared'].includes(show)) throw badRequest('show must be all, mine or shared');
+  const needle = (req.query.q ?? '').trim().toLowerCase();
+  const filter = (t: EmailTemplate) => (show === 'mine' ? t.ownerId === req.ctx.userId : t.isShared || (show === 'all' && t.ownerId === req.ctx.userId))
+    && (!needle || `${t.name} ${t.subject}`.toLowerCase().includes(needle));
+  const list = { index: 'GSI2' as const, filter };
+  if (!req.query.limit) return { items: (await templateRepo.all('TYPE#TEMPLATE', list)).sort((a, b) => a.name.localeCompare(b.name)) };
+  const page = await templateRepo.query({ ...list, pk: 'TYPE#TEMPLATE', forward: false, limit: pageLimit(req.query), cursor });
+  return { items: page.items, nextCursor: page.nextCursor ?? null };
+}));
 router.post('/email-templates', withAuth(PERM, CreateTemplateInput, async (req, b) => {
   const now = nowIso();
   return templateRepo.create(EmailTemplate.parse({ ...b, id: newId(), ownerId: req.ctx.userId, createdAt: now, updatedAt: now, createdBy: req.ctx.userId, deletedAt: null }));

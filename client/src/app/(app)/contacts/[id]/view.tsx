@@ -1,8 +1,10 @@
 'use client';
+import { go } from '@/lib/nav';
+import { ask, notify } from '@/lib/feedback';
 import { useState } from 'react';
 import { get, del, post, patch, type Page } from '@/lib/api/client';
 import { useFetch, useRouteId } from '@/lib/hooks';
-import { Badge, Button, DetailLink, ErrorBox, Loading, dateTime, money, useAction } from '@/components/ui';
+import { Badge, Button, DetailLink, ErrorBox, Loading, Saving, dateTime, money, useAction } from '@/components/ui';
 import { ContactsNav, Pop, SubLayout, useCrumbs, useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
 import { Followers, Layout, KV, Line, Section } from '@/components/Detail';
@@ -19,7 +21,7 @@ import type { Activity } from '@shared/types/activity';
 type ContactFull = Contact & { organization: Organization | null };
 
 export default function ContactView() {
-  const id = useRouteId(); useCrumbs('Contacts', 'People');
+  const id = useRouteId();
   const { can, me } = useMe(); const ref = useRef_(); const a = useAction();
   const { data: p, error, reload } = useFetch(() => (id ? get<ContactFull>(`/contacts/${id}`) : Promise.resolve(undefined)), [id]);
   const [linkType, setLinkType] = useState<'all' | 'direct' | 'participant'>('all');
@@ -27,6 +29,7 @@ export default function ContactView() {
   const leads = useFetch(() => (id && can('leads:read') ? get<Page<Lead>>('/leads', { contactId: id, limit: '100' }) : Promise.resolve({ items: [] as Lead[] })), [id, can('leads:read')]);
   const acts = useFetch(() => (id && can('activities:read') ? get<Page<Activity>>('/activities', { contactId: id, limit: 500 }) : Promise.resolve(undefined)), [id]);
   const [edit, setEdit] = useState(false); const [deal, setDeal] = useState(false); const [version, setVersion] = useState(0);
+  useCrumbs('Contacts', 'People', p?.name ?? '…');
   if (error) return <ErrorBox error={error} />;
   if (!p) return <Loading />;
   const canWrite = can('contacts:update');
@@ -43,7 +46,7 @@ export default function ContactView() {
   return (
     <SubLayout nav={<ContactsNav on="contacts" />}>
       <div className="detail-head">
-        <span className="avatar lg" aria-hidden="true"><Icon name="contact" size={28} /></span><h1>{p.name}</h1>
+        <span className="avatar lg" aria-hidden="true"><Icon name="contact" size={28} /></span><h1>{p.name}</h1><Saving on={a.busy} />
         <OwnerPick ownerId={p.ownerId} canEdit={canWrite} onChange={(ownerId) => change({ ownerId })} />
         <Followers ids={p.followerIds} canEdit={canWrite} onChange={(followerIds) => change({ followerIds })} />
         {can('deals:create') && <Button variant="primary" onClick={() => setDeal(true)}><Icon name="plus" size={16} /> Deal</Button>}
@@ -51,38 +54,39 @@ export default function ContactView() {
           {canWrite && <><button onClick={() => setEdit(true)}><Icon name="pencil" size={16} /> Edit person</button>
             <button disabled={!!p.firstReachedAt} onClick={() => logOutreach('sent')}><Icon name="mail" size={16} /> {p.firstReachedAt ? 'Reached ✓' : 'Mark outreach sent'}</button>
             <button disabled={!!p.repliedAt} onClick={() => logOutreach('reply')}><Icon name="check" size={16} /> {p.repliedAt ? 'Replied ✓' : 'Mark replied'}</button></>}
-          {canDelete && <button style={{ color: 'var(--bad)' }} onClick={async () => { if (confirm(`Delete ${p.name}?`)) { await del(`/contacts/${p.id}`); window.location.href = '/contacts/'; } }}><Icon name="trash" size={16} /> Delete person</button>}
+          {canDelete && <button style={{ color: 'var(--bad)' }} onClick={async () => { if (await ask(`Delete ${p.name}?`)) await a.run(async () => { await del(`/contacts/${p.id}`); notify(`${p.name} was deleted.`); go('/contacts/'); }); }}><Icon name="trash" size={16} /> Delete person</button>}
         </Pop>
       </div>
       <ErrorBox error={a.error} />
       <Layout
         left={<>
           <Section title="Summary">
-            <Line icon="note">{labels.length ? <span role="button" tabIndex={0} onClick={() => canWrite && setEdit(true)}>{labels.map((l) => <Badge key={l!.id} color={l!.color}>{l!.name}</Badge>)}</span>
+            <Line icon="note">{labels.length ? <span>{labels.map((l) => <Badge key={l!.id} color={l!.color}>{l!.name}</Badge>)}</span>
               : canWrite ? <button className="linkish" onClick={() => setEdit(true)}>Add labels</button> : <span className="muted">No labels</span>}</Line>
             {p.emails.map((e) => <Line key={e.value} icon="mail"><a href={`mailto:${e.value}`}>{e.value}</a> <span className="muted">({e.label})</span></Line>)}
             {p.phones.map((e) => <Line key={e.value} icon="phone"><a href={`tel:${e.value}`}>{e.value}</a></Line>)}
             {o && <Line icon="org"><DetailLink kind="organizations" id={o.id}>{o.name}</DetailLink></Line>}
           </Section>
           <Section title="Details" tools={canWrite && <button className="btn ghost sm" onClick={() => setEdit(true)} aria-label="Edit details"><Icon name="pencil" size={15} /></button>}>
-            <KV k="First name">{p.firstName}</KV><KV k="Last name">{p.lastName || '-'}</KV>
-            <KV k="Status">{ref.statuses.find((s) => s.id === p.statusId)?.label ?? '-'}</KV>
-            <KV k="LinkedIn profile">{p.linkedinUrl ? <a href={p.linkedinUrl} target="_blank" rel="noopener noreferrer">{p.linkedinUrl}</a> : '-'}</KV>
-            <KV k="Source channel">{ref.channels.find((c) => c.id === p.sourceChannelId)?.name ?? '-'}</KV>
+            <KV k="First name">{p.firstName}</KV><KV k="Last name">{p.lastName || '–'}</KV>
+            <KV k="Status">{ref.statuses.find((s) => s.id === p.statusId)?.label ?? '–'}</KV>
+            <KV k="LinkedIn profile">{p.linkedinUrl ? <a href={p.linkedinUrl} target="_blank" rel="noopener noreferrer">{p.linkedinUrl}</a> : '–'}</KV>
+            <KV k="Source channel">{ref.channels.find((c) => c.id === p.sourceChannelId)?.name ?? '–'}</KV>
             <KV k="First reached">{dateTime(p.firstReachedAt)}</KV><KV k="Replied">{dateTime(p.repliedAt)}</KV>
           </Section>
           <Section title="Organization" tools={o && can('organizations:read') && <a href={`/organizations/${o.id}/`} aria-label="Open organization"><Icon name="chevronRight" size={16} /></a>}>
             {o ? <>
               <Line icon="org"><DetailLink kind="organizations" id={o.id}>{o.name}</DetailLink></Line>
-              {can('organizations:read') && <><KV k="Labels">{o.labelIds.length ? o.labelIds.map((l) => { const x = ref.labels.find((y) => y.id === l); return x ? <Badge key={l} color={x.color}>{x.name}</Badge> : null; }) : '-'}</KV>
-              <KV k="Address">{o.address?.formatted || '-'}</KV><KV k="Website">{o.website || '-'}</KV><KV k="LinkedIn profile">{o.linkedinUrl || '-'}</KV>
-              <KV k="Industry">{ref.industries.find((i) => i.id === o.industryId)?.label ?? '-'}</KV><KV k="Annual revenue">{o.annualRevenue ? money(o.annualRevenue) : '-'}</KV><KV k="Number of employees">{o.numberOfEmployees ?? '-'}</KV></>}
+              {can('organizations:read') && <><KV k="Labels">{o.labelIds.length ? o.labelIds.map((l) => { const x = ref.labels.find((y) => y.id === l); return x ? <Badge key={l} color={x.color}>{x.name}</Badge> : null; }) : '–'}</KV>
+              <KV k="Address">{o.address?.formatted || '–'}</KV><KV k="Website">{o.website || '–'}</KV><KV k="LinkedIn profile">{o.linkedinUrl || '–'}</KV>
+              <KV k="Industry">{ref.industries.find((i) => i.id === o.industryId)?.label ?? '–'}</KV><KV k="Annual revenue">{o.annualRevenue ? money(o.annualRevenue) : '–'}</KV><KV k="Number of employees">{o.numberOfEmployees ?? '–'}</KV></>}
             </> : canWrite ? <button className="linkish addline" onClick={() => setEdit(true)}><Icon name="plus" size={15} /> Link an organization</button> : <span className="muted">No organization linked</span>}
           </Section>
           {can('deals:read') && <DealsSection deals={deals.data?.items} error={deals.error} linkType={linkType} onLinkType={setLinkType} preset={{ contact: me_, ...(o ? { org: { id: o.id, name: o.name } } : {}) }} onChanged={refresh} />}
-          <Overview activities={acts.data?.items ?? []} createdAt={p.createdAt} lastActivityAt={p.lastActivityAt} />
+          <Overview activities={acts.data?.items ?? []} loading={acts.loading && !acts.data} createdAt={p.createdAt} lastActivityAt={p.lastActivityAt} />
           {can('leads:read') && <Section title="Leads" count={leads.data?.items.length}>
             <ErrorBox error={leads.error} />
+            {leads.loading && !leads.data && <Loading small />}
             {leads.data?.items.map((lead) => <Line key={lead.id} icon="leads" action={<span className="muted">{lead.isArchived ? 'Archived' : 'Open'} · {money(lead.value)}</span>}>
               <DetailLink kind="leads" id={lead.id}>{lead.title}</DetailLink>
             </Line>)}

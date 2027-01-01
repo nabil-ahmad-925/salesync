@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { get, patch, post, type Page } from '@/lib/api/client';
 import { useMe } from './AppShell';
-import { ErrorBox } from './ui';
+import { ErrorBox, Loading, Spinner } from './ui';
 import { Icon } from './icons';
 import { TYPE_ICON, addDays, canModify, clock, fromMin, iso, lanes, weekStartOf, parseDay, toMin, type ActType } from './ActivityKit';
 import type { ActivityDefaults } from './ActivityModal';
@@ -49,9 +49,10 @@ export function ActivityCalendar({ mode, anchor, owner, type, tick, onOpen, onNe
   const { me, can } = useMe();
   const { from, to, days } = useMemo(() => rangeOf(mode, anchor), [mode, anchor]);
   const [items, setItems] = useState<Activity[]>([]); const [error, setError] = useState<unknown>(); const [loading, setLoading] = useState(true);
+  const seq = useRef(0); const [changing, setChanging] = useState<string | null>(null);
   const load = useCallback(async () => {
-    setLoading(true);
-    try { setItems(await loadRange(from, to, owner, can('calendar:own'))); setError(undefined); } catch (e) { setError(e); } finally { setLoading(false); }
+    const mine = ++seq.current; setLoading(true);
+    try { const got = await loadRange(from, to, owner, can('calendar:own')); if (mine === seq.current) { setItems(got); setError(undefined); } } catch (e) { if (mine === seq.current) setError(e); } finally { if (mine === seq.current) setLoading(false); }
   }, [from, to, owner, can]);
   useEffect(() => { void load(); }, [load, tick]);
   const shown = items.filter((a) => type === 'all' || a.type === type);
@@ -59,8 +60,8 @@ export function ActivityCalendar({ mode, anchor, owner, type, tick, onOpen, onNe
   const movable = (a: Activity) => can('activities:update') && canModify(a, me.user.id, can);
 
   const change = async (a: Activity, p: Partial<Activity>, call: () => Promise<unknown>) => {
-    const before = items; setItems(items.map((x) => (x.id === a.id ? { ...x, ...p } : x)));
-    try { await call(); setError(undefined); void load(); } catch (e) { setItems(before); setError(e); }
+    const before = items; setChanging(a.id); setItems(items.map((x) => (x.id === a.id ? { ...x, ...p } : x)));
+    try { await call(); setError(undefined); await load(); } catch (e) { setItems(before); setError(e); } finally { setChanging(null); }
   };
   const move = (a: Activity, dueDate: string, dueTime: string | null) => { if (a.dueDate !== dueDate || a.dueTime !== dueTime) void change(a, { dueDate, dueTime }, () => patch(`/activities/${a.id}`, { dueDate, dueTime })); };
   const toggle = (a: Activity) => void change(a, { done: !a.done }, () => post(`/activities/${a.id}/done`, { done: !a.done }));
@@ -69,22 +70,25 @@ export function ActivityCalendar({ mode, anchor, owner, type, tick, onOpen, onNe
   const dragged = () => items.find((x) => x.id === drag.current?.id);
   const chip = (a: Activity, extra?: { style?: React.CSSProperties; cls?: string }) => (
     <div key={a.id} className={`cal-ev ${a.done ? 'done' : ''} ${extra?.cls ?? ''}`} style={extra?.style} title={`${a.subject}${a.dueTime ? ` · ${clock(a.dueTime)}` : ''}`}
-      draggable={movable(a)} onDragStart={(e) => { const r = e.currentTarget.getBoundingClientRect(); drag.current = { id: a.id, grab: (e.clientY - r.top) / HOUR * 60 }; e.dataTransfer.setData('text/plain', a.id); e.dataTransfer.effectAllowed = 'move'; }}
+      role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); onOpen(a); } }}
+      draggable={movable(a) && !changing} onDragStart={(e) => { const r = e.currentTarget.getBoundingClientRect(); drag.current = { id: a.id, grab: (e.clientY - r.top) / HOUR * 60 }; e.dataTransfer.setData('text/plain', a.id); e.dataTransfer.effectAllowed = 'move'; }}
       onClick={(e) => { e.stopPropagation(); onOpen(a); }} onDoubleClick={(e) => e.stopPropagation()}>
-      <Icon name={TYPE_ICON[a.type as ActType]} size={14} /><span className="t">{a.subject}</span>
-      <button className={`done-dot sm ${a.done ? 'on' : ''}`} disabled={!movable(a)} aria-label={`Mark ${a.subject} ${a.done ? 'not done' : 'done'}`} onClick={(e) => { e.stopPropagation(); toggle(a); }}>{a.done && <Icon name="check" size={11} />}</button>
+      {changing === a.id ? <Spinner size={13} /> : <Icon name={TYPE_ICON[a.type as ActType]} size={14} />}<span className="t">{a.subject}</span>
+      <button className={`done-dot sm ${a.done ? 'on' : ''}`} disabled={!movable(a) || !!changing} aria-label={`Mark ${a.subject} ${a.done ? 'not done' : 'done'}`} onClick={(e) => { e.stopPropagation(); toggle(a); }}>{a.done && <Icon name="check" size={11} />}</button>
     </div>
   );
   const accept = (e: React.DragEvent) => { if (drag.current) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } };
 
   return (<>
     <ErrorBox error={error} />
+    <div className={`calwrap updating ${loading && !changing ? 'on' : ''}`} aria-busy={loading}>
     {mode === 'month'
       ? <MonthGrid anchor={anchor} days={days} byDay={byDay} chip={chip} accept={accept} onDay={onDay} onNew={onNew}
         onDrop={(day) => { const a = dragged(); drag.current = null; if (a) move(a, day, a.dueTime); }} />
       : <TimeGrid days={days} byDay={byDay} chip={chip} accept={accept} onNew={onNew} onDay={onDay}
         onDrop={(day, minute) => { const a = dragged(); const grab = drag.current?.grab ?? 0; drag.current = null; if (!a) return; if (minute === null) move(a, day, null); else move(a, day, fromMin(Math.min(Math.max(Math.round((minute - grab) / 15) * 15, 0), 23 * 60 + 45))); }} />}
-    {loading && items.length === 0 && <div className="muted" style={{ padding: 8 }}>Loading…</div>}
+    </div>
+    {loading && !changing && <div className="calload"><Loading small label="Loading activities…" /></div>}
     <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>Click a free time to add an activity there. Drag an activity to move it. Meetings, calls and lunches added to a connected Google or Microsoft calendar sync about every 5 minutes.</p>
   </>);
 }
@@ -106,7 +110,7 @@ function TimeGrid({ days, byDay, chip, accept, onDrop, onNew, onDay }: { days: s
   const cols = { gridTemplateColumns: `64px repeat(${days.length}, minmax(0, 1fr))` };
   const minuteAt = (e: React.MouseEvent | React.DragEvent) => (e.clientY - e.currentTarget.getBoundingClientRect().top) / HOUR * 60;
   return (
-    <div className="tg">
+    <div className={`tg ${days.length === 1 ? 'one' : ''}`}>
       <div className="tg-head" style={cols}>
         <div className="tg-corner">{parseDay(days[0]!).toLocaleDateString(undefined, { month: 'short' }).toUpperCase()}</div>
         {days.map((d) => { const x = parseDay(d); return <button key={d} className={`tg-day ${d === today ? 'today' : ''}`} onClick={() => onDay(d)} title="Show this day">

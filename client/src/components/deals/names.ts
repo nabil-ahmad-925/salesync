@@ -28,7 +28,7 @@ export function useNames(kind: 'contacts' | 'organizations' | 'deals' | 'leads',
         const all = await getAll<Named & { id: string }>(`/${kind}`, {}, 5).catch(() => ({ items: [] as (Named & { id: string })[] }));
         for (const r of all.items) { found[r.id] = r.name ?? r.title ?? ''; asked.current.add(r.id); }
       }
-      await Promise.all(missing.filter((id) => !found[id]).map((id) => get<Named>(`/${kind}/${id}`).then((r) => { found[id] = r.name ?? r.title ?? ''; }).catch(() => undefined)));
+      await Promise.all(missing.filter((id) => !found[id]).map((id) => get<Named>(`/${kind}/${id}`).then((r) => { found[id] = r.name ?? r.title ?? ''; }).catch(() => { found[id] = ''; })));
       setNames((n) => ({ ...n, ...found }));
     })();
   }, [kind, wanted]);

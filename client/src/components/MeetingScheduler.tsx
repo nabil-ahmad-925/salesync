@@ -1,7 +1,8 @@
 'use client';
+import { ask } from '@/lib/feedback';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { del, get, patch, post, type Page } from '@/lib/api/client';
-import { Button, ErrorBox, Field, Modal, useAction } from './ui';
+import { IconAction, RowActions, Button, ErrorBox, Field, Loading, Modal, Saving, useAction } from './ui';
 import { Icon } from './icons';
 import { clock, durationLabel, fromMin, iso, toMin } from './ActivityKit';
 import type { SchedulingLink } from '@shared/types/scheduling';
@@ -28,20 +29,21 @@ export function MeetingScheduler({ onClose }: { onClose: () => void }) {
     <Modal title="Manage availability" onClose={onClose} wide>
       <p className="muted" style={{ marginTop: -6 }}>Set the hours you take meetings, the meeting lengths you offer, and how much notice you need. Busy times in Salesync and in your connected calendar are left out.</p>
       <ErrorBox error={error ?? a.error} />
-      {links === null ? <div className="muted">Loading…</div> : links.length === 0 ? <div className="empty" style={{ padding: 24 }}>No availability set up yet.</div> :
-        <table className="table"><thead><tr><th>Name</th><th>Lengths</th><th>Hours</th><th>Status</th><th /></tr></thead>
+      <Saving on={a.busy} />
+      {links === null ? (error ? null : <Loading />) : links.length === 0 ? <div className="empty" style={{ padding: 24 }}>No availability set up yet.</div> :
+        <div className="tablewrap"><table className="table cards"><thead><tr><th>Name</th><th>Lengths</th><th>Hours</th><th>Status</th><th /></tr></thead>
           <tbody>{links.map((l) => <tr key={l.id}>
-            <td><b>{l.title}</b><div className="muted" style={{ fontSize: 12 }}>/{l.slug} · {l.timezone}</div></td>
-            <td>{l.durationOptions.map(durationLabel).join(', ')}</td>
-            <td style={{ fontSize: 12.5 }}>{summary(l.weeklyHours as Hours)}</td>
-            <td><button type="button" role="switch" aria-checked={l.isActive} aria-label={`${l.title} is ${l.isActive ? 'on' : 'off'}`} className={`switch ${l.isActive ? 'on' : ''}`}
+            <td data-label="Name"><b>{l.title}</b><div className="muted" style={{ fontSize: 12 }}>/{l.slug} · {l.timezone}</div></td>
+            <td data-label="Lengths">{l.durationOptions.map(durationLabel).join(', ')}</td>
+            <td data-label="Hours" style={{ fontSize: 12.5, minWidth: 190 }}>{summary(l.weeklyHours as Hours)}</td>
+            <td data-label="Status"><button type="button" role="switch" aria-checked={l.isActive} aria-label={`${l.title} is ${l.isActive ? 'on' : 'off'}`} disabled={a.busy} className={`switch ${l.isActive ? 'on' : ''}`}
               onClick={() => a.run(async () => { await patch(`/scheduling-links/${l.id}`, { isActive: !l.isActive }); await load(); })} /> <span className="muted" style={{ fontSize: 12.5 }}>{l.isActive ? 'On' : 'Off'}</span></td>
-            <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
-              <Button small disabled={!l.isActive} title={l.isActive ? 'See the times a guest would be offered' : 'Turn it on to preview'} onClick={() => setPreview(l)}><Icon name="eye" size={14} /> Preview</Button>{' '}
-              <Button small onClick={() => setEditing({ id: l.id, draft: { title: l.title, slug: l.slug, durationOptions: l.durationOptions, timezone: l.timezone, weeklyHours: l.weeklyHours as Hours, bufferMinutes: l.bufferMinutes, minNoticeHours: l.minNoticeHours, maxDaysAhead: l.maxDaysAhead, isActive: l.isActive } })}><Icon name="pencil" size={14} /> Edit</Button>{' '}
-              <Button small variant="danger" aria-label={`Delete ${l.title}`} onClick={() => { if (confirm(`Delete “${l.title}”?`)) void a.run(async () => { await del(`/scheduling-links/${l.id}`); await load(); }); }}><Icon name="trash" size={14} /></Button>
-            </td></tr>)}</tbody></table>}
-      <p className="muted" style={{ fontSize: 12.5 }}><Icon name="info" size={14} style={{ verticalAlign: -2 }} /> Guests can&apos;t book from a link yet: Salesync has no public booking page. Use Preview to check the times you would offer.</p>
+            <td className="rowmenu" style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+              <RowActions><IconAction icon="eye" disabled={!l.isActive} label={l.isActive ? 'See the times a guest would be offered' : 'Turn it on to see its times'} onClick={() => setPreview(l)} />
+              <IconAction icon="pencil" label={`Edit ${l.title}`} onClick={() => setEditing({ id: l.id, draft: { title: l.title, slug: l.slug, durationOptions: l.durationOptions, timezone: l.timezone, weeklyHours: l.weeklyHours as Hours, bufferMinutes: l.bufferMinutes, minNoticeHours: l.minNoticeHours, maxDaysAhead: l.maxDaysAhead, isActive: l.isActive } })} />
+              <IconAction danger icon="trash" disabled={a.busy} label={`Delete ${l.title}`} onClick={async () => { if (await ask(`Delete “${l.title}”?`)) void a.run(async () => { await del(`/scheduling-links/${l.id}`); await load(); }); }} /></RowActions>
+            </td></tr>)}</tbody></table></div>}
+      <p className="muted" style={{ fontSize: 12.5 }}><Icon name="info" size={14} style={{ verticalAlign: -2 }} /> Guests can&apos;t book from a link yet: Salesync has no public booking page. Use the eye to check the times you would offer.</p>
       <div className="actions"><Button onClick={onClose}>Close</Button><Button variant="primary" onClick={() => setEditing({ id: null, draft: blank() })}><Icon name="plus" size={15} /> New availability</Button></div>
     </Modal>
   );
@@ -88,7 +90,7 @@ function LinkEditor({ initial, id, taken, onClose, onSaved }: { initial: Draft; 
           </div></div>; })}</div>
       </Field>
       <div className="row">
-        <Field label="Time zone"><select value={d.timezone} onChange={(e) => set({ timezone: e.target.value })}>{(tzs.includes(d.timezone) ? tzs : [d.timezone, ...tzs]).map((z) => <option key={z}>{z}</option>)}</select></Field>
+        <Field label="Time zone"><select value={d.timezone} onChange={(e) => set({ timezone: e.target.value })}>{(tzs.includes(d.timezone) ? tzs : [d.timezone, ...tzs]).map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}</select></Field>
         <Field label="Gap between meetings (minutes)"><input type="number" min={0} max={1440} value={d.bufferMinutes} onChange={(e) => set({ bufferMinutes: Math.max(0, Number(e.target.value) || 0) })} /></Field>
       </div>
       <div className="row">
@@ -120,7 +122,7 @@ function SlotPreview({ link, onClose }: { link: SchedulingLink; onClose: () => v
       <Field label="Day"><input type="date" value={date} min={iso(new Date())} max={max} onChange={(e) => e.target.value && setDate(e.target.value)} /></Field>
       <ErrorBox error={error} />
       {String((error as Error | undefined)?.message ?? '').includes('No connected calendar') && <p className="muted" style={{ fontSize: 12.5 }}>Connect a Google or Microsoft calendar under “Sync calendars” first, so busy times can be left out.</p>}
-      {loading ? <div className="muted">Checking your calendar…</div> : res && (res.slots.length
+      {loading ? <Loading small label="Checking your calendar…" /> : res && (res.slots.length
         ? <><div className="muted" style={{ fontSize: 12.5, marginBottom: 8 }}>{durationLabel(res.duration)} meetings, times in {res.timezone}</div><div className="chips">{res.slots.map((s) => <span key={s} className="pill">{clock(s)}</span>)}</div></>
         : <div className="empty" style={{ padding: 16 }}>No free times on this day.</div>)}
       <div className="actions"><Button onClick={onClose}>Back</Button></div>

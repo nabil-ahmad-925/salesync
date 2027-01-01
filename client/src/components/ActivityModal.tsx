@@ -4,7 +4,7 @@ import { del, get, patch, post, type Page } from '@/lib/api/client';
 import { useMe } from './AppShell';
 import { useRef_ } from './Ref';
 import { useAccounts } from './Accounts';
-import { ErrorBox } from './ui';
+import { Button, ErrorBox, Loading, Modal } from './ui';
 import { Icon } from './icons';
 import {
   CALENDAR_TYPES, Drop, LinkPicker, PRIORITIES, PriorityBadge, TYPES, TYPE_ICON, TYPE_LABEL, canDelete, canModify, clock, endOf, fromMin, iso, lanes, linked, parseDay, toMin,
@@ -36,6 +36,8 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
   const [d, setD] = useState(init);
   const set = (p: Partial<typeof d>) => setD((x) => ({ ...x, ...p }));
   const [deal, setDeal] = useState<Ref[]>([]); const [people, setPeople] = useState<Ref[]>([]); const [org, setOrg] = useState<Ref[]>([]);
+  // Until the linked records are known, saving would clear them.
+  const [linking, setLinking] = useState(() => { const x = src ?? dflt ?? {}; return !!(x.dealId || x.leadId || x.contactId || x.organizationId || src?.participantIds.length); });
   const [showLoc, setShowLoc] = useState(!!init.location); const [showVideo, setShowVideo] = useState(!!init.videoLink);
   const [busy, setBusy] = useState(false); const [error, setError] = useState<unknown>(); const [confirmDel, setConfirmDel] = useState(false);
 
@@ -46,7 +48,7 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
     const dl = ids.dealId ? [ref('deals', ids.dealId)] : ids.leadId ? [ref('leads', ids.leadId)] : [];
     const pp = [ids.contactId, ...(src?.participantIds ?? [])].filter((x): x is string => !!x).map((id) => ref('contacts', id));
     const og = ids.organizationId ? [ref('organizations', ids.organizationId)] : [];
-    void Promise.all([Promise.all(dl), Promise.all(pp), Promise.all(og)]).then(([a, b, c]) => { if (live) { setDeal(a); setPeople(b); setOrg(c); } });
+    void Promise.all([Promise.all(dl), Promise.all(pp), Promise.all(og)]).then(([a, b, c]) => { if (live) { setDeal(a); setPeople(b); setOrg(c); setLinking(false); } });
     return () => { live = false; };
   }, [src, dflt]);
 
@@ -97,15 +99,13 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
   };
   const remove = async () => { setBusy(true); try { await del(`/activities/${src!.id}`); onSaved(); } catch (e) { setError(e); setBusy(false); } };
 
-  useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   const title = !src ? 'Schedule an activity' : editable ? 'Edit activity' : 'Activity';
   const others = users.filter((u) => u.id !== me.user.id);
   const calAccounts = accts?.calendarAccounts ?? [];
   const ownCalendar = calAccounts.find((c) => c.ownerId === d.ownerId && c.status !== 'disconnected');
   const calendarChoice = d.calendarAccountId ?? ownCalendar?.id ?? (d.ownerId === me.user.id ? '' : 'auto');
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal act-modal" role="dialog" aria-label={title}>
+    <Modal title={title} className="act-modal" bare onClose={onClose}>
         <div className="am-main">
           <div className="am-head"><h2>{title}</h2><button className="tbtn" aria-label="Close" onClick={onClose}><Icon name="x" size={20} /></button></div>
           <fieldset className="am-body" disabled={!editable || busy}>
@@ -138,11 +138,11 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
                 <option value={me.user.id}>{me.user.name} (You)</option>{others.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                 {!users.some((u) => u.id === d.ownerId) && d.ownerId !== me.user.id && <option value={d.ownerId}>Deactivated user</option>}</select></div></div>
             <div className="am-row"><Icon name="link" size={20} className="ic" />
-              <div className="am-links">
+              <div className="am-links">{linking ? <Loading small label="Loading linked records…" /> : <>
                 <LinkPicker kinds={['deals', 'leads']} value={deal} onChange={(v) => void pickDeal(v)} placeholder="Deal or lead" icon="dollar" />
                 <LinkPicker kinds={['contacts']} value={people} onChange={setPeople} placeholder="People" icon="contact" multi />
                 <LinkPicker kinds={['organizations']} value={org} onChange={setOrg} placeholder="Organization" icon="org" />
-              </div></div>
+              </>}</div></div>
             {(CALENDAR_TYPES.includes(d.type) || calAccounts.length > 0 || src?.calendarSyncError) && <div className="am-row"><Icon name="meeting" size={20} className="ic" />
               <div className="am-links">
                 {CALENDAR_TYPES.includes(d.type) && <input value={d.guests} placeholder="Guests: email addresses, separated by commas" aria-label="Guests" onChange={(e) => set({ guests: e.target.value })} />}
@@ -156,30 +156,29 @@ export function ActivityModal({ activity, defaults, onClose, onSaved }: { activi
           <ErrorBox error={error} />
           <div className="am-foot">
             {deletable && (confirmDel
-              ? <span className="am-confirm">Delete this activity? <button className="btn danger sm" disabled={busy} onClick={() => void remove()}>Delete</button><button className="btn sm" onClick={() => setConfirmDel(false)}>Keep</button></span>
+              ? <span className="am-confirm">Delete this activity? <Button small variant="danger" busy={busy} onClick={() => void remove()}>Delete</Button><button className="btn sm" disabled={busy} onClick={() => setConfirmDel(false)}>Keep</button></span>
               : <button className="tbtn" aria-label="Delete activity" title="Delete activity" onClick={() => setConfirmDel(true)}><Icon name="trash" size={18} /></button>)}
             <div className="grow" />
             {editable && <label className="am-done"><input type="checkbox" checked={d.done} onChange={(e) => set({ done: e.target.checked })} /> Mark as done</label>}
             <button className="btn" onClick={onClose}>{editable ? 'Cancel' : 'Close'}</button>
-            {editable && <button className="btn primary" disabled={busy} onClick={() => void save()}>{busy ? '…' : 'Save'}</button>}
+            {editable && <Button variant="primary" busy={busy && !confirmDel} disabled={busy || linking} onClick={() => void save()}>Save</Button>}
           </div>
         </div>
         <DayPanel date={d.date} ownerId={d.ownerId} skipId={src?.id} draft={{ type: d.type, subject: d.subject || TYPE_LABEL[d.type], start: d.start, length: length && length > 0 ? length : null }}
           onPick={editable ? (date, start) => { const len = length && length > 0 ? length : 30; const e = endOf({ dueDate: date, dueTime: start, durationMinutes: len })!; set({ date, start, end: e.time, endDate: e.date }); } : undefined} />
-      </div>
-    </div>
+    </Modal>
   );
 }
 
 function DayPanel({ date, ownerId, skipId, draft, onPick }: { date: string; ownerId: string; skipId?: string; draft: { type: ActType; subject: string; start: string; length: number | null }; onPick?: (date: string, start: string) => void }) {
   const { me } = useMe();
-  const [day, setDay] = useState(date); const [items, setItems] = useState<Activity[]>([]);
+  const [day, setDay] = useState(date); const [items, setItems] = useState<Activity[]>([]); const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const grid = useRef<HTMLDivElement>(null);
   useEffect(() => setDay(date), [date]);
   useEffect(() => {
-    let live = true;
+    let live = true; setState('loading'); setItems([]);
     get<Page<Activity>>('/activities', { from: day, to: day, done: 'all', limit: 100, ...(ownerId === me.user.id ? { mine: true } : { ownerId }) })
-      .then((r) => { if (live) setItems(r.items.filter((a) => a.id !== skipId)); }).catch(() => { if (live) setItems([]); });
+      .then((r) => { if (live) { setItems(r.items.filter((a) => a.id !== skipId)); setState('ready'); } }).catch(() => { if (live) setState('failed'); });
     return () => { live = false; };
   }, [day, ownerId, skipId, me.user.id]);
   useEffect(() => { grid.current?.scrollTo({ top: Math.max(0, ((draft.start && day === date ? toMin(draft.start) : 8 * 60) / 60 - 1) * HOUR) }); }, [day, date, draft.start]);
@@ -196,6 +195,7 @@ function DayPanel({ date, ownerId, skipId, draft, onPick }: { date: string; owne
         <button className="tbtn" aria-label="Previous day" onClick={() => shiftDay(-1)}><Icon name="chevronRight" size={16} style={{ transform: 'rotate(180deg)' }} /></button>
         <button className="tbtn" aria-label="Next day" onClick={() => shiftDay(1)}><Icon name="chevronRight" size={16} /></button></div>
       <div className="am-allday">
+        {state === 'loading' && <Loading small label="Loading this day…" />}{state === 'failed' && <div className="muted" role="alert" style={{ padding: '4px 2px' }}>This day’s activities could not be loaded.</div>}
         {mine && !draft.start && <div className="am-ev draft"><Icon name={TYPE_ICON[draft.type]} size={14} />{draft.subject}</div>}
         {untimed.map((a) => <div key={a.id} className={`am-ev ${a.done ? 'done' : ''}`}><Icon name={TYPE_ICON[a.type as ActType]} size={14} />{a.subject}</div>)}
       </div>

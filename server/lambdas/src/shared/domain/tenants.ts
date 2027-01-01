@@ -101,7 +101,6 @@ export async function markTenantActive(id: string, adminUserId: string): Promise
     UpdateExpression: 'SET #s = :s, adminUserId = :u', ExpressionAttributeNames: { '#s': 'status' }, ExpressionAttributeValues: { ':s': 'active', ':u': adminUserId },
   }));
 }
-/** Every company, newest first. A scan is fine: the table holds one small item per company. */
 export async function listTenants(): Promise<Tenant[]> {
   const out: Tenant[] = [];
   let start: Record<string, unknown> | undefined;

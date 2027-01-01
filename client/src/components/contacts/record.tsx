@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { get, patch, type Page } from '@/lib/api/client';
 import { useFetch } from '@/lib/hooks';
-import { Avatar, Button, ErrorBox, Field, Modal, dateOnly, dateTime, money, useAction } from '@/components/ui';
+import { Avatar, Button, ErrorBox, Field, Loading, Modal, dateOnly, dateTime, money, useAction } from '@/components/ui';
 import { useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
 import { Section } from '@/components/Detail';
@@ -35,14 +35,15 @@ export function DealsSection({ deals, error, linkType, onLinkType, preset, onCha
         {([['all', 'All'], ['direct', 'Linked directly'], ['participant', 'Linked through participants']] as const).map(([v, l]) =>
           <button key={v} role="tab" aria-selected={linkType === v} className={linkType === v ? 'on' : ''} onClick={() => onLinkType(v)}>{l}</button>)}
       </div>}
-      {!all && <div className="muted" style={{ marginBottom: 6 }}>Open deals ({open.length})</div>}
+      {!deals && !error && <Loading small label="Loading deals…" />}
+      {deals && !all && <div className="muted" style={{ marginBottom: 6 }}>Open deals ({open.length})</div>}
       {shown.map((d) => {
         const stages = [...(pipelines.find((p) => p.id === d.pipelineId)?.stages ?? [])].sort((a, b) => a.order - b.order);
         const at = stages.findIndex((s) => s.id === d.stageId);
         return <a key={d.id} className="dealcard" href={`/deals/${d.id}/`}>
           <div>{d.title}</div>
           <div className="muted">{money(d.value)}{d.status !== 'open' && <> · {d.status === 'won' ? 'Won' : 'Lost'}</>}{d.expectedCloseDate && <> · closes {dateOnly(d.expectedCloseDate)}</>}</div>
-          {stages.length > 0 && <div className="stagebar" title={stages[at]?.name}>{stages.map((s, i) => <span key={s.id} className={i <= at ? 'on' : ''} />)}</div>}
+          {stages.length > 0 && <div className="stagemini" title={stages[at]?.name}>{stages.map((s, i) => <span key={s.id} className={i <= at ? 'on' : ''} />)}</div>}
         </a>;
       })}
       {deals && shown.length === 0 && <span className="muted">No {all ? '' : 'open '}deals</span>}
@@ -68,6 +69,7 @@ export function ProjectsSection({ deals }: { deals: LinkedDeal[] }) {
   });
   return <Section title="Projects" count={linked.length}>
     <ErrorBox error={projects.error} />
+    {projects.loading && !projects.data && <Loading small label="Loading projects…" />}
     {linked.map((p) => <div key={p.id} className="rowline"><span className="ico"><Icon name="projects" size={18} /></span><a href="/projects/">{p.title}</a>{p.completedOn && <span className="go muted">Done</span>}</div>)}
     {(can('projects:create') || can('projects:update')) && (deals.length ? <button className="linkish addline" onClick={() => setLinking(true)}><Icon name="link" size={15} /> Link project</button>
       : <div className="muted">Add a deal first: projects are linked through deals.</div>)}
@@ -90,7 +92,7 @@ function Share({ title, rows }: { title: string; rows: [string, number][] }) {
   </div>;
 }
 
-export function Overview({ activities, createdAt, lastActivityAt }: { activities: Activity[]; createdAt: string; lastActivityAt: string | null }) {
+export function Overview({ activities, createdAt, lastActivityAt, loading }: { activities: Activity[]; loading?: boolean; createdAt: string; lastActivityAt: string | null }) {
   const { users } = useRef_();
   const count = (key: (a: Activity) => string): [string, number][] => {
     const m = new Map<string, number>(); for (const a of activities) m.set(key(a), (m.get(key(a)) ?? 0) + 1);
@@ -98,6 +100,7 @@ export function Overview({ activities, createdAt, lastActivityAt }: { activities
   };
   const since = Math.max(0, Math.floor((Date.now() - Date.parse(lastActivityAt ?? createdAt)) / 86_400_000));
   return <Section title="Overview">
+    {loading && <Loading small />}
     <Share title="Top activities" rows={count((a) => a.type[0]!.toUpperCase() + a.type.slice(1))} />
     <Share title="Most active users" rows={count((a) => users.find((u) => u.id === a.ownerId)?.name ?? 'Someone')} />
     <div className="sharerow two"><span>Inactive (days)</span><span>{since}</span></div>

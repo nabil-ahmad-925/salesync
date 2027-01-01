@@ -1,4 +1,5 @@
 'use client';
+import { ask } from '@/lib/feedback';
 import { useMemo, useState, type FormEvent } from 'react';
 import { patch } from '@/lib/api/client';
 import { DEV_BYPASS, authErrorMessage, changePassword, logoutEverywhere, passwordOk } from '@/lib/auth';
@@ -11,7 +12,6 @@ export default function Account() {
   useCrumbs('My account');
   return (
     <div style={{ maxWidth: 640 }}>
-      <div className="bar"><h1>My account</h1></div>
       <Profile />
       <Password />
       <Sessions />
@@ -104,7 +104,7 @@ function Sessions() {
     <Section title="Signed-in devices" intro="Lost a laptop or used a shared computer? Sign out everywhere, including here. Other devices lose access within the hour.">
       <ErrorBox error={a.error} />
       <div className="actions" style={{ justifyContent: 'flex-start', marginTop: 0 }}>
-        <Button busy={a.busy} onClick={() => { if (confirm('Sign out of Salesync on every device, including this one?')) void a.run(logoutEverywhere); }}><Icon name="logout" size={15} /> Sign out everywhere</Button>
+        <Button busy={a.busy} onClick={async () => { if (await ask('Sign out of Salesync on every device, including this one?')) void a.run(logoutEverywhere); }}><Icon name="logout" size={15} /> Sign out everywhere</Button>
       </div>
     </Section>
   );

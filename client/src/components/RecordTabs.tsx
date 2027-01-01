@@ -1,10 +1,13 @@
 'use client';
+import { ask } from '@/lib/feedback';
 import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { get, post, patch, del, uploadFile, type Page } from '@/lib/api/client';
 import { useFetch } from '@/lib/hooks';
-import { Button, ErrorBox, dateTime, useAction } from './ui';
-import { useMe } from './AppShell';
+import { IconAction, dateOnly, money, Button, ErrorBox, Loading, Spinner, dateTime, useAction } from './ui';
+import { Pop, useMe } from './AppShell';
+import { dayText, localDay, timeText } from '@/lib/dates';
 import { useRef_ } from './Ref';
+import { fieldLabel } from '@/lib/problems';
 import { Icon, type IconName } from './icons';
 import { ActivityModal } from './ActivityModal';
 import type { Note, NoteComment } from '@shared/types/note';
@@ -22,11 +25,33 @@ const TYPES = ['call', 'meeting', 'task', 'deadline', 'email'] as const;
 const TYPE_ICON: Record<string, IconName> = { call: 'phone', meeting: 'meeting', task: 'clock', deadline: 'flag', email: 'mail', lunch: 'lunch' };
 
 const DESCRIBE: Record<string, (e: CrmEvent) => string> = {
-  created: (e) => `Created${e.meta.name ? ` “${e.meta.name}”` : ''}`, updated: (e) => (e.changes.length ? `Changed ${e.changes.map((c) => c.field).join(', ')}` : 'Updated'),
-  stage_changed: () => 'Moved to another stage', status_changed: (e) => `Status changed${e.changes[0] ? ` (${String(e.changes[0].from)} → ${String(e.changes[0].to)})` : ''}`,
+  created: (e) => `Created${e.meta.name ? ` “${e.meta.name}”` : ''}`, updated: () => 'Updated', status_changed: (e) => `Status changed${e.changes[0] ? ` (${String(e.changes[0].from)} → ${String(e.changes[0].to)})` : ''}`,
   outreach_sent: () => 'Outreach sent', reply_received: () => 'Reply received', deal_created: () => 'Deal created', lead_created: () => 'Lead created', lead_converted: () => 'Lead converted to a deal',
   deal_won: () => 'Deal won', deal_lost: () => 'Deal lost', note_added: () => 'Note added', email_sent: (e) => `Email sent: ${e.meta.subject ?? ''}`, email_received: (e) => `Email received: ${e.meta.subject ?? ''}`, deleted: () => 'Deleted',
 };
+
+type Names = ReturnType<typeof useRef_>;
+function describe(e: CrmEvent, ref: Names): string {
+  const change = (field: string) => e.changes.find((c) => c.field === field);
+  if (e.type === 'stage_changed') {
+    const stage = change('stageId'); const line = change('pipelineId'); const all = ref.pipelines.flatMap((p) => p.stages);
+    const name = (id: unknown) => all.find((s) => s.id === id)?.name ?? 'a deleted stage'; const pipe = (id: unknown) => { const p = line && ref.pipelines.find((x) => x.id === id); return p ? ` (${p.name})` : ''; };
+    if (!stage) return 'Moved to another stage';
+    return stage.from ? `Moved from ${name(stage.from)}${pipe(line?.from)} to ${name(stage.to)}${pipe(line?.to)}` : `Moved to ${name(stage.to)}${pipe(line?.to)}`;
+  }
+  if (e.type !== 'updated' || !e.changes.length) return (DESCRIBE[e.type] ?? (() => { const t = e.type.replace(/_/g, ' '); return t[0]!.toUpperCase() + t.slice(1); }))(e);
+  const lists: Record<string, { id: string; name?: string; label?: string }[]> = { ownerId: ref.users, sourceChannelId: ref.channels, statusId: ref.statuses, industryId: ref.industries };
+  const show = (field: string, v: unknown): string | undefined => {
+    if (v === null || v === undefined || v === '') return 'empty';
+    if (lists[field]) { const x = lists[field].find((i) => i.id === v); return x?.name ?? x?.label; }
+    if (typeof v === 'number') return String(v); if (typeof v === 'boolean') return v ? 'yes' : 'no';
+    if (typeof v === 'string') return /Id$|Html$/.test(field) || v.length > 80 ? undefined : /^\d{4}-\d{2}-\d{2}$/.test(v) ? dateOnly(v) : v;
+    if (typeof v === 'object' && 'amount' in v && 'currency' in v) return money(v as { amount: number; currency: string });
+    return undefined;
+  };
+  const plural: Record<string, string> = { followerIds: 'Followers', participantIds: 'Participants', phones: 'Phone', emails: 'Email' };
+  return e.changes.map((c) => { const label = plural[c.field] ?? fieldLabel(c.field); const from = show(c.field, c.from); const to = show(c.field, c.to); return from && to ? `${label}: ${from} → ${to}` : `${label} changed`; }).join('\n');
+}
 
 type Composer = 'activity' | 'notes' | 'call' | 'email' | 'files';
 type Filter = 'all' | 'activities' | 'notes' | 'emails' | 'files' | 'leads' | 'deals' | 'changelog';
@@ -36,7 +61,7 @@ interface Entry { key: string; at: string; kind: Exclude<Filter, 'all'>; node: R
 const PARAM_AREA = { contact: 'contacts', organization: 'organizations', lead: 'leads', deal: 'deals' } as const;
 
 export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId, onChanged, compact, notesFirst, quickSchedule, linked, related }: { kind: RecordKind; id: string; contactId?: string | null; organizationId?: string | null; dealId?: string | null; leadId?: string | null; onChanged?: () => void; compact?: boolean; notesFirst?: boolean; quickSchedule?: boolean; linked?: LinkedRecord[]; related?: { contact?: string; organization?: string } }) {
-  const { can, me } = useMe(); const { users } = useRef_();
+  const { can, me } = useMe(); const ref = useRef_(); const { users } = ref;
   const q = { [PARAM[kind]]: id };
   const notes = useFetch(() => (can('notes:read') ? get<Page<Note>>('/notes', q) : Promise.resolve({ items: [] as Note[] })), [kind, id]);
   const acts = useFetch(() => (can('activities:read') ? get<Page<Activity>>('/activities', q) : Promise.resolve({ items: [] as Activity[] })), [kind, id]);
@@ -45,35 +70,39 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
   const events = useFetch(() => (can(`${PARAM_AREA[kind]}:read`) ? get<{ items: CrmEvent[] }>('/history', { entityType: kind, entityId: id }) : Promise.resolve({ items: [] as CrmEvent[] })), [kind, id]);
   const [chosen, setComposer] = useState<Composer>(notesFirst ? 'notes' : 'activity'); const [expand, setExpand] = useState(false); const [filter, setFilter] = useState<Filter>('all'); const [openComposer, setOpenComposer] = useState(false);
   const a = useAction(); const [editAct, setEditAct] = useState<Activity | null>(null);
-  const [text, setText] = useState(''); const [f, setF] = useState({ type: 'call' as (typeof TYPES)[number], subject: '', dueDate: new Date().toISOString().slice(0, 10), dueTime: '' });
+  const [text, setText] = useState(''); const [f, setF] = useState({ type: 'call' as (typeof TYPES)[number], subject: '', dueDate: localDay(), dueTime: '' });
   const who = (uid: string) => users.find((u) => u.id === uid)?.name ?? 'Someone';
   const refresh = async () => { await Promise.all([notes.reload(), acts.reload(), files.reload(), events.reload()]); onChanged?.(); };
-  const toggleDone = async (x: Activity) => { await post(`/activities/${x.id}/done`, { done: !x.done }); await refresh(); };
-  const download = async (x: FileRecord) => { const { url } = await get<{ url: string }>(`/files/${x.id}/download-url`); window.open(url, '_blank', 'noopener'); };
+  const [going, setGoing] = useState<string | null>(null);
+  const onItem = (itemId: string, work: () => Promise<unknown>) => { setGoing(itemId); return a.run(work).finally(() => setGoing(null)); };
+  const toggleDone = (x: Activity) => onItem(x.id, async () => { await post(`/activities/${x.id}/done`, { done: !x.done }); await refresh(); });
+  const download = (x: FileRecord) => onItem(x.id, async () => { const { url } = await get<{ url: string }>(`/files/${x.id}/download-url`); window.open(url, '_blank', 'noopener'); });
+  const [focusOpen, setFocusOpen] = useState(true); const [historyOpen, setHistoryOpen] = useState(true);
+  const loading = (acts.loading && !acts.data) || (notes.loading && !notes.data);
 
   const openActs = (acts.data?.items ?? []).filter((x) => !x.done).sort((p, q2) => `${p.dueDate} ${p.dueTime ?? ''}`.localeCompare(`${q2.dueDate} ${q2.dueTime ?? ''}`));
   const pinned = (notes.data?.items ?? []).filter((n) => n.pinned);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
 
   const noteCard = (n: Note) => <NoteItem n={n} expand={expand} who={who} onChanged={refresh} />;
   const actCard = (x: Activity) => (
     <div className="item" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-      <button className={`done-dot ${x.done ? 'on' : ''}`} disabled={!can('activities:update')} aria-label={`Mark ${x.subject} ${x.done ? 'not done' : 'done'}`} onClick={() => toggleDone(x)}>{x.done && <Icon name="check" size={13} />}</button>
+      <button className={`done-dot ${x.done ? 'on' : ''}`} disabled={!can('activities:update') || !!going} aria-label={`Mark ${x.subject} ${x.done ? 'not done' : 'done'}`} onClick={() => void toggleDone(x)}>{going === x.id ? <Spinner size={12} /> : x.done && <Icon name="check" size={13} />}</button>
       <div><button className="linkish" title="Open activity" onClick={() => setEditAct(x)} style={{ fontWeight: 600, textAlign: 'left', textDecoration: x.done ? 'line-through' : undefined, color: !x.done && x.dueDate < today ? 'var(--bad)' : 'var(--text)' }}>{x.subject}</button>
-        <div className="meta">{x.type} · {x.dueDate}{x.dueTime ? ` ${x.dueTime}` : ''} · {who(x.ownerId)}{related?.contact && x.contactId === contactId && <> · <Icon name="contact" size={12} /> {related.contact}</>}{related?.organization && x.organizationId === organizationId && <> · <Icon name="org" size={12} /> {related.organization}</>}</div></div></div>
+        <div className="meta">{x.type[0]!.toUpperCase() + x.type.slice(1)} · {dayText(x.dueDate)}{x.dueTime ? `, ${timeText(x.dueTime)}` : ''} · {who(x.ownerId)}{related?.contact && x.contactId === contactId && <> · <Icon name="contact" size={12} /> {related.contact}</>}{related?.organization && x.organizationId === organizationId && <> · <Icon name="org" size={12} /> {related.organization}</>}</div></div></div>
   );
 
   const entries: Entry[] = useMemo(() => {
     const e: Entry[] = [];
     for (const x of acts.data?.items ?? []) e.push({ key: `a${x.id}`, at: x.doneAt ?? x.createdAt, kind: 'activities', icon: TYPE_ICON[x.type] ?? 'clock', node: actCard(x) });
     for (const n of notes.data?.items ?? []) e.push({ key: `n${n.id}`, at: n.createdAt, kind: 'notes', icon: 'note', note: true, node: noteCard(n) });
-    for (const t of mails.data?.items ?? []) e.push({ key: `m${t.id}`, at: t.lastMessageAt, kind: 'emails', icon: 'mail', node: <div className="item"><b>{t.subject}</b><div className="muted">{t.snippet}</div><div className="meta">{t.messageCount} message(s) · {dateTime(t.lastMessageAt)}</div></div> });
-    for (const x of files.data?.items ?? []) e.push({ key: `f${x.id}`, at: x.createdAt, kind: 'files', icon: 'file', node: <div className="item"><a href="#" onClick={(ev) => { ev.preventDefault(); void download(x); }}>{x.name}</a> <span className="muted">{(x.sizeBytes / 1024).toFixed(0)} KB</span>
-      {can('files:delete') && <> · <a href="#" style={{ color: 'var(--bad)' }} onClick={async (ev) => { ev.preventDefault(); await del(`/files/${x.id}`); await refresh(); }}>Delete</a></>}<div className="meta">{dateTime(x.createdAt)}</div></div> });
-    for (const v of events.data?.items ?? []) e.push({ key: `e${v.id}`, at: v.at, kind: 'changelog', icon: 'clock', node: <div className="item"><span>{(DESCRIBE[v.type] ?? (() => v.type))(v)}</span><div className="meta">{who(v.actorId)} · {dateTime(v.at)}</div></div> });
+    for (const t of mails.data?.items ?? []) e.push({ key: `m${t.id}`, at: t.lastMessageAt, kind: 'emails', icon: 'mail', node: <div className="item"><b>{t.subject}</b><div className="muted">{t.snippet}</div><div className="meta">{t.messageCount} message{t.messageCount === 1 ? '' : 's'} · {dateTime(t.lastMessageAt)}</div></div> });
+    for (const x of files.data?.items ?? []) e.push({ key: `f${x.id}`, at: x.createdAt, kind: 'files', icon: 'file', node: <div className="item"><a href="#" onClick={(ev) => { ev.preventDefault(); void download(x); }}>{x.name}</a> <span className="muted">{(x.sizeBytes / 1024).toFixed(0)} KB</span> {going === x.id && <Spinner size={13} />}
+      {can('files:delete') && <> <IconAction danger icon="trash" label={`Delete ${x.name}`} disabled={!!going} onClick={async () => { if (await ask(`Delete ${x.name}?`)) await onItem(x.id, async () => { await del(`/files/${x.id}`); await refresh(); }); }} /></>}<div className="meta">{dateTime(x.createdAt)}</div></div> });
+    for (const v of events.data?.items ?? []) e.push({ key: `e${v.id}`, at: v.at, kind: 'changelog', icon: 'clock', node: <div className="item"><span style={{ whiteSpace: 'pre-line' }}>{describe(v, ref)}</span><div className="meta">{who(v.actorId)} · {dateTime(v.at)}</div></div> });
     for (const x of linked ?? []) e.push({ key: `l${x.id}`, at: x.at, kind: x.kind, icon: x.kind === 'deals' ? 'deals' : 'leads', node: <div className="item"><a href={`/${x.kind}/${x.id}/`}><b>{x.title}</b></a><div className="meta">{x.kind === 'deals' ? 'Deal' : 'Lead'} created · {dateTime(x.at)}</div></div> });
     return e.sort((p, q2) => q2.at.localeCompare(p.at));
-  }, [acts.data, notes.data, mails.data, files.data, events.data, users, expand, linked]);                                                   
+  }, [acts.data, notes.data, mails.data, files.data, events.data, users, ref.pipelines, expand, linked, going]);                                                   
   const count = (k: Filter) => (k === 'all' ? entries.length : entries.filter((x) => x.kind === k).length);
   const shown = entries.filter((x) => filter === 'all' || x.kind === filter);
   const tabIcon: Record<Composer, IconName> = { activity: 'activities', notes: 'note', call: 'phone', email: 'mail', files: 'file' };
@@ -81,14 +110,14 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
   const tabs = ([...(notesFirst ? ['notes', 'activity'] : ['activity', 'notes']), 'call', 'email', 'files'] as Composer[]).filter((t) => allowed[t]);
   const composer = tabs.includes(chosen) ? chosen : tabs[0];
   const pick = (t: Composer) => { setComposer(t); setOpenComposer(t !== 'activity'); if (t === 'call') setF((x) => ({ ...x, type: 'call' })); };
-  const err = notes.error ?? acts.error ?? files.error ?? events.error ?? a.error;
+  const err = notes.error ?? acts.error ?? files.error ?? mails.error ?? events.error ?? a.error;
   return (
     <div>
       {composer && <div className="composer">
         <div className="tabs" role="tablist">{tabs.map((t) => <button key={t} role="tab" className={composer === t ? 'on' : ''} onClick={() => pick(t)}><Icon name={tabIcon[t]} size={16} />{t[0]!.toUpperCase() + t.slice(1)}</button>)}</div>
         <div className="pane">
-          {(composer === 'activity' || composer === 'call') && (can('activities:create') ? (!openComposer ? <button className="ph" onClick={() => setOpenComposer(true)}>Click here to add an activity…</button> : <>
-            <div className="chips" style={{ marginBottom: 10 }}>{TYPES.map((t) => <button key={t} className={`pill ${f.type === t ? 'on' : ''}`} onClick={() => setF({ ...f, type: t })}><Icon name={TYPE_ICON[t]!} size={15} />{t}</button>)}</div>
+          {(composer === 'activity' || composer === 'call') && (can('activities:create') ? (!openComposer ? <button className="ph" onClick={() => setOpenComposer(true)}>{composer === 'call' ? 'Click here to log a call…' : 'Click here to add an activity…'}</button> : <>
+            <div className="chips" style={{ marginBottom: 10 }}>{TYPES.map((t) => <button key={t} className={`pill ${f.type === t ? 'on' : ''}`} onClick={() => setF({ ...f, type: t })}><Icon name={TYPE_ICON[t]!} size={15} />{t[0]!.toUpperCase() + t.slice(1)}</button>)}</div>
             <input style={{ width: '100%', marginBottom: 8 }} placeholder="Subject" aria-label="Subject" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} autoFocus />
             <div className="row"><input type="date" aria-label="Due date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /><input type="time" aria-label="Time" value={f.dueTime} onChange={(e) => setF({ ...f, dueTime: e.target.value })} /></div>
             <div className="actions"><Button onClick={() => setOpenComposer(false)}>Cancel</Button><Button variant="primary" busy={a.busy} disabled={!f.subject.trim()} onClick={() => a.run(async () => {
@@ -107,20 +136,20 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
       </div>}
       <ErrorBox error={err} />
 
-      <div className="fhead"><div className="group-h">Focus <Icon name="chevronDown" size={18} /></div><div className="grow" />
+      <div className="fhead"><button type="button" className="group-h" aria-expanded={focusOpen} onClick={() => setFocusOpen(!focusOpen)}>Focus <Icon name={focusOpen ? 'chevronDown' : 'chevronRight'} size={18} /></button><div className="grow" />
         <label className="fhead" style={{ gap: 10, cursor: 'pointer' }}><button type="button" role="switch" aria-checked={expand} aria-label="Expand all items" className={`switch ${expand ? 'on' : ''}`} onClick={() => setExpand(!expand)} /> Expand all items</label></div>
-      {openActs.length === 0 && pinned.length === 0 ? <div className="focus-empty"><b>No focus items yet</b><span className="muted">Scheduled activities, pinned notes, email drafts<br />and scheduled emails will appear here.</span>
-        {quickSchedule && can('activities:create') ? <QuickSchedule onMore={() => { pick('activity'); setOpenComposer(true); }} onCreate={(body) => a.run(async () => { await post('/activities', { ...body, contactId: contactId ?? (kind === 'contact' ? id : undefined), organizationId: organizationId ?? (kind === 'organization' ? id : undefined), dealId: dealId ?? (kind === 'deal' ? id : undefined), leadId: leadId ?? (kind === 'lead' ? id : undefined) }); await refresh(); })} />
+      {!focusOpen ? null : loading ? <Loading small label="Loading focus items…" /> : openActs.length === 0 && pinned.length === 0 ? <div className="focus-empty"><b>No focus items yet</b><span className="muted">Scheduled activities, pinned notes, email drafts<br />and scheduled emails will appear here.</span>
+        {quickSchedule && can('activities:create') ? <QuickSchedule busy={a.busy} onMore={() => { pick('activity'); setOpenComposer(true); }} onCreate={(body) => a.run(async () => { await post('/activities', { ...body, contactId: contactId ?? (kind === 'contact' ? id : undefined), organizationId: organizationId ?? (kind === 'organization' ? id : undefined), dealId: dealId ?? (kind === 'deal' ? id : undefined), leadId: leadId ?? (kind === 'lead' ? id : undefined) }); await refresh(); })} />
           : <div style={{ marginTop: 14 }}>{can('activities:create') && <a href="#" style={{ fontWeight: 600 }} onClick={(e) => { e.preventDefault(); pick('activity'); setOpenComposer(true); }}><Icon name="plus" size={15} style={{ verticalAlign: -2 }} /> Schedule an activity</a>}</div>}</div>
         : <>{pinned.map((n) => <div key={n.id} className="tl"><span className="dot"><Icon name="note" size={18} /></span>{noteCard(n)}</div>)}{openActs.map((x) => <div key={x.id} className="tl"><span className="dot"><Icon name={TYPE_ICON[x.type] ?? 'clock'} size={18} /></span>{actCard(x)}</div>)}</>}
 
-      <div className="group-h">History <Icon name="chevronDown" size={18} /></div>
-      <div className="filters" role="tablist" aria-label="History filter">
+      <button type="button" className="group-h" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)}>History <Icon name={historyOpen ? 'chevronDown' : 'chevronRight'} size={18} /></button>
+      {historyOpen && <><div className="filters" role="tablist" aria-label="History filter">
         {([['all', 'All'], ...(can('activities:read') ? [['activities', 'Activities']] : []), ...(can('notes:read') ? [['notes', 'Notes']] : []), ...(can('inbox:own') ? [['emails', 'Emails']] : []), ...(can('files:read') ? [['files', 'Files']] : []), ...(linked && can('leads:read') ? [['leads', 'Leads']] : []), ...(linked && can('deals:read') ? [['deals', 'Deals']] : []), ['changelog', 'Changelog']] as [Filter, string][]).map(([k, l]) =>
           <button key={k} role="tab" className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{l}{k !== 'all' && k !== 'changelog' && count(k) > 0 ? ` (${count(k)})` : ''}</button>)}
       </div>
-      {shown.length === 0 && <div className="muted" style={{ padding: 12 }}>Nothing here yet.</div>}
-      {shown.slice(0, compact ? 20 : 200).map((x) => <div key={x.key} className="tl"><span className="dot"><Icon name={x.icon} size={18} /></span>{x.node}</div>)}
+      {[acts, notes, mails, files, events].some((x) => x.loading && !x.data) ? <Loading small label="Loading history…" /> : shown.length === 0 && <div className="muted" style={{ padding: 12 }}>Nothing here yet.</div>}
+      {shown.slice(0, compact ? 20 : 200).map((x) => <div key={x.key} className="tl"><span className="dot"><Icon name={x.icon} size={18} /></span>{x.node}</div>)}</>}
       {editAct && <ActivityModal activity={editAct} onClose={() => setEditAct(null)} onSaved={() => { setEditAct(null); void refresh(); }} />}
     </div>
   );
@@ -128,8 +157,8 @@ export function RecordTabs({ kind, id, contactId, organizationId, dealId, leadId
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-function QuickSchedule({ onCreate, onMore }: { onCreate: (b: { type: string; subject: string; dueDate: string; dueTime: string | null }) => void; onMore: () => void }) {
-  const [type, setType] = useState<(typeof TYPES)[number]>('call'); const [subject, setSubject] = useState(''); const [pickType, setPickType] = useState(false);
+function QuickSchedule({ busy, onCreate, onMore }: { busy: boolean; onCreate: (b: { type: string; subject: string; dueDate: string; dueTime: string | null }) => void; onMore: () => void }) {
+  const [type, setType] = useState<(typeof TYPES)[number]>('call'); const [subject, setSubject] = useState('');
   const label = type[0]!.toUpperCase() + type.slice(1);
   const at = (k: '1h' | '3h' | 'tomorrow' | 'week') => {
     const d = new Date();
@@ -139,13 +168,13 @@ function QuickSchedule({ onCreate, onMore }: { onCreate: (b: { type: string; sub
   };
   const go = (k: '1h' | '3h' | 'tomorrow' | 'week') => { onCreate({ type, subject: subject.trim() || label, ...at(k) }); setSubject(''); };
   return (
-    <div className="quick">
+    <div className="quickcard" data-noguard>
       <div className="fhead">
-        <div style={{ position: 'relative' }}><button className="btn sm" aria-label="Activity type" onClick={() => setPickType(!pickType)}><Icon name={TYPE_ICON[type]!} size={16} /><Icon name="chevronDown" size={12} /></button>
-          {pickType && <div className="menu" style={{ left: 0, right: 'auto', top: 34 }}>{TYPES.map((t) => <button key={t} onClick={() => { setType(t); setPickType(false); }}><Icon name={TYPE_ICON[t]!} size={16} />{t[0]!.toUpperCase() + t.slice(1)}</button>)}</div>}</div>
+        <Pop align="left" trigger={(t) => <button className="btn sm" aria-label="Activity type" onClick={t}><Icon name={TYPE_ICON[type]!} size={16} /><Icon name="chevronDown" size={12} /></button>}>
+          {TYPES.map((t) => <button key={t} onClick={() => setType(t)}><Icon name={TYPE_ICON[t]!} size={16} />{t[0]!.toUpperCase() + t.slice(1)}</button>)}</Pop>
         <input className="grow" placeholder={label} aria-label="Activity subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
       </div>
-      <div className="chips2"><button onClick={() => go('1h')}>In 1h</button><button onClick={() => go('3h')}>In 3h</button><button onClick={() => go('tomorrow')}>Tomorrow</button><button onClick={() => go('week')}>Next week</button><button className="blue" onClick={onMore}>+ Other</button></div>
+      <div className="chips2">{([['1h', 'In 1h'], ['3h', 'In 3h'], ['tomorrow', 'Tomorrow'], ['week', 'Next week']] as const).map(([k, l]) => <button key={k} disabled={busy} onClick={() => go(k)}>{l}</button>)}{busy && <Spinner />}<button className="blue" onClick={onMore}>+ Other</button></div>
     </div>
   );
 }
@@ -164,7 +193,7 @@ function NoteItem({ n, expand, who, onChanged }: { n: Note; expand: boolean; who
   const canEdit = can('notes:update') && (n.authorId === me.user.id || can('notes:delete'));
   const canDelete = can('notes:delete') || (n.authorId === me.user.id && can('notes:delete_own'));
   const loadComments = () => a.run(async () => { setComments((await get<Page<NoteComment>>(`/notes/${n.id}/comments`)).items); });
-  const link = (label: string, onClick: () => void, color?: string) => <> · <a href="#" style={color ? { color } : undefined} onClick={(e) => { e.preventDefault(); onClick(); }}>{label}</a></>;
+  const link = (label: string, onClick: () => void) => <> · <a href="#" onClick={(e) => { e.preventDefault(); onClick(); }}>{label}</a></>;
   return (
     <div className="item note">
       {editing ? <>
@@ -173,13 +202,13 @@ function NoteItem({ n, expand, who, onChanged }: { n: Note; expand: boolean; who
           <Button small variant="primary" busy={a.busy} disabled={!draft.trim() || draft.trim() === text} onClick={() => a.run(async () => { await patch(`/notes/${n.id}`, { contentHtml: textToHtml(draft.trim()) }); setEditing(false); await onChanged(); })}>Save</Button></div>
       </> : <div className={expand ? '' : 'clamp'} style={{ whiteSpace: 'pre-wrap' }}>{text}</div>}
       <div className="meta">{who(n.authorId)}{n.createdVia === 'api' ? ' (API)' : ''} · {dateTime(n.createdAt)}{n.updatedAt !== n.createdAt && <span title={dateTime(n.updatedAt)}> · edited</span>}
-        {!editing && canEdit && link('Edit', () => { setDraft(text); setEditing(true); })}
         {can('notes:update') && link(n.pinned ? 'Unpin' : 'Pin to Focus', () => void a.run(async () => { await patch(`/notes/${n.id}`, { pinned: !n.pinned }); await onChanged(); }))}
         {link(showComments ? 'Hide comments' : comments ? `Comments (${comments.length})` : 'Comments', () => { if (!showComments && !comments) void loadComments(); setShowComments(!showComments); })}
-        {canDelete && link('Delete', () => { if (confirm('Delete this note?')) void a.run(async () => { await del(`/notes/${n.id}`); await onChanged(); }); }, 'var(--bad)')}</div>
+        {' '}{!editing && canEdit && <IconAction icon="pencil" label="Edit note" onClick={() => { setDraft(text); setEditing(true); }} />}
+        {canDelete && <IconAction danger icon="trash" label="Delete note" disabled={a.busy} onClick={async () => { if (await ask('Delete this note?')) void a.run(async () => { await del(`/notes/${n.id}`); await onChanged(); }); }} />}</div>
       <ErrorBox error={a.error} />
       {showComments && <div style={{ marginTop: 8, borderTop: '1px solid #f1e3a0', paddingTop: 8 }}>
-        {!comments ? <div className="muted">Loading…</div> : comments.length === 0 && <div className="muted">No comments yet.</div>}
+        {!comments ? <Loading small /> : comments.length === 0 && <div className="muted">No comments yet.</div>}
         {comments?.map((c) => <div key={c.id} style={{ marginBottom: 6 }}><div style={{ whiteSpace: 'pre-wrap' }}>{c.content}</div><div className="meta">{who(c.authorId)} · {dateTime(c.createdAt)}</div></div>)}
         {can('notes:create') && <div className="row" style={{ alignItems: 'flex-start' }}><textarea value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Add a comment" aria-label="Add a comment" maxLength={5000} style={{ flex: 1, minHeight: 38, resize: 'vertical' }} />
           <Button small variant="primary" busy={a.busy} disabled={!reply.trim()} onClick={() => a.run(async () => { const c = await post<NoteComment>(`/notes/${n.id}/comments`, { content: reply.trim() }); setComments((x) => [...(x ?? []), c]); setReply(''); })}>Comment</Button></div>}

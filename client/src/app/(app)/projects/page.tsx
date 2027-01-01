@@ -1,6 +1,7 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, ErrorBox, Loading } from '@/components/ui';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { localDay } from '@/lib/dates';
+import { Button, ErrorBox, Loading, SkeletonBoard, Updating } from '@/components/ui';
 import { SubItem, SubLayout, useCrumbs, useMe } from '@/components/AppShell';
 import { Drop } from '@/components/ActivityKit';
 import { FilterBuilder, type FieldDef } from '@/components/FilterBuilder';
@@ -22,8 +23,8 @@ const STATES: [State, string][] = [['any', 'All projects'], ['open', 'Open proje
 const FIELDS: FieldDef[] = [
   { key: 'title', label: 'Title', type: 'text' }, { key: 'description', label: 'Description', type: 'text' }, { key: 'client', label: 'Client', type: 'text' },
   { key: 'labels', label: 'Labels', type: 'text' }, { key: 'phase', label: 'Phase', type: 'text' }, { key: 'owner', label: 'Members', type: 'text' }, { key: 'deals', label: 'Deals', type: 'text' },
-  { key: 'start', label: 'Start date (YYYY-MM-DD)', type: 'text' }, { key: 'end', label: 'End date (YYYY-MM-DD)', type: 'text' },
-  { key: 'created', label: 'Project created (YYYY-MM-DD)', type: 'text' }, { key: 'completed', label: 'Completed on (YYYY-MM-DD)', type: 'text' },
+  { key: 'start', label: 'Start date', type: 'date' }, { key: 'end', label: 'End date', type: 'date' },
+  { key: 'created', label: 'Project created', type: 'date' }, { key: 'completed', label: 'Completed on', type: 'date' },
 ];
 
 export default function ProjectsPage() {
@@ -37,15 +38,19 @@ export default function ProjectsPage() {
   const cards = useVisible('projects.card', CARD_FIELDS);
   useCrumbs(section === 'tasks' ? 'Tasks' : section === 'archive' ? 'Projects archive' : 'Projects');
 
+  const [loading, setLoading] = useState(true);
+  const turn = useRef(0);
   const load = useCallback(async () => {
+    const mine = ++turn.current; setLoading(true);
     try {
       const [ph, pr, overdue] = await Promise.all([loadPhases(), all<Project>('/projects'), all<Task>('/project-tasks', { status: 'open', dueTo: shift(today(), -1) }).catch(() => [])]);
+      if (mine !== turn.current) return;
       setPhases(ph); setProjects(pr);
       setLate(overdue.reduce<Record<string, number>>((n, t) => ({ ...n, [t.projectId]: (n[t.projectId] ?? 0) + 1 }), {}));
       setError(undefined);
-    } catch (e) { setError(e); setPhases((x) => x ?? []); }
+    } catch (e) { if (mine === turn.current) { setError(e); setPhases((x) => x ?? []); } } finally { if (mine === turn.current) setLoading(false); }
   }, []);
-  const changed = useCallback(() => { setTick((n) => n + 1); void load(); }, [load]);
+  const changed = useCallback(() => { setTick((n) => n + 1); return load(); }, [load]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     const qs = new URLSearchParams(window.location.search); const s = qs.get('section'); const v = qs.get('view') ?? localStorage.getItem('projects.view');
@@ -61,7 +66,7 @@ export default function ProjectsPage() {
     && (!adhoc || matches(adhoc, {
       title: p.title, description: p.summary, client: p.clientName, labels: p.tags, phase: phases?.find((c) => c.id === p.columnId)?.name,
       owner: p.memberIds.map((m) => users.find((u) => u.id === m)?.name ?? ''), deals: p.linkedDealIds.map((d) => deals[d] ?? ''),
-      start: p.startDate, end: p.endDate, created: p.createdAt.slice(0, 10), completed: p.completedOn,
+      start: p.startDate, end: p.endDate, created: localDay(new Date(p.createdAt)), completed: p.completedOn,
     }))), [projects, owner, state, adhoc, phases, users, deals]);
   const ownerName = (id: string) => (id === 'everyone' ? 'Everyone' : id === me.user.id ? me.user.name : users.find((u) => u.id === id)?.name ?? 'Deactivated user');
   const filtered = owner !== 'everyone' || state !== 'any' || !!adhoc;
@@ -78,12 +83,11 @@ export default function ProjectsPage() {
 
   return (
     <SubLayout nav={nav}>
-      <div className="narrow-nav seg">{(['projects', 'tasks', 'archive'] as Section[]).map((s) => <button key={s} className={section === s ? 'on' : ''} onClick={() => go(s)}>{s[0]!.toUpperCase() + s.slice(1)}</button>)}</div>
       <ErrorBox error={error} />
-      {!phases ? <Loading />
+      {!phases ? (section === 'projects' && view === 'board' ? <SkeletonBoard /> : <Loading />)
         : section === 'tasks' ? <Tasks projects={projects} phases={phases} onChanged={changed} onOpenProject={setOpen} />
         : section === 'archive' ? <Archive phases={phases} onOpen={setOpen} onChanged={changed} tick={tick} />
-        : editing ? <EditBoard phases={phases} projects={projects} onDone={() => { setEditing(false); changed(); }} />
+        : editing ? <EditBoard phases={phases} projects={projects} onDone={() => { setEditing(false); void changed(); }} />
         : <>
           <div className="bar">
             <div className="seg" role="group" aria-label="View">{([['board', 'board', 'Board view'], ['timeline', 'timeline', 'Timeline view'], ['list', 'list', 'List view']] as const).map(([v, icon, l]) =>
@@ -101,14 +105,14 @@ export default function ProjectsPage() {
             </Drop>}
           </div>
           {!!cards.error && <div className="err">Your card choice could not be saved.</div>}
-          {phases.length === 0 ? <div className="empty">The board has no phases yet.{can('projects:create') && <div><Button variant="primary" onClick={() => setEditing(true)}>Add phases</Button></div>}</div>
+          <Updating on={loading}>{phases.length === 0 ? (error ? null : <div className="empty">The board has no phases yet.{can('projects:create') && <div><Button variant="primary" onClick={() => setEditing(true)}>Add phases</Button></div>}</div>)
             : view === 'board' ? <Board phases={phases} projects={shown} fields={cards.visible} deals={deals} onOpen={setOpen} onNew={(columnId) => setAdding({ columnId })} onEdit={() => setEditing(true)} onChanged={changed} onError={setError} />
             : view === 'timeline' ? <Timeline projects={shown} onOpen={setOpen} onTask={setTask} />
-            : <ProjectList projects={shown} phases={phases} deals={deals} late={late} onOpen={setOpen} onChanged={changed} onError={setError} />}
+            : <ProjectList projects={shown} phases={phases} deals={deals} late={late} onOpen={setOpen} onChanged={changed} onError={setError} />}</Updating>
         </>}
 
       {phases && adding && <NewProject phases={phases} columnId={adding.columnId} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); changed(); }} />}
-      {phases && open && <ProjectDetail key={open.id} project={open} phases={phases} projects={projects} onClose={() => setOpen(null)} onChanged={changed} />}
+      {phases && open && <ProjectDetail key={open.id} project={open} phases={phases} projects={projects} onClose={() => setOpen(null)} onChanged={(saved) => { if (saved) setProjects((list) => list.map((x) => (x.id === saved.id ? saved : x))); void changed(); }} />}
       {phases && task && <TaskPanel task={task} projects={projects} phases={phases} onClose={() => setTask(null)} onChanged={changed} onOpenProject={setOpen} />}
       {chooseCards && <ChooseFields title="Customize project cards" note="This applies only to your view." choices={CARD_FIELDS} visible={cards.visible} onSave={cards.save} onClose={() => setChooseCards(false)} />}
       {builder && <FilterBuilder fields={FIELDS} title="Project filter" initial={adhoc ?? { match: 'all', conditions: [{ field: 'title', operator: 'contains', value: '' }] }} onClose={() => setBuilder(false)} onApply={(f) => { setAdhoc(f); setState('any'); }} />}

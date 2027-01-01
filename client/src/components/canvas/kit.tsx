@@ -51,7 +51,7 @@ export function CanvasForm({ canvas, folders, folderId, onClose, onSaved }: {
         <Field label="Tags (separated by commas)"><input aria-label="Tags" value={tags} onChange={(e) => setTags(e.target.value)} /></Field>
         {problem && <div className="err">{problem}</div>}
         <ErrorBox error={a.error} />
-        <div className="cvfoot"><Button onClick={onClose}>Cancel</Button><button type="submit" className="btn primary" disabled={a.busy || !title.trim() || !!problem}>Save</button></div>
+        <div className="cvfoot"><Button type="button" onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" busy={a.busy} disabled={!title.trim() || !!problem}>Save</Button></div>
       </form>
     </Modal>
   );
@@ -73,7 +73,7 @@ export function FolderForm({ folder, folders, parentId, onClose, onSaved }: {
         <Field label="Name"><input aria-label="Name" autoFocus value={name} maxLength={120} onChange={(e) => setName(e.target.value)} /></Field>
         <FolderSelect label="Inside" folders={folders} value={parent} without={folder?.id} onChange={setParent} />
         <ErrorBox error={a.error} />
-        <div className="cvfoot"><Button onClick={onClose}>Cancel</Button><button type="submit" className="btn primary" disabled={a.busy || !name.trim()}>Save</button></div>
+        <div className="cvfoot"><Button type="button" onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" busy={a.busy} disabled={!name.trim()}>Save</Button></div>
       </form>
     </Modal>
   );
