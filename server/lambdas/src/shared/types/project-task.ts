@@ -42,6 +42,7 @@ const editable = z.object({
   milestone: z.boolean(),
   dependsOn: z.array(Id).max(MAX_TASK_DEPENDENCIES),
 });
+const reopenProject = z.boolean().optional();
 const dateOrder = (v: { startDate?: string | null; dueDate?: string | null }) => !v.startDate || !v.dueDate || v.startDate <= v.dueDate;
 const dateMsg = { message: 'startDate must not be after dueDate', path: ['dueDate'] };
 
@@ -49,13 +50,13 @@ export const CreateProjectTaskInput = editable.extend({
   phaseId: editable.shape.phaseId.default(null), groupId: editable.shape.groupId.default(null),
   startDate: editable.shape.startDate.default(null), dueDate: editable.shape.dueDate.default(null),
   assigneeIds: editable.shape.assigneeIds.default([]), priority: editable.shape.priority.default(null),
-  done: z.boolean().optional(),
+  done: z.boolean().optional(), reopenProject,
   description: editable.shape.description.default(''), milestone: editable.shape.milestone.default(false), dependsOn: editable.shape.dependsOn.default([]),
   parentId: Id.nullable().default(null),
 }).refine(dateOrder, dateMsg);
 
-export const UpdateProjectTaskInput = editable.omit({ projectId: true }).partial().extend({ done: z.boolean().optional(), version: z.number().int().optional() }).refine(dateOrder, dateMsg);
-export const SetTaskDoneInput = z.object({ version: z.number().int().optional() });
+export const UpdateProjectTaskInput = editable.omit({ projectId: true }).partial().extend({ done: z.boolean().optional(), version: z.number().int().optional(), reopenProject }).refine(dateOrder, dateMsg);
+export const SetTaskDoneInput = z.object({ version: z.number().int().optional(), reopenProject });
 
 const NoteText = z.string().max(5000).refine((s) => s.trim().length > 0, 'Note cannot be empty');
 export const TaskNote = z.object({ id: Id, taskId: Id, authorId: Id, content: z.string().min(1).max(5000), createdAt: IsoTimestamp, updatedAt: IsoTimestamp });

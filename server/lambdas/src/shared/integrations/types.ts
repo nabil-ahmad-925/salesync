@@ -9,7 +9,7 @@ export interface RemoteMessage {
   bodyHtml: string; isUnread: boolean;
 }
 export interface MailChanges { messages: RemoteMessage[]; nextCursor: string }
-export interface OutgoingMail { from: string; to: string[]; cc: string[]; bcc: string[]; subject: string; bodyHtml: string }
+export interface OutgoingMail { from: string; fromName?: string; to: string[]; cc: string[]; bcc: string[]; subject: string; bodyHtml: string }
 
 export interface MailFolder { id: string; name: string }
 export interface SyncChoice { since: string | null; folders: string[] | null }

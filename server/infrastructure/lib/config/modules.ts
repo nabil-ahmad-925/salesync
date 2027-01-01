@@ -305,6 +305,7 @@ export const BACKGROUND_ACCESS: Record<BackgroundName, Access> = {
       events: ['PutItem'],
       organizations: ['GetItem'],
       relationships: ['Query', 'PutItem', 'DeleteItem'],
+      users: ['GetItem'],
     },
     files: { 'mail/': ['put'] }, kms: 'decrypt', oauth: true,
   },

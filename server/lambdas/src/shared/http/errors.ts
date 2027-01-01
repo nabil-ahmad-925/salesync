@@ -1,7 +1,7 @@
-export type ErrorCode = 'invalid_body' | 'forbidden' | 'not_found' | 'conflict' | 'duplicate' | 'unauthorized' | 'bad_request' | 'not_implemented' | 'internal';
+export type ErrorCode = 'invalid_body' | 'forbidden' | 'not_found' | 'conflict' | 'duplicate' | 'project_completed' | 'unauthorized' | 'bad_request' | 'not_implemented' | 'internal';
 const STATUS: Record<ErrorCode, number> = {
   invalid_body: 400, bad_request: 400, unauthorized: 401, forbidden: 403, not_found: 404,
-  conflict: 409, duplicate: 409, not_implemented: 501, internal: 500,
+  conflict: 409, duplicate: 409, project_completed: 409, not_implemented: 501, internal: 500,
 };
 
 export class HttpError extends Error {

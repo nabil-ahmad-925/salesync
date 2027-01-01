@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { SQSEvent } from 'aws-lambda';
 import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { doc, tables } from '../../shared/db/client';
-import { draftRepo, emailAccountRepo } from '../../shared/db/repos';
+import { draftRepo, emailAccountRepo, userRepo } from '../../shared/db/repos';
 import { transact, type TxItem } from '../../shared/db/tx';
 import { mailProviderFor } from '../../shared/integrations';
 import { ingestMessages } from '../../shared/domain/mail';
@@ -51,7 +51,8 @@ export const handler = async (event: SQSEvent): Promise<void> => {
       try {
         const account = await emailAccountRepo.require(draft.accountId, 'mailbox');
         const provider = await mailProviderFor(account);
-        const sent = await provider.send({ from: account.address, to: draft.to, cc: draft.cc, bcc: draft.bcc, subject: draft.subject, bodyHtml: draft.bodyHtml });
+        const author = await userRepo.get(draft.authorId).catch(() => null);
+        const sent = await provider.send({ from: account.address, fromName: author?.name, to: draft.to, cc: draft.cc, bcc: draft.bcc, subject: draft.subject, bodyHtml: draft.bodyHtml });
         if (sent.providerMessageId && sent.providerThreadId) {
           await ingestMessages(account, [{ providerMessageId: sent.providerMessageId, providerThreadId: sent.providerThreadId, direction: 'outbound', from: { email: account.address }, to: draft.to.map((email) => ({ email })), cc: draft.cc.map((email) => ({ email })), bcc: draft.bcc.map((email) => ({ email })), subject: draft.subject, snippet: draft.subject, sentAt: nowIso(), bodyHtml: draft.bodyHtml, isUnread: false }]).catch((e) => console.error('ingest sent failed', e));
         }

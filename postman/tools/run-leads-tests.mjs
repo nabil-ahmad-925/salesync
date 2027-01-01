@@ -118,7 +118,7 @@ const run = hasNewman
   ? spawnSync('newman', newmanArgs, { stdio: 'inherit', shell: true })
   : spawnSync('npx', ['--yes', 'newman', ...newmanArgs], { stdio: 'inherit', shell: true });
 
-fs.rmSync(tmp, { recursive: true, force: true }); // remove live tokens
+fs.rmSync(tmp, { recursive: true, force: true });
 
 if (!fs.existsSync(resultsPath)) { console.error('No results file was produced.'); process.exit(run.status || 1); }
 const r = JSON.parse(fs.readFileSync(resultsPath, 'utf8'));

@@ -20,7 +20,7 @@ let platformAdmin: TestUser; let platformRep: TestUser;
 beforeAll(async () => {
   process.env.USER_POOL_ID = 'pool';
   await createTables();
-  await setPlatformTenantId('test-tenant'); // makeUser puts everyone in test-tenant
+  await setPlatformTenantId('test-tenant');
   platformAdmin = await makeUser('admin'); platformRep = await makeUser('rep');
 });
 afterAll(async () => { await setPlatformTenantId(null); await dropTables(); }); // test files share memory: leave no platform company behind
