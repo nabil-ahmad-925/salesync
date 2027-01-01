@@ -5,7 +5,8 @@ import { useAccounts } from '@/components/Accounts';
 import { PermissionStep, SyncStep, providerFor, type MailProviderKey } from '@/components/ConnectEmail';
 import { SubItem, SubLayout, useCrumbs, useMe } from '@/components/AppShell';
 import { Icon, type IconName } from '@/components/icons';
-import { FOLDERS, Mailbox } from '@/components/inbox/Mailbox';
+import { Mailbox } from '@/components/inbox/Mailbox';
+import { FOLDERS } from '@/components/inbox/MailNav';
 
 export default function Inbox() {
   const { data: accts, error: acctErr, reload: reloadAccts } = useAccounts();

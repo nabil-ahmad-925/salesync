@@ -1,9 +1,8 @@
 'use client';
-import { ask, notify } from '@/lib/feedback';
-import { useCallback, useEffect, useState } from 'react';
+import { ask } from '@/lib/feedback';
+import { useEffect, useState } from 'react';
 import { del, get, patch, post } from '@/lib/api/client';
-import { IconAction, RowActions, Button, ErrorBox, Field, Loading, Modal, useAction } from '@/components/ui';
-import { useMe } from '@/components/AppShell';
+import { Button, ErrorBox, Field, Loading, Modal, useAction } from '@/components/ui';
 import { toHtml, toText } from './util';
 import type { EmailDraft, EmailTemplate } from '@shared/types/email';
 
@@ -42,34 +41,6 @@ export function Compose({ draft, onClose, onDone }: { draft: Partial<EmailDraft>
         <Button busy={going('save')} disabled={a.busy || wrong.length > 0} onClick={() => act('save', async () => { await save(); onDone('Draft saved.'); })}>Save draft</Button>
         <Button variant="primary" busy={going('send')} disabled={a.busy || wrong.length > 0 || addresses(f.to).length === 0} onClick={() => act('send', async () => { const d = await save(); await post(`/inbox/drafts/${d.id}/send`); onDone(f.scheduledAt ? 'Email scheduled. It waits in the Outbox.' : 'Email is on its way. It waits in the Outbox until sent.'); })}>{f.scheduledAt ? 'Schedule' : 'Send'}</Button>
       </div>
-    </Modal>
-  );
-}
-
-const BLANK = { name: '', subject: '', body: '', isShared: true };
-export function Templates({ onClose }: { onClose: () => void }) {
-  const { me } = useMe(); const [items, setItems] = useState<EmailTemplate[]>(); const [doing, setDoing] = useState<string | null>(null); const [error, setError] = useState<unknown>(); const [f, setF] = useState(BLANK); const [editing, setEditing] = useState<string>();
-  const load = useCallback(() => get<{ items: EmailTemplate[] }>('/email-templates').then((r) => setItems(r.items)).catch(setError), []);
-  useEffect(() => { void load(); }, [load]);
-  const act = async (key: string, fn: () => Promise<unknown>) => { setDoing(key); try { await fn(); await load(); setError(undefined); } catch (e) { setError(e); } finally { setDoing(null); } };
-  const reset = () => { setF(BLANK); setEditing(undefined); };
-  return (
-    <Modal title="Email templates" onClose={onClose} wide><ErrorBox error={error} />
-      {!items && !error && <Loading small label="Loading your templates…" />}{items?.length === 0 && <p className="muted">No templates yet.</p>}
-      {items?.map((t) => <div key={t.id} className="tplrow"><div className="grow"><b>{t.name}</b> {t.isShared && <span className="chip">shared</span>}<div className="muted">{t.subject}</div></div>
-        {t.ownerId === me.user.id ? <RowActions><IconAction icon="pencil" label={`Edit ${t.name}`} onClick={() => { setEditing(t.id); setF({ name: t.name, subject: t.subject, body: toText(t.bodyHtml), isShared: t.isShared }); }} />
-          <IconAction danger icon="trash" label={`Delete ${t.name}`} busy={doing === t.id} disabled={!!doing} onClick={async () => { if (await ask(`Delete template “${t.name}”?`)) void act(t.id, async () => { await del(`/email-templates/${t.id}`); if (editing === t.id) reset(); }); }} /></RowActions>
-          : <span className="muted">A teammate’s</span>}</div>)}
-      <h4>{editing ? 'Edit template' : 'New template'}</h4>
-      <Field label="Name"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-      <Field label="Subject"><input value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} /></Field>
-      <Field label="Body"><textarea rows={6} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} /></Field>
-      <label><input type="checkbox" checked={f.isShared} onChange={(e) => setF({ ...f, isShared: e.target.checked })} /> Share with the team</label>
-      <div className="actions"><Button onClick={onClose}>Close</Button><div className="grow" />{editing && <Button onClick={reset}>Cancel edit</Button>}<Button variant="primary" busy={doing === 'save'} disabled={!!doing || !f.name.trim()} onClick={() => act('save', async () => {
-        const input = { name: f.name, subject: f.subject, bodyHtml: toHtml(f.body), isShared: f.isShared };
-        if (editing) await patch(`/email-templates/${editing}`, input); else await post('/email-templates', input);
-        reset(); notify('Template saved.');
-      })}>{editing ? 'Save changes' : 'Save template'}</Button></div>
     </Modal>
   );
 }

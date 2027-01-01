@@ -521,7 +521,8 @@ h3.sec { margin:4px 0 12px; font-size:17px; } .sublabel { margin:12px 0 6px; fon
 .linkbtns { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; }
 .linkadd { display:flex; flex-direction:column; gap:4px; align-items:flex-start; margin:8px 0; } .linkadd input { width:100%; }
 .linkpanel .note { font-size:12px; border-top:1px solid var(--line); padding-top:10px; margin-bottom:0; }
-.tplrow { display:flex; gap:8px; align-items:center; border-bottom:1px solid var(--line); padding:8px 0; } .tplrow .grow { flex:1; }
+.tplview { white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid var(--line); border-radius:8px; padding:12px 14px; max-height:50vh; overflow:auto; }
+.tplshare { display:flex; gap:8px; align-items:center; }
 
 /* Forecast */
 .forecast { display:grid; gap:1px; background:var(--line); border:1px solid var(--line); overflow-x:auto; min-height:calc(100vh - 190px); }

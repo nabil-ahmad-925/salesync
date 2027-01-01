@@ -3,19 +3,18 @@ import { ask } from '@/lib/feedback';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { del, get, post, type Page } from '@/lib/api/client';
 import { IconAction, Button, Empty, ErrorBox, SkeletonRows, Spinner, dateTime, initials, useAction } from '@/components/ui';
-import { SubItem, SubLayout } from '@/components/AppShell';
-import { Icon, type IconName } from '@/components/icons';
+import { SubLayout } from '@/components/AppShell';
+import { Icon } from '@/components/icons';
 import { Pager } from '@/components/Pager';
 import { SyncStep } from '@/components/ConnectEmail';
 import { useNames } from '@/components/deals/names';
 import type { EmailAcct } from '@/components/Accounts';
-import { Compose, Templates } from './Compose';
+import { Compose } from './Compose';
+import { FOLDERS, MailNav, type Folder } from './MailNav';
 import { Reader } from './Reader';
 import { LINK_KINDS, linkCount, shortWhen, who } from './util';
 import type { EmailDraft, EmailMessage, EmailThread } from '@shared/types/email';
 
-export type Folder = 'inbox' | 'drafts' | 'outbox' | 'sent' | 'archive';
-export const FOLDERS: [Folder, IconName, string][] = [['inbox', 'inboxTray', 'Inbox'], ['drafts', 'file', 'Drafts'], ['outbox', 'logout', 'Outbox'], ['sent', 'mail', 'Sent'], ['archive', 'archive', 'Archive']];
 type Show = 'all' | 'unread' | 'linked' | 'unlinked';
 interface Row { key: string; threadId: string; people: string; subject: string; snippet: string; at: string; unread: boolean; count: number; links?: EmailThread['links'] }
 
@@ -28,7 +27,7 @@ export function Mailbox({ accounts, reload }: { accounts: EmailAcct[]; reload: (
   const starts = trail.spot === spot ? trail.starts : [{ from: 1 }]; const here = starts.at(-1)!;
   const [drafts, setDrafts] = useState<EmailDraft[]>([]); const [outbox, setOutbox] = useState<EmailDraft[]>([]); const [unread, setUnread] = useState(0);
   const [q, setQ] = useState(''); const [show, setShow] = useState<Show>('all'); const [sel, setSel] = useState<Set<string>>(new Set());
-  const [open, setOpen] = useState<string | null>(null); const [compose, setCompose] = useState<Partial<EmailDraft> | null>(null); const [templates, setTemplates] = useState(false); const [syncing, setSyncing] = useState(false);
+  const [open, setOpen] = useState<string | null>(null); const [compose, setCompose] = useState<Partial<EmailDraft> | null>(null); const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<unknown>(); const [notice, setNotice] = useState<string>(); const a = useAction();
   // Only the latest request may fill the list, so a slow one for another folder cannot overwrite it.
   const latest = useRef(0);
@@ -59,8 +58,14 @@ export function Mailbox({ accounts, reload }: { accounts: EmailAcct[]; reload: (
   }, [accountId, folder, size, here.cursor]);
   useEffect(() => { setRows(undefined); setCursor(undefined); setSel(new Set()); void load(); }, [load]);
   useEffect(() => { if (open || sel.size) return; const t = setInterval(() => { if (!document.hidden) { void load(true); void reload(); } }, 60_000); return () => clearInterval(t); }, [load, open, sel.size]);
-  useEffect(() => { const t = new URLSearchParams(window.location.search).get('thread'); if (t) setOpen(t); }, []);
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search); const t = asked.get('thread'); if (t) setOpen(t);
+    const f = FOLDERS.find(([x]) => x === asked.get('folder')); if (f) setFolder(f[0]);
+    if (asked.get('new') && !account.setupPending) write();
+    if (f || asked.get('new')) window.history.replaceState(null, '', '/inbox/');
+  }, []);
 
+  const write = () => setCompose({ accountId, to: [], subject: '', bodyHtml: '' });
   const go = (f: Folder) => { setFolder(f); setOpen(null); setQ(''); setShow('all'); setNotice(undefined); };
   const needle = q.trim().toLowerCase();
   const threaded = folder === 'inbox' || folder === 'archive';
@@ -80,13 +85,7 @@ export function Mailbox({ accounts, reload }: { accounts: EmailAcct[]; reload: (
   const synced = account.lastSyncAt ? `Synced ${shortWhen(account.lastSyncAt)}` : 'Not synced yet';
 
   return (
-    <SubLayout nav={<>
-      <Button variant="primary" disabled={account.setupPending} onClick={() => setCompose({ accountId, to: [], subject: '', bodyHtml: '' })}><Icon name="plus" size={16} /> New email</Button>
-      {FOLDERS.map(([f, ic, l]) => <SubItem key={f} icon={ic} on={folder === f} onClick={() => go(f)}>{l}{!!count[f] && <span className="navcount">{count[f]}</span>}</SubItem>)}
-      <div className="grp">Manage</div>
-      <SubItem icon="note" onClick={() => setTemplates(true)}>Templates</SubItem>
-      <SubItem icon="settings" href="/settings/">Mailboxes</SubItem>
-    </>}>
+    <SubLayout nav={<MailNav on={folder} mailbox={{ count, canWrite: !account.setupPending, onWrite: write, onFolder: go }} />}>
       {notice && <div className="notice" role="status"><Icon name="check" size={17} /><span>{notice}</span><button className="linkish" onClick={() => setNotice(undefined)}>Dismiss</button></div>}
       {account.status !== 'connected' && <div className="err">This mailbox needs to be reconnected: {account.statusMessage ?? 'sync failed'}. <a href="/settings/">Open Mailboxes</a></div>}
       {account.setupPending && <div className="banner"><Icon name="mail" size={22} /><div className="grow"><b>{account.address} is connected.</b><div>Choose what to sync to start seeing its email.</div></div><Button variant="primary" onClick={() => setSyncing(true)}>Start sync</Button></div>}
@@ -135,7 +134,6 @@ export function Mailbox({ accounts, reload }: { accounts: EmailAcct[]; reload: (
       </>}
 
       {compose && <Compose draft={compose} onClose={() => { setCompose(null); void load(); }} onDone={(m) => { setCompose(null); setNotice(m); void load(); }} />}
-      {templates && <Templates onClose={() => setTemplates(false)} />}
     </SubLayout>
   );
 }

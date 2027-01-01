@@ -114,6 +114,7 @@ function listTasks(q: Record<string, unknown>) {
     && (!who || t.assigneeIds.includes(String(who))) && (!q.dueFrom || t.dueDate >= String(q.dueFrom)) && (!q.dueTo || t.dueDate <= String(q.dueTo))).map((t) => ({ ...t }));
 }
 const mailboxes: { id: string; ownerId: string; provider: string; address: string; isShared: boolean; status: string; statusMessage: null; lastSyncAt: string | null; setupPending: boolean }[] = [];
+let templates = [['Intro after a call', 'Good talking to you', true, 'u1'], ['Proposal follow-up', 'Any questions on the proposal?', false, 'u1'], ['Holiday notice', 'We are away next week', true, 'u2']].map(([name, subject, isShared, ownerId], i) => ({ id: `tp${i}`, name, subject, isShared, ownerId, bodyHtml: '<p>Hi,</p><p><br></p><p>Thanks for your time.</p>', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }) as Record<string, unknown>);
 const mailAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
 function sampleThreads() {
   const links = (contactIds: string[] = [], dealIds: string[] = []) => ({ contactIds, organizationIds: [], leadIds: [], dealIds });
@@ -271,6 +272,13 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
     if (l && lm) { Object.assign(l, lm[3] ? { isArchived: lm[3] === 'archive', archivedAt: lm[3] === 'archive' ? new Date().toISOString() : null } : body); return l; }
     const dm = /^\/deals\/(\w+)$/.exec(path); const dd = dm && deals.find((x) => x.id === dm[1]);
     if (dd && method === 'PATCH') { Object.assign(dd, body); return dd; }
+    const tp = /^\/email-templates(?:\/(\w+))?$/.exec(path);
+    if (tp) {
+      const now = new Date().toISOString();
+      if (method === 'DELETE') { templates = templates.filter((t) => t.id !== tp[1]); return { ok: true }; }
+      if (method === 'PATCH') return Object.assign(templates.find((t) => t.id === tp[1])!, body, { updatedAt: now });
+      const t = { ...(body as object), id: `tp${Date.now()}`, ownerId: 'u1', createdAt: now, updatedAt: now }; templates.push(t); return t;
+    }
     const ta = /^\/inbox\/threads\/(\w+)\/archive$/.exec(path);
     if (ta) { if ((body as { archive?: boolean }).archive === false) archivedThreads.delete(ta[1]!); else archivedThreads.add(ta[1]!); return { ok: true }; }
     return {};
@@ -278,7 +286,7 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
   // Hands out pages and cursors as the server does. Set localStorage "preview.rows" to fill the lists with that many copies.
   const copies = Number(localStorage.getItem('preview.rows') ?? 0); const limit = Number(query?.limit ?? 0);
   const page = (items: unknown[]) => { const at = Number(query?.cursor ?? 0); return limit ? { items: items.slice(at, at + limit), nextCursor: at + limit < items.length ? String(at + limit) : undefined } : { items }; };
-  if (copies && limit && !query?.contactId && !query?.organizationId && ['/contacts', '/organizations', '/leads', '/deals', '/activities', '/project-tasks', '/canvases', '/inbox/threads', '/projects/archived'].includes(path) && !query?.copied) {
+  if (copies && limit && !query?.contactId && !query?.organizationId && ['/contacts', '/organizations', '/leads', '/deals', '/activities', '/project-tasks', '/canvases', '/inbox/threads', '/projects/archived', '/email-templates'].includes(path) && !query?.copied) {
     const { limit: _l, cursor: _c, ...rest } = query!; void _l; void _c; const few = (devMock(method, path, body, { ...rest, copied: true }) as { items: { id: string; name?: string; title?: string; subject?: string }[] }).items;
     if (few.length) return page(Array.from({ length: copies }, (_, i) => { const x = few[i % few.length]!; const k = x.title !== undefined ? 'title' : x.name !== undefined ? 'name' : 'subject'; return i < few.length ? x : { ...x, id: `${x.id}x${i}`, [k]: `${x[k]} ${i + 1}` }; }));
   }
@@ -306,6 +314,7 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
     case '/contacts': return page([contact]);
     case '/organizations': return page([org('o1', '[Sample] Axiom Telecom'), org('o2', '[Sample] Bluecore Systems')]);
     case '/contacts/duplicates': return page([[contact, { ...contact, id: 'pe2' }]]);
+    case '/email-templates': { const q = String(query?.q ?? '').toLowerCase(); const fit = templates.filter((t) => (!query?.show || query.show === 'all' || (query.show === 'mine' ? t.ownerId === 'u1' : t.isShared)) && `${t.name} ${t.subject}`.toLowerCase().includes(q)); return page(limit ? fit.reverse() : fit.sort((a, b) => String(a.name).localeCompare(String(b.name)))); }
     case '/inbox/threads': { const folder = query?.folder ?? 'inbox'; return page(folder === 'inbox' || folder === 'archive' ? sampleThreads().filter((t) => archivedThreads.has(t.id) === (folder === 'archive')).map((t) => ({ ...t, folder })) : []); }
     case '/integrations/accounts': return { emailAccounts: mailboxes.map((m) => ({ ...m })), calendarAccounts: [] };
     case '/project-board': return { columns: phases.map((c) => ({ ...c, cards: [] })) };
