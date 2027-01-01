@@ -2,12 +2,13 @@
 import { go } from '@/lib/nav';
 import { ask, notify } from '@/lib/feedback';
 import { useState } from 'react';
-import { get, del, post, patch, type Page } from '@/lib/api/client';
+import { get, del, post, patch } from '@/lib/api/client';
 import { useFetch, useRouteId } from '@/lib/hooks';
 import { Badge, Button, DetailLink, ErrorBox, Loading, Saving, dateTime, money, useAction } from '@/components/ui';
 import { ContactsNav, Pop, SubLayout, useCrumbs, useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
-import { Followers, Layout, KV, Line, Section } from '@/components/Detail';
+import { Followers, Layout, KV, Line, Section, Some } from '@/components/Detail';
+import { getAll } from '@/components/deals/names';
 import { useRef_ } from '@/components/Ref';
 import { RecordTabs, type LinkedRecord } from '@/components/RecordTabs';
 import { DealsSection, Overview, OwnerPick, ProjectsSection, Stamps, type LinkedDeal } from '@/components/contacts/record';
@@ -25,9 +26,9 @@ export default function ContactView() {
   const { can, me } = useMe(); const ref = useRef_(); const a = useAction();
   const { data: p, error, reload } = useFetch(() => (id ? get<ContactFull>(`/contacts/${id}`) : Promise.resolve(undefined)), [id]);
   const [linkType, setLinkType] = useState<'all' | 'direct' | 'participant'>('all');
-  const deals = useFetch(() => (id && can('deals:read') ? get<Page<LinkedDeal>>('/deals', { contactId: id, linkType, limit: '100' }) : Promise.resolve({ items: [] as LinkedDeal[] })), [id, linkType]);
-  const leads = useFetch(() => (id && can('leads:read') ? get<Page<Lead>>('/leads', { contactId: id, limit: '100' }) : Promise.resolve({ items: [] as Lead[] })), [id, can('leads:read')]);
-  const acts = useFetch(() => (id && can('activities:read') ? get<Page<Activity>>('/activities', { contactId: id, limit: 500 }) : Promise.resolve(undefined)), [id]);
+  const deals = useFetch(() => (id && can('deals:read') ? getAll<LinkedDeal>('/deals', { contactId: id, linkType }) : Promise.resolve({ items: [] as LinkedDeal[] })), [id, linkType]);
+  const leads = useFetch(() => (id && can('leads:read') ? getAll<Lead>('/leads', { contactId: id }) : Promise.resolve({ items: [] as Lead[] })), [id, can('leads:read')]);
+  const acts = useFetch(() => (id && can('activities:read') ? getAll<Activity>('/activities', { contactId: id }) : Promise.resolve(undefined)), [id]);
   const [edit, setEdit] = useState(false); const [deal, setDeal] = useState(false); const [version, setVersion] = useState(0);
   useCrumbs('Contacts', 'People', p?.name ?? '…');
   if (error) return <ErrorBox error={error} />;
@@ -87,9 +88,9 @@ export default function ContactView() {
           {can('leads:read') && <Section title="Leads" count={leads.data?.items.length}>
             <ErrorBox error={leads.error} />
             {leads.loading && !leads.data && <Loading small />}
-            {leads.data?.items.map((lead) => <Line key={lead.id} icon="leads" action={<span className="muted">{lead.isArchived ? 'Archived' : 'Open'} · {money(lead.value)}</span>}>
+            <Some rows={leads.data?.items ?? []}>{(lead) => <Line key={lead.id} icon="leads" action={<span className="muted">{lead.isArchived ? 'Archived' : 'Open'} · {money(lead.value)}</span>}>
               <DetailLink kind="leads" id={lead.id}>{lead.title}</DetailLink>
-            </Line>)}
+            </Line>}</Some>
             {can('leads:create') && <button className="linkish addline" disabled={a.busy} onClick={() => void a.run(async () => { await post<Lead>(`/contacts/${p.id}/convert-to-lead`, { title: p.name }); await leads.reload(); })}><Icon name="plus" size={15} /> Add new lead</button>}
           </Section>}
           <ProjectsSection deals={deals.data?.items ?? []} />

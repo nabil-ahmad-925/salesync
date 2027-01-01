@@ -1,11 +1,12 @@
 'use client';
 import { useState } from 'react';
-import { get, patch, type Page } from '@/lib/api/client';
+import { patch } from '@/lib/api/client';
 import { useFetch } from '@/lib/hooks';
 import { Avatar, Button, ErrorBox, Field, Loading, Modal, dateOnly, dateTime, money, useAction } from '@/components/ui';
 import { useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
-import { Section } from '@/components/Detail';
+import { Section, Some } from '@/components/Detail';
+import { getAll } from '@/components/deals/names';
 import { useRef_ } from '@/components/Ref';
 import { DealForm } from '@/app/(app)/deals/page';
 import type { Activity } from '@shared/types/activity';
@@ -37,7 +38,7 @@ export function DealsSection({ deals, error, linkType, onLinkType, preset, onCha
       </div>}
       {!deals && !error && <Loading small label="Loading deals…" />}
       {deals && !all && <div className="muted" style={{ marginBottom: 6 }}>Open deals ({open.length})</div>}
-      {shown.map((d) => {
+      <Some key={String(all)} rows={shown} step={5}>{(d) => {
         const stages = [...(pipelines.find((p) => p.id === d.pipelineId)?.stages ?? [])].sort((a, b) => a.order - b.order);
         const at = stages.findIndex((s) => s.id === d.stageId);
         return <a key={d.id} className="dealcard" href={`/deals/${d.id}/`}>
@@ -45,7 +46,7 @@ export function DealsSection({ deals, error, linkType, onLinkType, preset, onCha
           <div className="muted">{money(d.value)}{d.status !== 'open' && <> · {d.status === 'won' ? 'Won' : 'Lost'}</>}{d.expectedCloseDate && <> · closes {dateOnly(d.expectedCloseDate)}</>}</div>
           {stages.length > 0 && <div className="stagemini" title={stages[at]?.name}>{stages.map((s, i) => <span key={s.id} className={i <= at ? 'on' : ''} />)}</div>}
         </a>;
-      })}
+      }}</Some>
       {deals && shown.length === 0 && <span className="muted">No {all ? '' : 'open '}deals</span>}
       <div style={{ marginTop: 8 }}><Button small onClick={() => { if (all) onLinkType?.('all'); setAll(!all); }}>{all ? 'Show open deals' : 'See all deals'}</Button></div>
     </Section>
@@ -57,7 +58,7 @@ interface LinkProject { id: string; title: string; linkedDealIds: string[]; vers
 
 export function ProjectsSection({ deals }: { deals: LinkedDeal[] }) {
   const { can } = useMe(); const a = useAction(); const [linking, setLinking] = useState(false); const [projectId, setProject] = useState(''); const [dealId, setDeal] = useState('');
-  const projects = useFetch(() => (can('projects:read') ? get<Page<LinkProject>>('/projects', { limit: 100 }) : Promise.resolve({ items: [] as LinkProject[] })), [can('projects:read')]);
+  const projects = useFetch(() => (can('projects:read') ? getAll<LinkProject>('/projects') : Promise.resolve({ items: [] as LinkProject[] })), [can('projects:read')]);
   if (!can('projects:read')) return null;
   const ids = new Set(deals.map((d) => d.id));
   const linked = (projects.data?.items ?? []).filter((p) => p.linkedDealIds.some((d) => ids.has(d)));
@@ -70,7 +71,7 @@ export function ProjectsSection({ deals }: { deals: LinkedDeal[] }) {
   return <Section title="Projects" count={linked.length}>
     <ErrorBox error={projects.error} />
     {projects.loading && !projects.data && <Loading small label="Loading projects…" />}
-    {linked.map((p) => <div key={p.id} className="rowline"><span className="ico"><Icon name="projects" size={18} /></span><a href="/projects/">{p.title}</a>{p.completedOn && <span className="go muted">Done</span>}</div>)}
+    <Some rows={linked}>{(p) => <div key={p.id} className="rowline"><span className="ico"><Icon name="projects" size={18} /></span><a href="/projects/">{p.title}</a>{p.completedOn && <span className="go muted">Done</span>}</div>}</Some>
     {(can('projects:create') || can('projects:update')) && (deals.length ? <button className="linkish addline" onClick={() => setLinking(true)}><Icon name="link" size={15} /> Link project</button>
       : <div className="muted">Add a deal first: projects are linked through deals.</div>)}
     {linking && <Modal title="Link project" onClose={() => setLinking(false)}>

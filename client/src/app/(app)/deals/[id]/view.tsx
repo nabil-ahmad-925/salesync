@@ -4,7 +4,8 @@ import { ask, notify } from '@/lib/feedback';
 import { EditDealModal, type DealFull } from '@/components/deals/EditDeal';
 import { currencyOptions } from '@/lib/currency';
 import { useState } from 'react';
-import { get, patch, post, del, type Page } from '@/lib/api/client';
+import { get, patch, post, del } from '@/lib/api/client';
+import { getAll } from '@/components/deals/names';
 import { useFetch, useRouteId } from '@/lib/hooks';
 import { Badge, Button, DetailLink, ErrorBox, Field, Loading, Modal, Saving, dateOnly, money, useAction } from '@/components/ui';
 import { Pop, useCrumbs, useMe } from '@/components/AppShell';
@@ -27,7 +28,7 @@ const click = (fn: () => void) => (e: React.MouseEvent) => { e.preventDefault();
 export default function DealView() {
   const id = useRouteId(); const { can, me } = useMe(); const ref = useRef_(); const a = useAction();
   const { data: d, error, reload } = useFetch(() => (id ? get<DealFull>(`/deals/${id}`) : Promise.resolve(undefined)), [id]);
-  const projects = useFetch(() => (can('projects:read') ? get<Page<Project>>('/projects', { limit: 100 }) : Promise.resolve({ items: [] as Project[] })), [can('projects:read')]);
+  const projects = useFetch(() => (can('projects:read') ? getAll<Project>('/projects') : Promise.resolve({ items: [] as Project[] })), [can('projects:read')]);
   const [editing, setEditing] = useState<Editing>(null); const [history, setHistory] = useState(0);
   useCrumbs('Deals', d?.title ?? '…');
   if (error) return <ErrorBox error={error} />;

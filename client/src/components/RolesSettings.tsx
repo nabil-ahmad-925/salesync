@@ -1,13 +1,12 @@
 'use client';
 import { ask } from '@/lib/feedback';
 import { useState } from 'react';
-import { del, get, patch, post } from '@/lib/api/client';
-import { useFetch } from '@/lib/hooks';
-import { IconAction, RowActions, Button, ErrorBox, Field, Loading, Modal, useAction } from '@/components/ui';
+import { del, get, patch, post, type Page } from '@/lib/api/client';
+import { IconAction, RowActions, Button, ErrorBox, Field, Loading, Modal, Updating, useAction } from '@/components/ui';
 import { useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
 import { Pager } from '@/components/Pager';
-import { useSlices } from '@/lib/paging';
+import { usePages } from '@/lib/paging';
 import type { Permission } from '@shared/types/permissions';
 import type { Role } from '@shared/types/role';
 
@@ -55,7 +54,6 @@ const CUSTOM_MODULES = MODULES.map((m) => ({ ...m, subs: m.subs.filter((s) => !s
 const modulesFor = (r?: Pick<Role, 'isSystem'>) => (r?.isSystem ? MODULES : CUSTOM_MODULES);
 
 const COLORS = ['#2f80ed', '#8b5cf6', '#22c55e', '#f97316', '#e11d48', '#14b8a6'];
-const BUILT_IN = ['admin', 'manager', 'rep', 'viewer'];
 export const roleName = (r: Pick<Role, 'name' | 'isSystem'>) => (r.isSystem ? r.name.charAt(0).toUpperCase() + r.name.slice(1) : r.name);
 
 function withOp(selected: Set<Permission>, sub: Sub, op: Op, on: boolean): Set<Permission> {
@@ -151,10 +149,8 @@ export function RoleForm({ role, base = '/roles', onClose, onSaved }: { role?: R
 export function RolesSettings({ company }: { company?: { id: string; name: string } }) {
   const base = company ? `/tenants/${company.id}/roles` : '/roles';
   const { can } = useMe(); const a = useAction(); const [going, setGoing] = useState<string | null>(null);
-  const roles = useFetch(() => get<{ items: Role[] }>(base).then((r) => r.items), [base]);
+  const roles = usePages<Role>((cursor, limit) => get<Page<Role>>(base, { cursor, limit }), [base]);
   const [form, setForm] = useState<{ role?: Role; view?: boolean } | null>(null);
-  const sorted = [...(roles.data ?? [])].sort((x, y) => (x.isSystem ? BUILT_IN.indexOf(x.name) : 99) - (y.isSystem ? BUILT_IN.indexOf(y.name) : 99) || x.name.localeCompare(y.name));
-  const { rows: onPage, pager } = useSlices(sorted);
   const remove = async (r: Role) => {
     if (!await ask(`Delete the role "${r.name}"?`)) return;
     setGoing(r.id); void a.run(async () => { await del(`${base}/${r.id}`); await roles.reload(); });
@@ -171,10 +167,10 @@ export function RolesSettings({ company }: { company?: { id: string; name: strin
         {can('roles:create') && <Button variant="primary" onClick={() => setForm({})}><Icon name="plus" size={16} /> Create new role</Button>}
       </div>
       <ErrorBox error={roles.error} /><ErrorBox error={a.error} />
-      {!roles.data && !roles.error && <Loading />}
-      {sorted.length > 0 && <div className="tablewrap"><table className="table cards">
+      {roles.loading && !roles.items.length && <Loading />}
+      {roles.items.length > 0 && <Updating on={roles.loading}><div className="tablewrap"><table className="table cards">
         <thead><tr><th>Role</th><th>Has access to</th><th aria-label="Actions" /></tr></thead>
-        <tbody>{onPage.map((r) => (
+        <tbody>{roles.items.map((r) => (
           <tr key={r.id}>
             <td data-label="Role" style={{ whiteSpace: 'nowrap' }}><span className="rm-dot" style={{ background: r.color ?? '#9a9aad' }} /><b style={{ fontWeight: 600 }}>{roleName(r)}</b>
               <span className="chip" style={{ marginLeft: 8 }}>{r.isSystem ? 'Built-in' : 'Custom'}</span>{r.description && <div className="muted" style={{ fontSize: 12.5, whiteSpace: 'normal' }}>{r.description}</div>}</td>
@@ -185,8 +181,8 @@ export function RolesSettings({ company }: { company?: { id: string; name: strin
               {!r.isSystem && can('roles:delete') && <IconAction danger icon="trash" label={`Delete ${roleName(r)}`} busy={a.busy && going === r.id} disabled={a.busy} onClick={() => void remove(r)} />}</RowActions>
             </td>
           </tr>))}</tbody>
-      </table></div>}
-      <Pager {...pager} />
+      </table></div></Updating>}
+      <Pager {...roles.pager} />
       {form && <RoleForm role={form.role} base={base} onClose={() => setForm(null)} onSaved={form.view ? undefined : () => { setForm(null); void roles.reload(); }} />}
     </>
   );

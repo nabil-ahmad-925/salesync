@@ -25,7 +25,7 @@ export function Mailbox({ accounts, reload }: { accounts: EmailAcct[]; reload: (
   // The start of each page visited, for the way back. It belongs to one folder of one mailbox.
   const [size, setSize] = useState(25); const spot = `${accountId}/${folder}/${size}`; const [trail, setTrail] = useState<{ spot: string; starts: { cursor?: string; from: number }[] }>({ spot: '', starts: [] });
   const starts = trail.spot === spot ? trail.starts : [{ from: 1 }]; const here = starts.at(-1)!;
-  const [drafts, setDrafts] = useState<EmailDraft[]>([]); const [outbox, setOutbox] = useState<EmailDraft[]>([]); const [unread, setUnread] = useState(0);
+  const [pending, setPending] = useState<EmailDraft[]>([]); const [waiting, setWaiting] = useState({ drafts: 0, outbox: 0 }); const [unread, setUnread] = useState(0);
   const [q, setQ] = useState(''); const [show, setShow] = useState<Show>('all'); const [sel, setSel] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null); const [compose, setCompose] = useState<Partial<EmailDraft> | null>(null); const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<unknown>(); const [notice, setNotice] = useState<string>(); const a = useAction();
@@ -44,16 +44,22 @@ export function Mailbox({ accounts, reload }: { accounts: EmailAcct[]; reload: (
   const load = useCallback(async (quiet = false) => {
     const run = ++latest.current; if (!quiet) setLoading(true);
     try {
+      // The open folder brings its page; the other one only says how many it holds.
+      const box = (f: 'drafts' | 'outbox') => get<Page<EmailDraft>>('/inbox/drafts', { accountId, box: f === 'outbox' ? f : undefined, ...(f === folder ? { limit: size, cursor: here.cursor } : { limit: 1 }) });
       const listed = folder === 'inbox' || folder === 'sent' || folder === 'archive';
       const [d, o, list, inbox] = await Promise.all([
-        get<Page<EmailDraft>>('/inbox/drafts'), get<Page<EmailDraft>>('/inbox/drafts', { box: 'outbox' }),
+        box('drafts'), box('outbox'),
         listed ? page(folder, here.cursor) : undefined,
         folder === 'inbox' && !here.cursor ? undefined : page('inbox'),
       ]);
       if (run !== latest.current) return;
-      setDrafts(d.items.filter((x) => x.accountId === accountId)); setOutbox(o.items.filter((x) => x.accountId === accountId));
+      const mine = folder === 'drafts' ? d : folder === 'outbox' ? o : undefined;
+      setWaiting({ drafts: d.total ?? 0, outbox: o.total ?? 0 });
+      // The last one on this page was sent or deleted: show the page before it.
+      if (mine && !mine.items.length && starts.length > 1) { setTrail({ spot, starts: starts.slice(0, -1) }); return; }
+      setPending(mine?.items ?? []);
       setUnread(((inbox ?? list)?.rows ?? []).filter((x) => x.unread).length);
-      setRows(list?.rows ?? []); setCursor(list?.cursor); setError(undefined);
+      setRows(list?.rows ?? []); setCursor((mine?.nextCursor ?? undefined) || list?.cursor); setError(undefined);
     } catch (e) { if (run === latest.current) { setError(e); setRows((x) => x ?? []); } } finally { if (run === latest.current) setLoading(false); }
   }, [accountId, folder, size, here.cursor]);
   useEffect(() => { setRows(undefined); setCursor(undefined); setSel(new Set()); void load(); }, [load]);
@@ -80,8 +86,8 @@ export function Mailbox({ accounts, reload }: { accounts: EmailAcct[]; reload: (
   const act = (key: string, fn: () => Promise<unknown>) => { setDoing(key); return a.run(fn).finally(() => setDoing(null)); };
   const archive = (ids: string[], key = 'bulk') => act(key, async () => { try { for (const id of ids) await post(`/inbox/threads/${id}/archive`, { archive: folder === 'inbox' }); } finally { setSel(new Set()); await load(); } });
   const at = shown.findIndex((r) => r.threadId === open);
-  const pending = folder === 'drafts' ? drafts : outbox;
-  const count: Partial<Record<Folder, number>> = { inbox: unread, drafts: drafts.length, outbox: outbox.length };
+  const held = folder === 'drafts' || folder === 'outbox'; const onPage = held ? pending.length : rows?.length ?? 0;
+  const count: Partial<Record<Folder, number>> = { inbox: unread, ...waiting };
   const synced = account.lastSyncAt ? `Synced ${shortWhen(account.lastSyncAt)}` : 'Not synced yet';
 
   return (
@@ -129,8 +135,8 @@ export function Mailbox({ accounts, reload }: { accounts: EmailAcct[]; reload: (
               {threaded && <button className="tbtn quick" aria-label={`${folder === 'inbox' ? 'Archive' : 'Move to inbox'} ${r.subject}`} title={folder === 'inbox' ? 'Archive' : 'Move to inbox'} disabled={a.busy} onClick={() => archive([r.threadId], r.threadId)}>{doing === r.threadId ? <Spinner size={15} /> : <Icon name="archive" size={16} />}</button>}
             </div>); })}
         </div>}</div>
-        {rows && folder !== 'drafts' && folder !== 'outbox' && <Pager from={rows.length ? here.from : 0} to={here.from + rows.length - 1} page={starts.length - 1} size={size} loading={loading} setSize={setSize}
-          next={cursor && rows.length ? () => { setTrail({ spot, starts: [...starts, { cursor, from: here.from + rows.length }] }); window.scrollTo({ top: 0 }); } : undefined} prev={starts.length > 1 ? () => { setTrail({ spot, starts: starts.slice(0, -1) }); window.scrollTo({ top: 0 }); } : undefined} />}
+        {rows && <Pager from={onPage ? here.from : 0} to={here.from + onPage - 1} total={held ? waiting[folder] : undefined} page={starts.length - 1} size={size} loading={loading} setSize={setSize}
+          next={cursor && onPage ? () => { setTrail({ spot, starts: [...starts, { cursor, from: here.from + onPage }] }); window.scrollTo({ top: 0 }); } : undefined} prev={starts.length > 1 ? () => { setTrail({ spot, starts: starts.slice(0, -1) }); window.scrollTo({ top: 0 }); } : undefined} />}
       </>}
 
       {compose && <Compose draft={compose} onClose={() => { setCompose(null); void load(); }} onDone={(m) => { setCompose(null); setNotice(m); void load(); }} />}

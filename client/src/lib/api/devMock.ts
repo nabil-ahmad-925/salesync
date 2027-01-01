@@ -209,7 +209,7 @@ const dupRules: Record<DupKind, DupRules> = {
 };
 let dupMerged = false; let importPolls = 0;
 const dupPreview = (kind: DupKind, set: DupRules) => ({
-  items: kind === 'contact' && set.rules.length && !dupMerged ? [{ items: [contact, { ...contact, id: 'pe2' }], matchedRuleIds: [set.rules[0]!.id] }] : [],
+  total: kind === 'contact' && set.rules.length && !dupMerged ? 1 : 0, items: kind === 'contact' && set.rules.length && !dupMerged ? [{ items: [contact, { ...contact, id: 'pe2' }], matchedRuleIds: [set.rules[0]!.id] }] : [],
   configured: set.rules.length > 0, scanned: kind === 'contact' && dupMerged ? 1 : 2, truncated: false,
 });
 function duplicates(method: string, path: string, body?: unknown, query?: Record<string, unknown>) {
@@ -286,26 +286,41 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
   // Hands out pages and cursors as the server does. Set localStorage "preview.rows" to fill the lists with that many copies.
   const copies = Number(localStorage.getItem('preview.rows') ?? 0); const limit = Number(query?.limit ?? 0);
   const page = (items: unknown[]) => { const at = Number(query?.cursor ?? 0); return limit ? { items: items.slice(at, at + limit), nextCursor: at + limit < items.length ? String(at + limit) : undefined } : { items }; };
+  const counted = (items: unknown[]) => (limit ? { ...page(items), total: items.length } : page(items));
+  const grown = <T extends { id: string }>(few: T[], rename: (x: T, n: number) => object = () => ({})) => (copies && few.length ? Array.from({ length: copies }, (_, i) => (i < few.length ? few[i]! : { ...few[i % few.length]!, id: `${few[i % few.length]!.id}x${i}`, ...rename(few[i % few.length]!, i) })) : few);
+  // A record's own history, long enough to need its later pages.
+  if (copies && (query?.contactId || query?.organizationId || query?.dealId) && ['/activities', '/notes', '/files'].includes(path)) {
+    const old = (i: number) => new Date(Date.now() - i * 3_600_000 * (path === '/notes' ? 5 : 2)).toISOString();
+    if (path === '/activities') return page(Array.from({ length: copies * 2 }, (_, i) => act(`ha${i}`, 'call', `Call ${i + 1}`, -i, null, { createdAt: old(i), contactId: 'pe1', done: i !== copies * 2 - 1, doneAt: i !== copies * 2 - 1 ? old(i) : null })).filter((x) => query.done === undefined || String(x.done) === String(query.done)));
+    if (path === '/notes') return page(Array.from({ length: copies }, (_, i) => ({ id: `hn${i}`, contentHtml: `<p>Note ${i + 1}</p>`, contentText: `Note ${i + 1}`, pinned: i === copies - 1, links: {}, authorId: 'u1', createdVia: 'ui', createdAt: old(i), updatedAt: old(i) })).filter((n) => !query.pinned || n.pinned));
+  }
+  if (copies && /\/comments$/.test(path)) return page(Array.from({ length: copies }, (_, i) => ({ id: `cm${i}`, authorId: 'u1', content: `Comment ${copies - i}`, createdAt: new Date(Date.now() - i * 60_000).toISOString() })));
   if (copies && limit && !query?.contactId && !query?.organizationId && ['/contacts', '/organizations', '/leads', '/deals', '/activities', '/project-tasks', '/canvases', '/inbox/threads', '/projects/archived', '/email-templates'].includes(path) && !query?.copied) {
     const { limit: _l, cursor: _c, ...rest } = query!; void _l; void _c; const few = (devMock(method, path, body, { ...rest, copied: true }) as { items: { id: string; name?: string; title?: string; subject?: string }[] }).items;
     if (few.length) return page(Array.from({ length: copies }, (_, i) => { const x = few[i % few.length]!; const k = x.title !== undefined ? 'title' : x.name !== undefined ? 'name' : 'subject'; return i < few.length ? x : { ...x, id: `${x.id}x${i}`, [k]: `${x[k]} ${i + 1}` }; }));
   }
-  if (/^\/tenants\/[^/]+\/roles$/.test(path)) return page([...roles]);
+  if (/^\/tenants\/[^/]+\/roles$/.test(path)) return counted([...roles]);
   if (/^\/canvas/.test(path)) return mockCanvas(method, path, body, query);
   switch (path) {
     case '/me': return { user: { ...meUser }, role: { id: 'r-admin', name: 'admin' }, permissions: [] };
-    case '/users': return page(team.map((u) => ({ ...u })));
-    case '/roles': return page([...roles]);
+    case '/users': {
+      const people = grown(team as { id: string; name: string; email: string; isActive: boolean; inviteStatus: string }[], (x, n) => ({ name: `${x.name} ${n + 1}` })).map((u) => ({ ...u })); if (!query?.status) return page(people);
+      const st = (u: (typeof people)[number]) => (!u.isActive ? 'deactivated' : u.inviteStatus); const t = String(query.q ?? '').toLowerCase();
+      const counts = people.reduce<Record<string, number>>((n, u) => ({ ...n, [st(u)]: (n[st(u)] ?? 0) + 1 }), { all: people.length });
+      return { ...counted(people.filter((u) => (query.status === 'all' || st(u) === query.status) && `${u.name} ${u.email}`.toLowerCase().includes(t)).sort((a, b) => a.name.localeCompare(b.name))), counts };
+    }
+    case '/roles': return counted(grown([...roles], (x, n) => ({ name: `${x.name} ${n + 1}`, isSystem: false })));
+    case '/inbox/drafts': return counted(mailboxes[0] ? grown([{ id: 'dr1', accountId: 'mb1', to: ['sara@example.com'], cc: [], bcc: [], subject: '[Sample] Draft', bodyHtml: '', status: query?.box ? 'failed' : 'draft', error: query?.box ? 'Refused' : null, scheduledAt: null, templateId: null, updatedAt: ts }], (x, n) => ({ subject: `${x.subject} ${n + 1}` })) : []);
     case '/pipelines': return page([pipeline, pipeline2]);
     case '/channels': return page([{ id: 'c1', key: 'linkedin', name: 'LinkedIn', color: '#0a66c2', order: 0, isActive: true }, { id: 'c2', key: 'upwork', name: 'Upwork', color: '#14a800', order: 1, isActive: true }]);
-    case '/labels': return page([{ id: 'l1', name: 'HOT', color: '#d8452f', entityTypes: ['contact', 'organization', 'lead', 'deal'] }, { id: 'l2', name: 'WARM', color: '#e0a100', entityTypes: ['lead', 'deal'] }]);
+    case '/labels': return counted(grown([{ id: 'l1', name: 'HOT', color: '#d8452f', entityTypes: ['contact', 'organization', 'lead', 'deal'] }, { id: 'l2', name: 'WARM', color: '#e0a100', entityTypes: ['lead', 'deal'] }], (x, n) => ({ name: `${x.name} ${n + 1}` })));
     case '/field-options': return page([{ id: 'st1', fieldKey: 'contact.status', label: 'connection request sent', color: '#64748b', order: 0, isActive: true }]);
     case '/users-directory': return page([{ ...owner, email: 'husnain@irislabs.net', avatarUrl: null }, { id: 'u2', name: 'Sara Malik', email: 'sara@example.com', avatarUrl: null }, { id: 'u3', name: 'Bilal Ahmed', email: 'bilal@example.com', avatarUrl: null }]);
     case '/calendar/events': return listActs(query ?? {}, true);
     case '/history': { if (query?.entityType !== 'deal') return page([]); const ev = (id: string, type: string, changes: unknown[]) => ({ id, entityType: 'deal', entityId: query.entityId, actorId: meUser.id, at: ts, type, channelId: null, ownerId: null, pipelineId: 'p1', changes, meta: {} });
       return page([ev('h1', 'stage_changed', [{ field: 'stageId', from: stages[0]!.id, to: stages[1]!.id }]), ev('h2', 'updated', [{ field: 'followerIds', from: [], to: ['u2'] }, { field: 'title', from: 'Old title', to: 'New title' }, { field: 'ownerId', from: 'u2', to: 'u3' }, { field: 'value', from: { amount: 50, currency: 'PKR' }, to: { amount: 67, currency: 'PKR' } }]), ev('h3', 'deal_created', [])]); }
     case '/saved-filters': return page(savedFilters);
-    case '/scheduling-links': return page(schedLinks);
+    case '/scheduling-links': return counted(grown(schedLinks as { id: string; title: string }[], (x, n) => ({ title: `${x.title} ${n + 1}` })));
     case '/search': { const t = String(query?.q ?? '').toLowerCase(); const hit = (s: string) => s.toLowerCase().includes(t);
       return { deals: deals.filter((d) => hit(d.title)), leads: hit(lead.title) ? [lead] : [], contacts: hit(contact.name) ? [contact] : [], organizations: [org('o1', '[Sample] Axiom Telecom'), org('o2', '[Sample] Bluecore Systems')].filter((o) => hit(o.name)) }; }
     case '/deals/board': return { closed: query?.showClosed ? Object.fromEntries(['won', 'lost'].map((s) => [s, { deals: deals.filter((d) => d.status === s) }])) : undefined, pipeline: { id: 'p1', name: pipeline.name, stages }, columns: stages.map((s) => { const ds = deals.filter((d) => d.stageId === s.id && d.status === 'open'); return { stage: s, deals: ds, totals: { count: ds.length, byCurrency: ds.length ? { PKR: ds.reduce((n, d) => n + d.value.amount, 0) } : {} } }; }) };
@@ -318,12 +333,17 @@ export function devMock(method: string, path: string, body?: unknown, query?: Re
     case '/inbox/threads': { const folder = query?.folder ?? 'inbox'; return page(folder === 'inbox' || folder === 'archive' ? sampleThreads().filter((t) => archivedThreads.has(t.id) === (folder === 'archive')).map((t) => ({ ...t, folder })) : []); }
     case '/integrations/accounts': return { emailAccounts: mailboxes.map((m) => ({ ...m })), calendarAccounts: [] };
     case '/project-board': return { columns: phases.map((c) => ({ ...c, cards: [] })) };
-    case '/projects': return page(projects.filter((x) => !x.isArchived).map(shownProject));
+    case '/projects': {
+      const live = grown(projects.filter((x) => !x.isArchived).map(shownProject), (x, n) => ({ title: `${x.title} ${n + 1}` })); if (!query?.sort) return page(live);
+      const val = (p: (typeof live)[number]) => { const k = String(query.sort); return String(({ phase: phases.find((c) => c.id === p.columnId)?.name, progress: String(p.progress.percent).padStart(3, '0'), client: p.clientName, start: p.startDate, end: p.endDate, labels: p.tags.join(), owner: p.memberIds.join(), created: p.createdAt, updated: p.updatedAt, completed: p.completedOn } as Record<string, unknown>)[k] ?? p.title); };
+      const f = query.filter ? JSON.parse(String(query.filter)) as { conditions: { value: string }[] } : null;
+      return counted(live.filter((p) => (!query.memberId || p.memberIds.includes(String(query.memberId))) && (!query.state || (query.state === 'completed') === !!p.completedOn) && (!f || f.conditions.every((c) => p.title.toLowerCase().includes(String(c.value).toLowerCase())))).sort((a, b) => (query.dir === 'asc' ? 1 : -1) * val(a).localeCompare(val(b))));
+    }
     case '/projects/archived': return page(projects.filter((x) => x.isArchived).map(shownProject));
     case '/project-tasks': return page(listTasks(query ?? {}));
     case '/sample-data': return { ...sampleState };
     case '/platform/access': return { isPlatformAdmin: typeof window !== 'undefined' && window.location.pathname.startsWith('/companies') };
-    case '/tenants': return { items: companies };
+    case '/tenants': return counted(grown(companies as { id: string; name: string; isPlatform: boolean }[], (x, n) => ({ name: `${x.name} ${n + 1}`, isPlatform: false })));
     case '/insights/overview': return mockInsights(query ?? {});
     default: break;
   }

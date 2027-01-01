@@ -4,10 +4,12 @@ import { ask, notify } from '@/lib/feedback';
 import { useState } from 'react';
 import { get, del, patch, type Page } from '@/lib/api/client';
 import { useFetch, useRouteId } from '@/lib/hooks';
+import { useMore } from '@/lib/paging';
 import { Badge, Button, DetailLink, ErrorBox, Loading, Saving, money, useAction } from '@/components/ui';
 import { ContactsNav, Pop, SubLayout, useCrumbs, useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
-import { Followers, Layout, KV, Line, Section } from '@/components/Detail';
+import { Followers, Layout, KV, Line, Section, Some } from '@/components/Detail';
+import { getAll } from '@/components/deals/names';
 import { useRef_ } from '@/components/Ref';
 import { RecordTabs, type LinkedRecord } from '@/components/RecordTabs';
 import { DealsSection, Overview, OwnerPick, ProjectsSection, Stamps, type LinkedDeal } from '@/components/contacts/record';
@@ -23,9 +25,11 @@ export default function OrgView() {
   const { can, me } = useMe(); const ref = useRef_(); const a = useAction();
   const [edit, setEdit] = useState(false); const [deal, setDeal] = useState(false); const [person, setPerson] = useState(false);
   const { data: o, error, reload } = useFetch(() => (id ? get<Organization & { contacts: Contact[] }>(`/organizations/${id}`) : Promise.resolve(undefined)), [id]);
-  const deals = useFetch(() => (id && can('deals:read') ? get<Page<LinkedDeal>>('/deals', { organizationId: id, limit: '100' }) : Promise.resolve({ items: [] as LinkedDeal[] })), [id]);
-  const leads = useFetch(() => (id && can('leads:read') ? get<Page<Lead>>('/leads', { organizationId: id, limit: '100' }) : Promise.resolve({ items: [] as Lead[] })), [id]);
-  const acts = useFetch(() => (id && can('activities:read') ? get<Page<Activity>>('/activities', { organizationId: id, limit: 500 }) : Promise.resolve(undefined)), [id]);
+  const deals = useFetch(() => (id && can('deals:read') ? getAll<LinkedDeal>('/deals', { organizationId: id }) : Promise.resolve({ items: [] as LinkedDeal[] })), [id]);
+  const leads = useFetch(() => (id && can('leads:read') ? getAll<Lead>('/leads', { organizationId: id }) : Promise.resolve({ items: [] as Lead[] })), [id]);
+  const acts = useFetch(() => (id && can('activities:read') ? getAll<Activity>('/activities', { organizationId: id }) : Promise.resolve(undefined)), [id]);
+  // Without access to people, the organization itself carries just their names.
+  const people = useMore<Contact>(async (cursor, limit) => (id && can('contacts:read') ? get<Page<Contact>>('/contacts', { organizationId: id, cursor, limit }) : { items: [] }), [id], 10);
   useCrumbs('Contacts', 'Organizations', o?.name ?? '…');
   if (error) return <ErrorBox error={error} />;
   if (!o) return <Loading />;
@@ -33,7 +37,7 @@ export default function OrgView() {
   const canDelete = can('organizations:delete') || (can('organizations:delete_own') && o.ownerId === me.user.id);
   const change = (body: Record<string, unknown>) => void a.run(async () => { await patch(`/organizations/${o.id}`, body); await reload(); });
   const refresh = () => { void reload(); void deals.reload(); void acts.reload(); };
-  const self = { id: o.id, name: o.name };
+  const self = { id: o.id, name: o.name }; const members = can('contacts:read') ? people.items : o.contacts;
   const linked: LinkedRecord[] = [
     ...(leads.data?.items ?? []).map((l) => ({ kind: 'leads' as const, id: l.id, title: l.title, at: l.createdAt })),
     ...(deals.data?.items ?? []).map((d) => ({ kind: 'deals' as const, id: d.id, title: d.title, at: d.createdAt })),
@@ -65,8 +69,10 @@ export default function OrgView() {
           </Section>
           {can('deals:read') && <DealsSection deals={deals.data?.items} error={deals.error} preset={{ org: self }} onChanged={refresh} />}
           <Section title="People" count={o.contactsCount} tools={can('contacts:create') && <button className="btn ghost sm" aria-label="Add person" onClick={() => setPerson(true)}><Icon name="plus" size={16} /></button>}>
-            {o.contacts.length === 0 && <span className="muted">No people linked yet</span>}
-            {o.contacts.map((p) => <Line key={p.id} icon="contact" action={<span className="muted">{p.emails[0]?.value}</span>}><DetailLink kind="contacts" id={p.id}>{p.name}</DetailLink></Line>)}
+            <ErrorBox error={people.error} />
+            {!people.ready && !people.error ? <Loading small /> : members.length === 0 && !people.error && <span className="muted">No people linked yet</span>}
+            {members.map((p) => <Line key={p.id} icon="contact" action={<span className="muted">{p.emails[0]?.value}</span>}><DetailLink kind="contacts" id={p.id}>{p.name}</DetailLink></Line>)}
+            {people.more && <div className="loadmore"><Button small busy={people.loading} onClick={() => void people.loadMore()}>Load more</Button></div>}
           </Section>
           <Overview activities={acts.data?.items ?? []} loading={acts.loading && !acts.data} createdAt={o.createdAt} lastActivityAt={o.lastActivityAt} />
           <ProjectsSection deals={deals.data?.items ?? []} />
@@ -75,7 +81,7 @@ export default function OrgView() {
         right={<RecordTabs kind="organization" id={o.id} organizationId={o.id} onChanged={() => { void reload(); void acts.reload(); }} linked={linked} quickSchedule />}
       />
       {edit && <OrgForm org={o} onClose={() => setEdit(false)} onSaved={() => { setEdit(false); void reload(); }} />}
-      {person && <ContactForm organization={self} onClose={() => setPerson(false)} onSaved={() => { setPerson(false); void reload(); }} />}
+      {person && <ContactForm organization={self} onClose={() => setPerson(false)} onSaved={() => { setPerson(false); void reload(); void people.reload(); }} />}
       {deal && <DealForm pipelineId={ref.pipelines[0]?.id ?? ''} initial={{ org: self }} onClose={() => setDeal(false)} onSaved={() => { setDeal(false); refresh(); }} />}
     </SubLayout>
   );

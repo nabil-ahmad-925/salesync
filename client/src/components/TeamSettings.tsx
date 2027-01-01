@@ -2,12 +2,12 @@
 import { ask } from '@/lib/feedback';
 import { useState } from 'react';
 import { ApiError, get, patch, post, put, type Page } from '@/lib/api/client';
-import { useFetch } from '@/lib/hooks';
-import { Avatar, Badge, Button, Empty, ErrorBox, Field, Loading, Modal, Saving, dateTime, useAction } from '@/components/ui';
+import { useDebounced, useFetch } from '@/lib/hooks';
+import { Avatar, Badge, Button, Empty, ErrorBox, Field, Loading, Modal, Saving, Updating, dateTime, useAction } from '@/components/ui';
 import { useMe } from '@/components/AppShell';
 import { Icon, type IconName } from '@/components/icons';
 import { Pager } from '@/components/Pager';
-import { useSlices } from '@/lib/paging';
+import { usePages } from '@/lib/paging';
 import { RoleForm } from '@/components/RolesSettings';
 import type { User } from '@shared/types/user';
 import type { Role } from '@shared/types/role';
@@ -30,36 +30,24 @@ const ROLE_HINT: Record<string, string> = {
 };
 const roleLabel = (r?: Role) => (r ? r.name.charAt(0).toUpperCase() + r.name.slice(1) : 'Unknown role');
 
-async function allMembers(): Promise<Member[]> {
-  const out: Member[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = await get<Page<Member>>('/users', { limit: 100, cursor });
-    out.push(...page.items); cursor = page.nextCursor;
-  } while (cursor);
-  return out.sort((a, b) => a.name.localeCompare(b.name));
-}
+type TeamPage = Page<Member> & { counts: Partial<Record<Status | 'all', number>> };
 
 export function TeamSettings() {
   const { me, can, isPlatformAdmin } = useMe();
-  const members = useFetch(allMembers, []);
   const roles = useFetch(() => get<{ items: Role[] }>('/roles').then((r) => r.items), []);
   const [inviting, setInviting] = useState(false);
   const [newRole, setNewRole] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [filter, setFilter] = useState<Status | 'all'>('all');
-  const [q, setQ] = useState('');
+  const [q, setQ] = useState(''); const needle = useDebounced(q).trim();
+  const members = usePages<Member, TeamPage>((cursor, limit) => get<TeamPage>('/users', { status: filter, q: needle || undefined, cursor, limit }), [filter, needle]);
   const act = useAction(); const [busyId, setBusyId] = useState<string | null>(null);
 
   if (isPlatformAdmin) return <Empty>As the Salesync platform admin you manage companies, not a team. Each company&apos;s admin invites their own people.</Empty>;
   if (!can('users:read') || (members.error instanceof ApiError && members.error.status === 403)) return <Empty>Only your company&apos;s admins can see and invite the team.</Empty>;
 
   const roleById = new Map((roles.data ?? []).map((r) => [r.id, r]));
-  const all = members.data ?? [];
-  const counts = all.reduce<Record<string, number>>((n, m) => { const s = statusOf(m); n[s] = (n[s] ?? 0) + 1; return n; }, {});
-  const needle = q.trim().toLowerCase();
-  const shown = all.filter((m) => (filter === 'all' || statusOf(m) === filter) && (!needle || m.name.toLowerCase().includes(needle) || m.email.toLowerCase().includes(needle)));
-  const { rows: onPage, pager } = useSlices(shown, `${filter}${q}`);
+  const shown = members.items; const counts = members.last?.counts;
   const done = async (msg: string) => { await members.reload(); setNotice(msg); };
   const change = (m: Member, fn: () => Promise<unknown>) => { setBusyId(m.id); void act.run(fn).finally(() => setBusyId(null)); };
 
@@ -89,17 +77,17 @@ export function TeamSettings() {
       <div className="bar" style={{ gap: 6 }}>
         {tabs.map(([id, label]) => (
           <button key={id} className={`btn ${filter === id ? 'primary' : ''}`} aria-pressed={filter === id} onClick={() => setFilter(id)}>
-            {label}{members.data && <span className="muted" style={{ marginLeft: 6, color: filter === id ? 'inherit' : undefined }}>{id === 'all' ? all.length : counts[id] ?? 0}</span>}
+            {label}{counts && <span className="muted" style={{ marginLeft: 6, color: filter === id ? 'inherit' : undefined }}>{counts[id] ?? 0}</span>}
           </button>))}
         <div className="grow" />
         <input type="search" placeholder="Search name or email" aria-label="Search team" value={q} onChange={(e) => setQ(e.target.value)} className="teamsearch" />
       </div>
-      {!members.data && !members.error && <Loading />}
-      {members.data && shown.length === 0 && <Empty>{all.length === 0 ? 'Nobody here yet. Invite your first teammate.' : 'Nobody matches.'}</Empty>}
+      {members.loading && shown.length === 0 && <Loading />}
+      {!members.loading && !members.error && shown.length === 0 && <Empty>{!counts?.all ? 'Nobody here yet. Invite your first teammate.' : 'Nobody matches.'}</Empty>}
       {shown.length > 0 && (
-        <div className="tablewrap"><table className="table cards">
+        <Updating on={members.loading}><div className="tablewrap"><table className="table cards">
           <thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Last signed in</th><th aria-label="Actions" /></tr></thead>
-          <tbody>{onPage.map((m) => {
+          <tbody>{shown.map((m) => {
             const self = m.id === me.user.id; const s = statusOf(m); const [label, color, hint] = STATUS[s];
             return (
               <tr key={m.id} className={busyId === m.id ? 'is-busy' : undefined} aria-busy={busyId === m.id} style={m.isActive ? undefined : { opacity: 0.65 }}>
@@ -122,9 +110,9 @@ export function TeamSettings() {
               </tr>
             );
           })}</tbody>
-        </table></div>
+        </table></div></Updating>
       )}
-      <Pager {...pager} />
+      <Pager {...members.pager} />
       {newRole && <RoleForm onClose={() => setNewRole(false)} onSaved={(r) => { setNewRole(false); setNotice(`The ${r.name} role is ready. Choose it for someone in the Role column.`); void roles.reload(); }} />}
       {inviting && roles.data && <InvitePerson roles={roles.data} onRoleAdded={() => void roles.reload()} onClose={() => setInviting(false)}
         onInvited={(u) => { setInviting(false); void done(`We emailed ${u.email} a temporary password. ${u.name} will choose their own when they first sign in.`); }} />}

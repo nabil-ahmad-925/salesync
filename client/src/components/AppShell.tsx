@@ -136,20 +136,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   const current = items.find((n) => active(n.href));
   const subShown = narrow ? subOver : subOpen;
   const trail = crumbs.length ? crumbs : current ? [current.label] : [];
+  // It sits in the menu itself. On a phone the menu is off screen until opened, so the top bar has one too.
+  const menuShown = narrow ? menuOpen : !mini; const menuLabel = menuShown ? 'Close menu' : 'Open menu';
+  const menuButton = (where: 'on-top' | 'in-side') => <button className={`collapse-btn menu-btn ${where}`} aria-label={menuLabel} title={menuLabel} aria-expanded={menuShown} onClick={() => { if (narrow) { setMenuOpen(!menuOpen); return; } localStorage.setItem('sidemenu', mini ? 'open' : 'closed'); setMini(!mini); }}><Icon name="menu" size={22} /></button>;
   return (
     <MeContext.Provider value={{ me, can, isPlatformAdmin: platform, refreshMe }}>
       <CrumbCtx.Provider value={setCrumbs}><SubCtx.Provider value={{ open: narrow ? subOver : subOpen, over: narrow, close: () => setSubOver(false), setHas: setHasSub }}>
         <div className="shell">
           {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
           <nav className={`side ${menuOpen ? 'open' : ''} ${mini ? 'mini' : ''}`} aria-label="Main">
-            <div className="logo"><span className="full">salesync</span><span className="mini" aria-hidden>s</span></div>
+            <div className="sidehead"><div className="logo"><span className="full">salesync</span><span className="mini" aria-hidden>s</span></div>{menuButton('in-side')}</div>
             {items.map((n) => <a key={n.href} href={n.href} title={n.label} aria-current={active(n.href) ? 'page' : undefined} className={active(n.href) ? 'active' : ''}><Icon name={n.icon} size={20} /><span className="l">{n.label}</span></a>)}
             <div className="spacer" />
             <button className="side-out" title="Sign out" onClick={() => void logout()}><Icon name="logout" size={20} /><span className="l">Sign out</span></button>
           </nav>
           <div className="frame">
             <header className="topbar">
-              <button className="collapse-btn menu-btn" aria-label={narrow || mini ? 'Open menu' : 'Close menu'} title={narrow || mini ? 'Open menu' : 'Close menu'} aria-expanded={narrow ? menuOpen : !mini} onClick={() => { if (narrow) { setMenuOpen(!menuOpen); return; } localStorage.setItem('sidemenu', mini ? 'open' : 'closed'); setMini(!mini); }}><Icon name="menu" size={22} /></button>
+              {menuButton('on-top')}
               {hasSub && <button className="collapse-btn" aria-label={subShown ? 'Hide side panel' : 'Show side panel'} title={subShown ? 'Hide side panel' : 'Show side panel'} onClick={() => { if (narrow) { setSubOver(!subOver); return; } localStorage.setItem('subnav', subOpen ? 'closed' : 'open'); setSubOpen(!subOpen); }}><Icon name="collapse" size={22} style={subShown ? undefined : { transform: 'scaleX(-1)' }} /></button>}
               <div className="crumb">{trail.map((c, i) => <span key={c + i} style={{ display: 'contents' }}>{i > 0 && <span className="sep">/</span>}<span className={i < trail.length - 1 ? 'dim' : 'now'}>{c}</span></span>)}</div>
               {platform ? <div className="grow" style={{ flex: 1 }} /> : <>

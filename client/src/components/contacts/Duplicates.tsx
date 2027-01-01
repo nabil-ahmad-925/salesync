@@ -1,46 +1,28 @@
 'use client';
 import { ask, notify } from '@/lib/feedback';
-import { useCallback, useEffect, useState } from 'react';
-import { get, post, put } from '@/lib/api/client';
-import { Button, DetailLink, Empty, ErrorBox, Loading, Modal, dateTime, useAction } from '@/components/ui';
+import { useEffect, useState } from 'react';
+import { get, post, put, type Page } from '@/lib/api/client';
+import { Button, DetailLink, Empty, ErrorBox, Loading, Modal, dateTime, Updating, useAction } from '@/components/ui';
 import { useMe } from '@/components/AppShell';
 import { Icon } from '@/components/icons';
+import { Pager } from '@/components/Pager';
+import { usePages } from '@/lib/paging';
 import type { Contact } from '@shared/types/contact';
 import type { Organization } from '@shared/types/organization';
 
 type Kind = 'contact' | 'organization';
 type Item = Contact & Organization;
 interface Group { items: Item[]; matchedRuleIds: string[] }
-interface Preview { items: Group[]; configured: boolean; scanned: number; truncated: boolean }
+interface Preview extends Page<Group> { configured: boolean; scanned: number; truncated: boolean }
 interface Rule { id: string; conditions: { field: string }[] }
 interface RuleSet { skipEmptyFields: boolean; rules: Rule[] }
 const PLURAL: Record<Kind, string> = { contact: 'contacts', organization: 'organizations' };
 
 export function MergeDuplicates() {
   const { can } = useMe(); const a = useAction();
-  const [kind, setKind] = useState<Kind>(can('contacts:read') ? 'contact' : 'organization'); const [data, setData] = useState<Preview | null>(null); const [error, setError] = useState<unknown>();
-  const [keep, setKeep] = useState<Record<number, string>>({}); const [editing, setEditing] = useState(false);
+  const [kind, setKind] = useState<Kind>(can('contacts:read') ? 'contact' : 'organization'); const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<RuleSet | null>(null);
-  const load = useCallback(async (k: Kind, rules: RuleSet | null) => {
-    setData(null); setKeep({});
-    try {
-      setData(rules ? await post<Preview>(`/duplicate-rules/preview?entityType=${k}`, rules) : await get<Preview>(`/${PLURAL[k]}/duplicates/preview`));
-      setError(undefined);
-    } catch (e) { setError(e); }
-  }, []);
-  useEffect(() => { void load(kind, draft); }, [kind, draft, load]);
   const open = (k: Kind) => { setDraft(null); setKind(k); };
-  const [merging, setMerging] = useState<string | null>(null);
-  const merge = async (g: Group, target: string) => {
-    if (!await ask('Merge these records? This cannot be undone.')) return;
-    setMerging(target);
-    await a.run(async () => {
-    for (const p of g.items) if (p.id !== target) await post('/contacts/merge', { targetId: target, sourceId: p.id });
-    notify('The records were merged.');
-    await load(kind, draft);
-    });
-    setMerging(null);
-  };
   return (
     <>
       <div className="bar"><div className="grow" />
@@ -50,26 +32,50 @@ export function MergeDuplicates() {
       {draft && <div className="bar bulk"><span>Previewing rules that are not saved yet.</span><div className="grow" />
         <Button small onClick={() => setDraft(null)}>Discard</Button>
         {can('settings:update') && <Button small variant="primary" busy={a.busy} onClick={() => a.run(async () => { await put(`/duplicate-rules?entityType=${kind}`, draft); setDraft(null); })}>Save rules</Button>}</div>}
+      <ErrorBox error={a.error} />
+      <Groups key={`${kind}${draft ? JSON.stringify(draft) : ''}`} kind={kind} draft={draft} onRules={() => setEditing(true)} />
+      {editing && <Rules kind={kind} draft={draft} onClose={() => setEditing(false)} onPreview={(k, r) => { setKind(k); setDraft(r); setEditing(false); }} />}
+    </>
+  );
+}
+
+function Groups({ kind, draft, onRules }: { kind: Kind; draft: RuleSet | null; onRules: () => void }) {
+  const { can } = useMe(); const a = useAction(); const [keep, setKeep] = useState<Record<string, string>>({}); const [merging, setMerging] = useState<string | null>(null);
+  const list = usePages<Group, Preview>((cursor, limit) => (draft ? post<Preview>(`/duplicate-rules/preview?${new URLSearchParams({ entityType: kind, limit: String(limit), ...(cursor ? { cursor } : {}) })}`, draft)
+    : get<Preview>(`/${PLURAL[kind]}/duplicates/preview`, { cursor, limit })), []);
+  const { last: data, error, loading } = list;
+  const merge = async (g: Group, target: string) => {
+    if (!await ask('Merge these records? This cannot be undone.')) return;
+    setMerging(target);
+    await a.run(async () => {
+      for (const p of g.items) if (p.id !== target) await post('/contacts/merge', { targetId: target, sourceId: p.id });
+      notify('The records were merged.'); setKeep({});
+      await list.reload();
+    });
+    setMerging(null);
+  };
+  return (
+    <>
       <ErrorBox error={error ?? a.error} />
       {!data && !error && <Loading label="Looking for duplicates…" />}
-      {data && !data.configured && <Empty>No matching rules are set for {kind === 'contact' ? 'people' : 'organizations'}.{can('settings:read') && <div><Button variant="primary" onClick={() => setEditing(true)}>Add a rule</Button></div>}</Empty>}
-      {data?.configured && data.items.length === 0 && <Empty>No duplicates found in {data.scanned} {data.scanned === 1 ? 'record' : 'records'}.</Empty>}
+      {data && !data.configured && <Empty>No matching rules are set for {kind === 'contact' ? 'people' : 'organizations'}.{can('settings:read') && <div><Button variant="primary" onClick={onRules}>Add a rule</Button></div>}</Empty>}
+      {data?.configured && list.items.length === 0 && <Empty>No duplicates found in {data.scanned} {data.scanned === 1 ? 'record' : 'records'}.</Empty>}
       {data?.truncated && <p className="muted">Only the first {data.scanned} records were checked.</p>}
       {kind === 'organization' && !!data?.items.length && <p className="muted">Organizations cannot be merged yet. Open one to edit or delete it.</p>}
-      {data?.items.map((g, i) => {
-        const target = keep[i] ?? g.items[0]!.id; const mergeable = kind === 'contact' && can('contacts:update');
+      <Updating on={loading && !!data}>{list.items.map((g) => {
+        const id = g.items[0]!.id; const target = keep[id] ?? g.items[0]!.id; const mergeable = kind === 'contact' && can('contacts:update');
         return <div className="card" key={g.items.map((p) => p.id).join()} style={{ marginBottom: 10 }}>
           <div className="tablewrap"><table className="table cards"><thead><tr>{mergeable && <th className="chk">Keep</th>}<th>Name</th>
             {kind === 'contact' ? <><th>Email</th><th>Phone</th></> : <><th>Address</th><th>Website</th></>}<th className="num">Open deals</th><th className="num">Activities</th><th>Created</th></tr></thead>
             <tbody>{g.items.map((p) => <tr key={p.id}>
-              {mergeable && <td className="chk"><input type="radio" name={`keep${i}`} checked={target === p.id} onChange={() => setKeep({ ...keep, [i]: p.id })} aria-label={`Keep ${p.name}`} /></td>}
+              {mergeable && <td className="chk"><input type="radio" name={`keep${id}`} checked={target === p.id} onChange={() => setKeep({ ...keep, [id]: p.id })} aria-label={`Keep ${p.name}`} /></td>}
               <td data-label="Name"><DetailLink kind={kind === 'contact' ? 'contacts' : 'organizations'} id={p.id}>{p.name}</DetailLink></td>
               {kind === 'contact' ? <><td data-label="Email">{p.emails[0]?.value}</td><td data-label="Phone">{p.phones[0]?.value}</td></> : <><td data-label="Address">{p.address?.formatted}</td><td data-label="Website">{p.website}</td></>}
               <td data-label="Open deals" className="num">{p.openDealsCount}</td><td data-label="Activities" className="num">{p.totalActivities}</td><td data-label="Created">{dateTime(p.createdAt)}</td></tr>)}</tbody></table></div>
           {mergeable && <div className="actions"><Button variant="primary" busy={merging === target} disabled={a.busy} onClick={() => void merge(g, target)}>Merge into selected</Button></div>}
         </div>;
-      })}
-      {editing && <Rules kind={kind} draft={draft} onClose={() => setEditing(false)} onPreview={(k, r) => { setKind(k); setDraft(r); setEditing(false); }} />}
+      })}</Updating>
+      <Pager {...list.pager} />
     </>
   );
 }
